@@ -7,6 +7,8 @@ import { computed, ref } from "vue";
 const props = withDefaults(
   defineProps<{
     class?: HTMLAttributes["class"];
+    as?: string;
+    flat?: boolean;
     slotClass?: HTMLAttributes["class"];
     gradientSize?: number;
     gradientColor?: string;
@@ -38,7 +40,7 @@ function handleMouseLeave() {
 
 const backgroundStyle = computed(() => {
   return `radial-gradient(
-    circle at ${mouseX.value}px ${mouseY.value}px,
+    circle ${props.gradientSize}px at ${mouseX.value}px ${mouseY.value}px,
     ${props.gradientColor} 0%,
     rgba(0, 0, 0, 0) 70%
   )`;
@@ -46,25 +48,29 @@ const backgroundStyle = computed(() => {
 </script>
 
 <template>
-  <div
+  <component
+    :is="as || 'div'"
     :class="
       cn(
-        `group relative flex w-full overflow-hidden rounded-xl border border-border bg-card text-foreground`,
+        'group/spotlight',
+        !flat && 'relative flex w-full overflow-hidden rounded-xl border border-border bg-card text-foreground',
         $props.class,
       )
     "
     @mousemove="handleMouseMove"
     @mouseleave="handleMouseLeave"
   >
-    <div :class="cn(`relative z-10`, props.slotClass)">
+    <slot v-if="flat" />
+    <div v-else :class="cn(`relative z-10`, props.slotClass)">
       <slot />
     </div>
     <div
-      class="pointer-events-none absolute inset-0 rounded-xl opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+      class="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-hover/spotlight:opacity-100 motion-reduce:transition-none"
+      aria-hidden="true"
       :style="{
         background: backgroundStyle,
         opacity: gradientOpacity,
       }"
     />
-  </div>
+  </component>
 </template>

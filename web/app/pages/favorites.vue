@@ -52,7 +52,7 @@ function clearFavorites() {
   <div v-else class="empty-state">
     <Bookmark aria-hidden="true" />
     <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏' }}</h2>
-    <UiButton as-child><NuxtLink to="/">浏览作品</NuxtLink></UiButton>
+    <UiButton to="/">浏览作品</UiButton>
   </div>
 
   <UiDialog v-model:open="clearOpen" title="清空收藏"

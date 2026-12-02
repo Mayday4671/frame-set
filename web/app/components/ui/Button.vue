@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Primitive } from 'reka-ui'
+import { computed, type HTMLAttributes } from 'vue'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { NuxtLink } from '#components'
+import type { RouteLocationRaw } from 'vue-router'
 import { cn } from '~/lib/utils'
 const variants=cva('inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',{
  variants:{
@@ -17,8 +18,13 @@ const variants=cva('inline-flex shrink-0 items-center justify-center gap-2 white
  defaultVariants:{variant:'default',size:'default'}
 })
 type V=VariantProps<typeof variants>
-const props=withDefaults(defineProps<{variant?:V['variant'];size?:V['size'];as?:string;asChild?:boolean;class?:string}>(),{as:'button'})
+const props=defineProps<{variant?:V['variant'];size?:V['size'];to?:RouteLocationRaw;class?:HTMLAttributes['class']}>()
 const classes=computed(()=>cn(variants({variant:props.variant,size:props.size}),props.class))
 </script>
-<template><Primitive :as="as" :as-child="asChild" :class="classes"><slot /></Primitive></template>
+<template>
+  <InspiraRippleButton :as="to ? NuxtLink : 'button'" :to="to" :class="classes"
+                       ripple-color="currentColor" :duration="420" unstyled>
+    <slot />
+  </InspiraRippleButton>
+</template>
 

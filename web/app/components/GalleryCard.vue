@@ -23,7 +23,8 @@ function openPreview() {
 </script>
 
 <template>
-  <article class="gallery-card" :class="{ 'gallery-card-compact': compact }">
+  <InspiraCardSpotlight as="article" flat class="gallery-card" :class="{ 'gallery-card-compact': compact }"
+                        gradient-color="var(--primary)" :gradient-size="240" :gradient-opacity="0.16">
     <component :is="opensPreview ? 'button' : NuxtLink" v-bind="cardAction"
                class="gallery-card-link" :aria-label="item.title" @click="openPreview">
       <img :src="item.cover.url" :alt="item.cover.alt" :width="item.cover.width" :height="item.cover.height"
@@ -36,10 +37,10 @@ function openPreview() {
         </span>
       </span>
     </component>
-    <UiButton v-if="!compact" type="button" variant="outline" size="icon" :class="saved ? 'save-card saved' : 'save-card'"
+    <UiButton v-if="!compact" type="button" variant="outline" size="icon" class="absolute save-card" :class="{ saved }"
               :aria-pressed="saved" :aria-label="saved ? '取消收藏' : '收藏'"
               @click="toggle(item.slug)">
       <Bookmark :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />
     </UiButton>
-  </article>
+  </InspiraCardSpotlight>
 </template>

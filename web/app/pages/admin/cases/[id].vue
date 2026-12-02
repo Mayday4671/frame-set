@@ -116,10 +116,9 @@ function decide(action: Decision) {
   <div class="admin-stack">
     <UiCard as="header" class="admin-card-header">
       <div class="flex min-w-0 items-center gap-3">
-        <UiButton as-child variant="outline" size="icon" class="size-8 rounded-lg">
-          <NuxtLink to="/admin/cases" aria-label="返回案例列表" title="返回案例列表">
-            <ChevronLeft aria-hidden="true" />
-          </NuxtLink>
+        <UiButton to="/admin/cases" variant="outline" size="icon" class="size-8 rounded-lg"
+                  aria-label="返回案例列表" title="返回案例列表">
+          <ChevronLeft aria-hidden="true" />
         </UiButton>
         <h1 v-if="data" class="min-w-0">{{ data.entry.title }}</h1>
       </div>

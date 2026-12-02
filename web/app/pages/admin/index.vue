@@ -62,8 +62,8 @@ const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
       <UiCard>
         <header class="admin-card-header">
           <h2><ClipboardList :size="18" aria-hidden="true" /> 审核队列</h2>
-          <UiButton as-child variant="outline" size="sm">
-            <NuxtLink to="/admin/cases?status=PENDING_REVIEW">查看待审 <ArrowRight aria-hidden="true" /></NuxtLink>
+          <UiButton to="/admin/cases?status=PENDING_REVIEW" variant="outline" size="sm">
+            查看待审 <ArrowRight aria-hidden="true" />
           </UiButton>
         </header>
         <AdminEmptyState v-if="pending.error.value" title="审核队列加载失败" role="alert">
@@ -84,8 +84,8 @@ const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
       <UiCard>
         <header class="admin-card-header">
           <h2><Images :size="18" aria-hidden="true" /> 最近案例</h2>
-          <UiButton as-child variant="outline" size="sm">
-            <NuxtLink to="/admin/cases">全部案例 <ArrowRight aria-hidden="true" /></NuxtLink>
+          <UiButton to="/admin/cases" variant="outline" size="sm">
+            全部案例 <ArrowRight aria-hidden="true" />
           </UiButton>
         </header>
         <AdminEmptyState v-if="latest.error.value" title="案例加载失败" role="alert">
@@ -107,8 +107,8 @@ const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
     <UiCard>
       <header class="admin-card-header">
         <h2><History :size="18" aria-hidden="true" /> 最近导入</h2>
-        <UiButton as-child variant="outline" size="sm">
-          <NuxtLink to="/admin/imports"><UploadCloud aria-hidden="true" /> 导入素材</NuxtLink>
+        <UiButton to="/admin/imports" variant="outline" size="sm">
+          <UploadCloud aria-hidden="true" /> 导入素材
         </UiButton>
       </header>
       <AdminEmptyState v-if="imports.error.value" title="导入记录加载失败" role="alert">

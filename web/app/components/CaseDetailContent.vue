@@ -83,9 +83,10 @@ function filterByTag(tag: string) {
       </dl>
       <div v-if="detail.tags.length" class="tag-row">
         <template v-for="tag in detail.tags" :key="tag.slug">
-          <button v-if="!inDialog || isFilterableGalleryPath(route.path)" type="button" @click="filterByTag(tag.slug)">
-            <UiBadge>{{ tag.name }}</UiBadge>
-          </button>
+          <UiButton v-if="!inDialog || isFilterableGalleryPath(route.path)" type="button" variant="secondary"
+                    size="sm" class="h-auto px-2 py-0.5 text-[11px]" @click="filterByTag(tag.slug)">
+            {{ tag.name }}
+          </UiButton>
           <UiBadge v-else>{{ tag.name }}</UiBadge>
         </template>
       </div>

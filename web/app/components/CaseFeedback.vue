@@ -1,7 +1,8 @@
 <script setup lang="ts">
 const props = defineProps<{ slug: string }>()
 const open = ref(false)
-const kind = ref<keyof typeof feedbackKinds>('INCORRECT')
+const kind = ref('INCORRECT')
+const kindOptions = Object.entries(feedbackKinds).map(([value, label]) => ({ value, label }))
 const message = ref('')
 const busy = ref(false)
 const result = ref('')
@@ -36,15 +37,13 @@ async function submit() {
     </UiButton>
     <p v-if="result" role="status">{{ result }}</p>
     <form v-if="open" class="admin-stack" @submit.prevent="submit">
-      <label class="admin-field">
+      <div class="admin-field">
         问题类型
-        <select v-model="kind">
-          <option v-for="(label, key) in feedbackKinds" :key="key" :value="key">{{ label }}</option>
-        </select>
-      </label>
+        <UiSelect v-model="kind" :options="kindOptions" label="问题类型" />
+      </div>
       <label class="admin-field">
         问题说明
-        <textarea v-model="message" required maxlength="1200" rows="3" />
+        <UiTextarea v-model="message" required maxlength="1200" rows="3" />
       </label>
       <div>
         <UiButton type="submit" size="sm" :disabled="busy || !message.trim()">提交反馈</UiButton>

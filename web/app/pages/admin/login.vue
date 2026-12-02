@@ -49,6 +49,6 @@ async function submit() {
     </form>
   </UiCard>
   <div class="mt-4 text-center">
-    <UiButton as-child variant="outline" size="sm"><NuxtLink to="/"><ArrowLeft aria-hidden="true" /> 返回图库</NuxtLink></UiButton>
+    <UiButton to="/" variant="outline" size="sm"><ArrowLeft aria-hidden="true" /> 返回图库</UiButton>
   </div>
 </template>

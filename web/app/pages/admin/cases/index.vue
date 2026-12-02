@@ -32,7 +32,7 @@ const { data, error, status: loadStatus, refresh } = await useFetch<AdminPage<Ad
           :aria-busy="loadStatus === 'pending'">
     <header class="admin-card-header">
       <UiSelect v-model="status" :options="statusOptions" label="案例状态" class="min-w-32" />
-      <UiButton as-child><NuxtLink to="/admin/imports"><UploadCloud aria-hidden="true" /> 导入素材</NuxtLink></UiButton>
+      <UiButton to="/admin/imports"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
     </header>
     <AdminEmptyState v-if="error" title="案例加载失败" role="alert">
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
@@ -51,8 +51,9 @@ const { data, error, status: loadStatus, refresh } = await useFetch<AdminPage<Ad
         <td>{{ item.sourceName }}</td>
         <td><AdminCaseStatus :status="item.status" /></td>
         <td>
-          <UiButton as-child variant="outline" size="sm" class="min-w-20">
-            <NuxtLink :to="`/admin/cases/${item.id}`" :aria-label="`查看 ${item.title}`"><Eye aria-hidden="true" /> 查看</NuxtLink>
+          <UiButton :to="`/admin/cases/${item.id}`" variant="outline" size="sm" class="min-w-20"
+                    :aria-label="`查看 ${item.title}`">
+            <Eye aria-hidden="true" /> 查看
           </UiButton>
         </td>
       </tr>

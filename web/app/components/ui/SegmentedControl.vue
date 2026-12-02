@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { ToggleGroupItem, ToggleGroupRoot } from 'reka-ui'
-
 const value = defineModel<string>({ required: true })
-defineProps<{ label: string; options: { value: string; label: string }[] }>()
+const props = defineProps<{ label: string; options: { value: string; label: string }[] }>()
+const tabs = computed(() => props.options.map(option => ({ value: option.value, title: option.label })))
 </script>
 
 <template>
-  <ToggleGroupRoot type="single" :model-value="value" :aria-label="label" class="ui-segmented"
-                   @update:model-value="typeof $event === 'string' && $event && (value = $event)">
-    <ToggleGroupItem v-for="option in options" :key="option.value" type="button" :value="option.value"
-                     class="ui-segmented-item">
-      {{ option.label }}
-    </ToggleGroupItem>
-  </ToggleGroupRoot>
+  <InspiraAnimatedTabs v-model="value" :label="label" :tabs="tabs" controls-only
+                       container-class-name="ui-segmented w-fit overflow-x-auto sm:overflow-x-auto"
+                       tab-class-name="ui-segmented-item rounded-md px-3 py-0"
+                       active-tab-class-name="rounded-md bg-primary dark:bg-primary" />
 </template>
