@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    password: ${FRAMESET_DATABASE_PASSWORD:frameset-local}
+  flyway:
+    locations: classpath:db/migration,classpath:db/demo

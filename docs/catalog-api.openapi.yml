@@ -1,0 +1,214 @@
+openapi: 3.0.3
+info:
+  title: 帧集公开图库 API
+  version: 0.1.0
+servers:
+  - url: /api/v1
+paths:
+  /cases:
+    get:
+      summary: 浏览已发布案例
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 120 } }
+        - { name: category, in: query, schema: { type: string, maxLength: 80 } }
+        - { name: model, in: query, schema: { type: string, maxLength: 80 } }
+        - { name: tag, in: query, schema: { type: string, maxLength: 80 } }
+        - { name: sort, in: query, schema: { type: string, enum: [latest, popular], default: latest } }
+        - name: cursor
+          in: query
+          description: 沿用同一组筛选和排序时，传入上一页的 nextCursor。
+          schema: { type: string, maxLength: 120 }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 12 } }
+      responses:
+        '200':
+          description: 图库分页
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Page' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+  /cases/{slug}:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      summary: 读取案例和与每张图对应的提示词
+      responses:
+        '200':
+          description: 案例详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Detail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /cases/{slug}/related:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      summary: 读取同分类的已发布案例
+      responses:
+        '200': { $ref: '#/components/responses/Cards' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /saved-cases:
+    get:
+      summary: 批量读取收藏列表中仍处于发布状态的案例
+      parameters:
+        - name: slugs
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 24
+            items: { type: string, pattern: '^[a-z0-9-]{1,120}$' }
+      responses:
+        '200': { $ref: '#/components/responses/Cards' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+  /facets:
+    get:
+      summary: 读取图库筛选项
+      responses:
+        '200':
+          description: 分类、模型与标签
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories, models, tags]
+                properties:
+                  categories: { $ref: '#/components/schemas/FacetList' }
+                  models: { $ref: '#/components/schemas/FacetList' }
+                  tags: { $ref: '#/components/schemas/FacetList' }
+  /categories:
+    get:
+      summary: 读取公开分类
+      responses:
+        '200': { $ref: '#/components/responses/Facets' }
+  /models:
+    get:
+      summary: 读取公开模型
+      responses:
+        '200': { $ref: '#/components/responses/Facets' }
+  /tags:
+    get:
+      summary: 读取公开标签
+      responses:
+        '200': { $ref: '#/components/responses/Facets' }
+  /media/{slug}/{position}:
+    parameters:
+      - { $ref: '#/components/parameters/Slug' }
+      - { name: position, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      summary: 读取已发布案例的图片
+      responses:
+        '200':
+          description: 图片内容，SVG 仅用于 demo 样例
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        '307':
+          description: 转到已发布案例的远程原图链接
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  parameters:
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9-]{1,120}$' }
+  responses:
+    Cards:
+      description: 案例卡片
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: '#/components/schemas/Card' } }
+    Facets:
+      description: 筛选字典
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/FacetList' }
+    InvalidRequest:
+      description: 参数或游标无效
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: 案例或图片不可访问
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+    Facet:
+      type: object
+      required: [slug, name]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+    FacetList:
+      type: array
+      items: { $ref: '#/components/schemas/Facet' }
+    Media:
+      type: object
+      required: [position, url, width, height, alt]
+      properties:
+        position: { type: integer, minimum: 1 }
+        url: { type: string }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        alt: { type: string }
+    Card:
+      type: object
+      required: [slug, title, category, model, cover, demo]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        category: { $ref: '#/components/schemas/Facet' }
+        model:
+          type: object
+          nullable: true
+          properties:
+            slug: { type: string }
+            name: { type: string }
+        cover: { $ref: '#/components/schemas/Media' }
+        demo: { type: boolean }
+    Page:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Card' } }
+        nextCursor: { type: string, nullable: true }
+    Prompt:
+      type: object
+      required: [original, language, chinese]
+      properties:
+        original: { type: string }
+        language: { type: string, example: zh-CN }
+        chinese: { type: string, nullable: true }
+    Detail:
+      type: object
+      required: [summary, images, tags, source, publishedAt]
+      properties:
+        summary: { $ref: '#/components/schemas/Card' }
+        images:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [media, prompt]
+            properties:
+              media: { $ref: '#/components/schemas/Media' }
+              prompt: { $ref: '#/components/schemas/Prompt' }
+        tags: { $ref: '#/components/schemas/FacetList' }
+        source:
+          type: object
+          required: [name, url, author]
+          properties:
+            name: { type: string }
+            url: { type: string, nullable: true }
+            author: { type: string, nullable: true }
+        publishedAt: { type: string, example: '2026-12-02T09:01:00' }

@@ -1,0 +1,8 @@
+node_modules/
+.nuxt/
+.output/
+.data/
+target/
+.env
+/server/media/
+*.log

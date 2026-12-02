@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="studio.frameset.catalog.CatalogMapper">
+  <sql id="cardColumns">
+    c.id, c.slug, c.title, c.published_at, c.demo,
+    cat.slug AS category_slug, cat.name AS category_name,
+    mo.slug AS model_slug, mo.name AS model_name,
+    cover.width, cover.height, cover.alt_text
+  </sql>
+  <sql id="cardTables">
+    FROM prompt_case c
+    JOIN category cat ON cat.id = c.category_id
+    LEFT JOIN model_dict mo ON mo.id = c.model_id
+    JOIN prompt_media cover ON cover.case_id = c.id AND cover.position = 1
+  </sql>
+  <sql id="visiblePublished">
+    c.status = 'PUBLISHED' AND (c.test_only = FALSE OR #{includeTest} = TRUE)
+  </sql>
+
+  <select id="findCards" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+    SELECT <include refid="cardColumns"/>
+    <include refid="cardTables"/>
+    WHERE <include refid="visiblePublished"/>
+    <if test="filter.category != null">AND cat.slug = #{filter.category}</if>
+    <if test="filter.model != null">AND mo.slug = #{filter.model}</if>
+    <if test="filter.tag != null">
+      AND EXISTS (
+        SELECT 1 FROM prompt_case_tag ct JOIN tag t ON t.id = ct.tag_id
+        WHERE ct.case_id = c.id AND t.slug = #{filter.tag}
+      )
+    </if>
+    <if test="filter.q != null">
+      AND (
+        LOCATE(#{filter.q}, c.title) &gt; 0
+        OR LOCATE(#{filter.q}, c.original_prompt) &gt; 0
+        OR LOCATE(#{filter.q}, c.chinese_prompt) &gt; 0
+        OR LOCATE(#{filter.q}, cat.name) &gt; 0
+        OR LOCATE(#{filter.q}, mo.name) &gt; 0
+        OR EXISTS (
+          SELECT 1 FROM prompt_case_tag ct JOIN tag t ON t.id = ct.tag_id
+          WHERE ct.case_id = c.id AND LOCATE(#{filter.q}, t.name) &gt; 0
+        )
+        OR EXISTS (
+          SELECT 1 FROM prompt_media m WHERE m.case_id = c.id
+          AND (LOCATE(#{filter.q}, m.original_prompt) &gt; 0 OR LOCATE(#{filter.q}, m.chinese_prompt) &gt; 0)
+        )
+      )
+    </if>
+    <if test="anchor != null">
+      <choose>
+        <when test="filter.popular">
+          AND (c.popularity, c.published_at, c.id) &lt; (#{anchor.popularity}, #{anchor.publishedAt}, #{anchor.id})
+        </when>
+        <otherwise>
+          AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
+        </otherwise>
+      </choose>
+    </if>
+    ORDER BY <if test="filter.popular">c.popularity DESC,</if> c.published_at DESC, c.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="findAnchor" resultType="studio.frameset.catalog.CatalogModels$Anchor">
+    SELECT c.id, c.published_at, c.popularity FROM prompt_case c
+    WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
+  </select>
+
+  <select id="findCard" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+    SELECT <include refid="cardColumns"/>
+    <include refid="cardTables"/>
+    WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
+  </select>
+
+  <select id="findSavedCards" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+    SELECT <include refid="cardColumns"/>
+    <include refid="cardTables"/>
+    WHERE <include refid="visiblePublished"/> AND c.slug IN
+    <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
+  </select>
+
+  <select id="findDetail" resultType="studio.frameset.catalog.CatalogModels$DetailRow">
+    SELECT source_name, source_url, author_name FROM prompt_case
+    WHERE id = #{id} AND status = 'PUBLISHED'
+  </select>
+
+  <select id="findImages" resultType="studio.frameset.catalog.CatalogModels$ImageRow">
+    SELECT m.position, m.width, m.height, m.alt_text,
+           COALESCE(m.original_prompt, c.original_prompt) AS original_prompt,
+           COALESCE(m.original_language, c.original_language) AS original_language,
+           CASE WHEN m.original_prompt IS NULL THEN c.chinese_prompt ELSE m.chinese_prompt END AS chinese_prompt
+    FROM prompt_media m JOIN prompt_case c ON c.id = m.case_id
+    WHERE c.id = #{id} AND c.status = 'PUBLISHED'
+    ORDER BY m.position
+  </select>
+
+  <select id="findCaseTags" resultType="studio.frameset.catalog.CatalogModels$Facet">
+    SELECT t.slug, t.name FROM prompt_case_tag ct JOIN tag t ON t.id = ct.tag_id
+    JOIN prompt_case c ON c.id = ct.case_id
+    WHERE ct.case_id = #{id} AND c.status = 'PUBLISHED' ORDER BY t.name, t.id
+  </select>
+
+  <select id="findRelated" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+    SELECT <include refid="cardColumns"/>
+    <include refid="cardTables"/>
+    WHERE c.id &lt;&gt; #{id} AND cat.slug = #{category} AND <include refid="visiblePublished"/>
+    ORDER BY c.published_at DESC, c.id DESC LIMIT 4
+  </select>
+
+  <select id="findCategories" resultType="studio.frameset.catalog.CatalogModels$Facet">
+    SELECT cat.slug, cat.name FROM category cat
+    WHERE EXISTS (SELECT 1 FROM prompt_case c WHERE c.category_id = cat.id AND <include refid="visiblePublished"/>)
+    ORDER BY cat.sort_order, cat.id
+  </select>
+
+  <select id="findModels" resultType="studio.frameset.catalog.CatalogModels$Facet">
+    SELECT mo.slug, mo.name FROM model_dict mo
+    WHERE EXISTS (SELECT 1 FROM prompt_case c WHERE c.model_id = mo.id AND <include refid="visiblePublished"/>)
+    ORDER BY mo.name, mo.id
+  </select>
+
+  <select id="findTags" resultType="studio.frameset.catalog.CatalogModels$Facet">
+    SELECT t.slug, t.name FROM tag t
+    WHERE EXISTS (
+      SELECT 1 FROM prompt_case_tag ct JOIN prompt_case c ON c.id = ct.case_id
+      WHERE ct.tag_id = t.id AND <include refid="visiblePublished"/>
+    )
+    ORDER BY t.name, t.id
+  </select>
+
+  <select id="findMedia" resultType="studio.frameset.catalog.CatalogModels$StoredImage">
+    SELECT m.storage_key, m.mime_type, m.remote_url, c.demo
+    FROM prompt_case c JOIN prompt_media m ON m.case_id = c.id
+    WHERE c.slug = #{slug} AND <include refid="visiblePublished"/> AND m.position = #{position}
+  </select>
+</mapper>

@@ -1,0 +1,236 @@
+package studio.frameset.admin;
+
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.DataClassRowMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import static studio.frameset.admin.ImportFiles.invalid;
+
+@Service
+class AdminCases {
+    private static final String CASES_FROM = """
+            FROM prompt_case c JOIN category cat ON cat.id = c.category_id
+            WHERE (? = '' OR c.status = ?)
+            """;
+    private static final String CASES_SELECT = """
+            SELECT c.id, c.slug, c.title, c.source_name, c.status, c.demo, cat.name AS category
+            """ + CASES_FROM;
+
+    private final JdbcTemplate db;
+    private final AdminImports imports;
+
+    AdminCases(JdbcTemplate db, AdminImports imports) {
+        this.db = db;
+        this.imports = imports;
+    }
+
+    Listing list(String status, Long before) {
+        var rows = db.query(CASES_SELECT + """
+                AND c.id < ? ORDER BY c.id DESC LIMIT 41
+                """, new DataClassRowMapper<>(Summary.class), status, status,
+                before == null ? Long.MAX_VALUE : before);
+        var page = rows.subList(0, Math.min(40, rows.size()));
+        return new Listing(page, rows.size() > 40 ? page.getLast().id() : null);
+    }
+
+    @Transactional(readOnly = true)
+    AdminPage<Summary> page(String status, int requestedPage, int pageSize) {
+        long total = db.queryForObject("SELECT COUNT(*) " + CASES_FROM, Long.class, status, status);
+        int page = AdminPage.clamp(requestedPage, pageSize, total);
+        var items = db.query(CASES_SELECT + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
+                new DataClassRowMapper<>(Summary.class), status, status, pageSize, AdminPage.offset(page, pageSize));
+        return new AdminPage<>(items, page, pageSize, total);
+    }
+
+    List<Dictionary> categories() {
+        return db.query("SELECT slug AS `key`, name FROM category ORDER BY sort_order, id",
+                new DataClassRowMapper<>(Dictionary.class));
+    }
+
+    @Transactional(readOnly = true)
+    Detail detail(long id) {
+        var entry = db.query("""
+                SELECT c.id, c.slug, c.title, c.source_name, c.source_url, c.author_name,
+                       c.original_prompt, c.original_language, c.chinese_prompt, c.status, c.demo,
+                       c.rights_license, c.rights_evidence_url, cat.slug AS category,
+                       md.slug AS model_key, md.name AS model_name
+                FROM prompt_case c JOIN category cat ON cat.id = c.category_id
+                LEFT JOIN model_dict md ON md.id = c.model_id WHERE c.id = ?
+                """, new DataClassRowMapper<>(Entry.class), id).stream().findFirst().orElseThrow(AdminCases::missing);
+        var tags = db.query("""
+                SELECT t.slug AS `key`, t.name FROM tag t JOIN prompt_case_tag ct ON ct.tag_id = t.id
+                WHERE ct.case_id = ? ORDER BY t.name, t.id
+                """, new DataClassRowMapper<>(Dictionary.class), id);
+        var history = db.query("""
+                SELECT action, note, reviewed_by, created_at FROM review_record
+                WHERE case_id = ? ORDER BY id DESC LIMIT 40
+                """, new DataClassRowMapper<>(Review.class), id);
+        var pictures = storedImages(id).stream().map(image -> new Picture(image.position(), image.altText(),
+                image.width(), image.height(), "/api/admin/cases/" + id + "/media/" + image.position(),
+                image.originalPrompt(), image.originalLanguage(), image.chinesePrompt())).toList();
+        return new Detail(entry, tags, pictures, history);
+    }
+
+    StoredImage image(long id, int position) {
+        return storedImages(id).stream().filter(row -> row.position() == position)
+                .findFirst().orElseThrow(AdminCases::missing);
+    }
+
+    @Transactional
+    void edit(long id, Edit edit) {
+        var current = lock(id);
+        if (current.status().equals("PUBLISHED")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "请先下架作品再编辑");
+        }
+        if (edit.prompt().original().isBlank() || edit.images().stream()
+                .anyMatch(image -> image.prompt() != null && image.prompt().original().isBlank())) {
+            throw invalid("请填写提示词原文");
+        }
+        AdminImports.validatePublicUrl(edit.sourceUrl());
+        if (edit.rights().evidenceUrl() != null) AdminImports.validatePublicUrl(edit.rights().evidenceUrl());
+        if (current.status().equals("PENDING_REVIEW") && !edit.rights().complete()) {
+            throw invalid("待审核案例须填写展示授权");
+        }
+        Long model = edit.model() == null ? null : imports.modelId(edit.model());
+        db.update("""
+                UPDATE prompt_case SET title = ?, category_id = ?, model_id = ?, source_url = ?, author_name = ?,
+                       original_prompt = ?, original_language = ?, chinese_prompt = ?, rights_license = ?,
+                       rights_evidence_url = ? WHERE id = ?
+                """, edit.title(), imports.categoryId(edit.category()), model, edit.sourceUrl(), edit.author(),
+                edit.prompt().original(), edit.prompt().language(), edit.prompt().chinese(),
+                edit.rights().license(), edit.rights().evidenceUrl(), id);
+        imports.replaceTags(id, edit.tags());
+        reorderImages(id, edit.images());
+    }
+
+    @Transactional
+    void transition(long id, Decision decision, String username) {
+        var current = lock(id);
+        String status = switch (decision.action()) {
+            case "submit" -> {
+                require(List.of("DRAFT", "REJECTED", "UNPUBLISHED").contains(current.status()));
+                requirePublicationData(id, current);
+                yield "PENDING_REVIEW";
+            }
+            case "publish" -> {
+                require(current.status().equals("PENDING_REVIEW"));
+                requirePublicationData(id, current);
+                yield "PUBLISHED";
+            }
+            case "reject" -> {
+                require(current.status().equals("PENDING_REVIEW"));
+                if (decision.note() == null || decision.note().isBlank()) throw invalid("请填写驳回原因");
+                yield "REJECTED";
+            }
+            case "withdraw" -> {
+                require(current.status().equals("PUBLISHED"));
+                yield "UNPUBLISHED";
+            }
+            default -> throw invalid("未知审核操作");
+        };
+        db.update("""
+                UPDATE prompt_case SET status = ?,
+                       published_at = CASE WHEN ? = 'PUBLISHED' THEN CURRENT_TIMESTAMP(6) ELSE published_at END
+                WHERE id = ?
+                """, status, status, id);
+        db.update("INSERT INTO review_record (case_id, action, note, reviewed_by) VALUES (?, ?, ?, ?)",
+                id, decision.action(), decision.note(), username);
+    }
+
+    private void requirePublicationData(long id, Locked row) {
+        if (row.rightsLicense() == null || row.rightsEvidenceUrl() == null || row.sourceUrl() == null
+                || db.queryForObject("SELECT COUNT(*) FROM prompt_media WHERE case_id = ?", Long.class, id) == 0) {
+            throw invalid("送审或发布前须补齐来源、展示授权和图片");
+        }
+    }
+
+    private Locked lock(long id) {
+        return db.query("""
+                SELECT status, rights_license, rights_evidence_url, source_url FROM prompt_case
+                WHERE id = ? FOR UPDATE
+                """, new DataClassRowMapper<>(Locked.class), id).stream().findFirst().orElseThrow(AdminCases::missing);
+    }
+
+    private List<StoredImage> storedImages(long id) {
+        return db.query("""
+                SELECT m.position, m.storage_key, m.mime_type, m.remote_url, m.width, m.height, m.alt_text, m.original_prompt,
+                       m.original_language, m.chinese_prompt, c.demo
+                FROM prompt_media m JOIN prompt_case c ON c.id = m.case_id
+                WHERE m.case_id = ? ORDER BY m.position
+                """, new DataClassRowMapper<>(StoredImage.class), id);
+    }
+
+    private void reorderImages(long id, List<ImageEdit> edits) {
+        var current = new HashMap<Integer, StoredImage>();
+        for (var stored : storedImages(id)) current.put(stored.position(), stored);
+        var positions = new HashSet<Integer>();
+        for (var edit : edits) positions.add(edit.position());
+        if (positions.size() != edits.size() || !positions.equals(current.keySet())) {
+            throw invalid("图片清单须包含本案例的完整图片");
+        }
+
+        db.update("DELETE FROM prompt_media WHERE case_id = ?", id);
+        int position = 0;
+        for (var edit : edits) {
+            var file = current.get(edit.position());
+            var prompt = edit.prompt();
+            db.update("""
+                    INSERT INTO prompt_media
+                        (case_id, position, storage_key, mime_type, remote_url, width, height, alt_text,
+                         original_prompt, original_language, chinese_prompt)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, id, ++position, file.storageKey(), file.mimeType(), file.remoteUrl(), file.width(), file.height(),
+                    edit.alt(), prompt == null ? null : prompt.original(), prompt == null ? null : prompt.language(),
+                    prompt == null ? null : prompt.chinese());
+        }
+    }
+
+    private static void require(boolean allowed) {
+        if (!allowed) throw new ResponseStatusException(HttpStatus.CONFLICT, "案例状态已变化，请刷新后再操作");
+    }
+
+    private static ResponseStatusException missing() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "案例或图片不存在");
+    }
+
+    record Listing(List<Summary> items, Long nextBefore) {}
+    record Summary(long id, String slug, String title, String sourceName, String status, boolean demo, String category) {}
+    record Entry(long id, String slug, String title, String sourceName, String sourceUrl, String authorName,
+                 String originalPrompt, String originalLanguage, String chinesePrompt, String status, boolean demo,
+                 String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName) {}
+    record Dictionary(String key, String name) {}
+    record Picture(int position, String alt, int width, int height, String url,
+                   String originalPrompt, String originalLanguage, String chinesePrompt) {}
+    record Review(String action, String note, String reviewedBy, LocalDateTime createdAt) {}
+    record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history) {}
+    record StoredImage(int position, String storageKey, String mimeType, String remoteUrl, int width, int height, String altText,
+                       String originalPrompt, String originalLanguage, String chinesePrompt, boolean demo) {}
+    record Locked(String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl) {}
+    record ImageEdit(@Min(1) int position, @NotBlank @Size(max = 180) String alt,
+                     @Valid ImportManifest.Prompt prompt) {}
+    record Edit(@NotBlank @Size(max = 180) String title,
+                @NotBlank @Size(max = 2048) String sourceUrl,
+                @Size(max = 180) String author,
+                @NotBlank @Size(max = 80) String category,
+                @Valid ImportManifest.Entry model,
+                @Valid @NotNull ImportManifest.Rights rights,
+                @Valid @NotNull ImportManifest.Prompt prompt,
+                @NotNull @Size(max = 16) List<ImportManifest.@NotNull @Valid Entry> tags,
+                @NotNull @Size(min = 1, max = 8) List<@NotNull @Valid ImageEdit> images) {}
+    record Decision(@NotBlank @Pattern(regexp = "submit|publish|reject|withdraw") String action,
+                    @Size(max = 1000) String note) {}
+}
