@@ -4,7 +4,9 @@ import type { CatalogCard } from '~/types/catalog'
 
 useSeoMeta({ title: '我的收藏', robots: 'noindex' })
 
-const { slugs, ready, clear } = useFavorites()
+const { user } = useUserAuth()
+const { show: showAccount } = useAccountDialog()
+const { slugs, ready, busy, problem, sync, clear } = useFavorites()
 const clearOpen = ref(false)
 const favoriteKey = computed(() => 'favorite-cards:' + slugs.value.join(','))
 const { data, error, status, refresh } = useLazyAsyncData(favoriteKey, async () => {
@@ -26,40 +28,44 @@ const visible = computed(() => {
   })
 })
 
-function clearFavorites() {
-  clear()
-  clearOpen.value = false
+async function clearFavorites() {
+  if (await clear()) clearOpen.value = false
 }
 </script>
 
 <template>
   <div class="page-heading">
     <h1>我的收藏</h1>
-    <UiButton v-if="slugs.length" type="button" variant="outline" size="sm" @click="clearOpen = true">
-      清空收藏
-    </UiButton>
+    <div class="flex flex-wrap items-center gap-2">
+      <UiButton v-if="!user && ready" type="button" variant="secondary" size="sm" aria-haspopup="dialog" @click="showAccount()">登录同步</UiButton>
+      <UiButton v-if="slugs.length" type="button" variant="outline" size="sm" :disabled="busy" @click="clearOpen = true">清空收藏</UiButton>
+    </div>
+  </div>
+  <div v-if="problem && !clearOpen" class="inline-status" role="alert">
+    {{ problem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
   </div>
   <p v-if="!ready || (status === 'pending' && !visible.length)" class="inline-status" role="status">
     正在读取收藏…
   </p>
-  <div v-else-if="error" class="empty-state" role="alert">
+  <UiEmptyState v-else-if="error" role="alert">
     <h2>收藏的作品暂时无法加载</h2>
     <UiButton type="button" @click="refresh()">重试</UiButton>
-  </div>
+  </UiEmptyState>
   <div v-else-if="visible.length" class="gallery-grid">
     <GalleryCard v-for="(item, index) in visible" :key="item.slug" :item="item" :priority="index < 4" />
   </div>
-  <div v-else class="empty-state">
+  <UiEmptyState v-else>
     <Bookmark aria-hidden="true" />
     <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏' }}</h2>
     <UiButton to="/">浏览作品</UiButton>
-  </div>
+  </UiEmptyState>
 
   <UiDialog v-model:open="clearOpen" title="清空收藏"
-            description="将移除当前浏览器保存的全部作品收藏。">
+            :description="user ? '将移除此账号在所有设备上的全部收藏。' : '将移除当前浏览器保存的全部作品收藏。'">
+    <p v-if="problem" class="mt-3 text-sm text-destructive" role="alert">{{ problem }}</p>
     <template #footer>
-      <UiButton type="button" variant="outline" @click="clearOpen = false">取消</UiButton>
-      <UiButton type="button" variant="destructive" @click="clearFavorites">确认清空</UiButton>
+      <UiButton type="button" variant="outline" :disabled="busy" @click="clearOpen = false">取消</UiButton>
+      <UiButton type="button" variant="destructive" :disabled="busy" @click="clearFavorites">确认清空</UiButton>
     </template>
   </UiDialog>
 </template>

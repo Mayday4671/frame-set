@@ -1,0 +1,7 @@
+ALTER TABLE site_user
+    ADD COLUMN display_name VARCHAR(40),
+    ADD COLUMN bio VARCHAR(160) NOT NULL DEFAULT '',
+    ADD COLUMN avatar_bytes MEDIUMBLOB,
+    ADD COLUMN avatar_version BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN google_avatar_url VARCHAR(2048),
+    ADD COLUMN show_google_avatar BOOLEAN NOT NULL DEFAULT TRUE;

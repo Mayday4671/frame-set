@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Check, ChevronDown, Copy, FileText, Languages } from '@lucide/vue'
-import { AccordionContent, AccordionHeader, AccordionItem, AccordionRoot, AccordionTrigger } from 'reka-ui'
 
 const props = defineProps<{ original: string; language: string; chinese?: string | null }>()
 const expanded = ref<string[]>([])
@@ -28,19 +27,20 @@ async function copyPrompt(id: string, text: string) {
 </script>
 
 <template>
-  <AccordionRoot v-model="expanded" type="multiple" class="admin-prompt-list">
-    <AccordionItem v-for="section in sections" :key="section.id" :value="section.id" class="admin-prompt-item">
+  <ShadcnAccordion v-model="expanded" type="multiple" class="admin-prompt-list">
+    <ShadcnAccordionItem v-for="section in sections" :key="section.id" :value="section.id"
+                        class="admin-prompt-item last:border-b">
       <div class="admin-prompt-toolbar">
-        <AccordionHeader as="h3" class="min-w-0 flex-1">
-          <AccordionTrigger class="admin-prompt-trigger">
-            <span class="admin-prompt-icon"><component :is="section.icon" :size="15" aria-hidden="true" /></span>
-            <span class="flex-1">{{ section.label }}</span>
+        <ShadcnAccordionTrigger header-class="min-w-0 flex-1" class="admin-prompt-trigger items-center gap-2 px-[7px] py-1 hover:no-underline focus-visible:ring-2">
+          <span class="admin-prompt-icon"><component :is="section.icon" :size="15" aria-hidden="true" /></span>
+          <span class="flex-1">{{ section.label }}</span>
+          <template #icon>
             <span class="admin-prompt-indicator">
               {{ expanded.includes(section.id) ? '收起' : '展开全文' }}
               <ChevronDown :size="14" aria-hidden="true" />
             </span>
-          </AccordionTrigger>
-        </AccordionHeader>
+          </template>
+        </ShadcnAccordionTrigger>
         <UiButton type="button" variant="outline" size="icon" class="size-8"
                   :aria-label="`复制${section.label}`" :title="`复制${section.label}`"
                   @click="copyPrompt(section.id, section.text)">
@@ -51,12 +51,12 @@ async function copyPrompt(id: string, text: string) {
       <div v-if="!expanded.includes(section.id)" class="admin-prompt-excerpt" aria-hidden="true">
         <p :lang="section.language">{{ section.text.trim() }}</p>
       </div>
-      <AccordionContent class="admin-prompt-expanded">
+      <ShadcnAccordionContent class="admin-prompt-expanded pb-0">
         <p :lang="section.language">{{ section.text }}</p>
-      </AccordionContent>
+      </ShadcnAccordionContent>
       <p v-if="copyStatus?.id === section.id" class="admin-prompt-copy-status" :class="{ 'sr-only': copyStatus.ok }" role="status">
         {{ copyStatus.ok ? '已复制' : '复制失败，可展开全文后手动复制。' }}
       </p>
-    </AccordionItem>
-  </AccordionRoot>
+    </ShadcnAccordionItem>
+  </ShadcnAccordion>
 </template>

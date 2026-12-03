@@ -1,6 +1,6 @@
 # 帧集
 
-帧集是图片与对应提示词的公开图库。前台支持筛选、图文详情、本地收藏和问题反馈。管理后台提供登录、素材导入、案例编辑、审核发布和反馈处理。
+帧集是图片与对应提示词的公开图库。前台支持筛选、图文详情、账号登录和跨设备收藏。管理后台提供用户管理、素材导入、案例编辑、审核发布和反馈处理。
 
 ## 本地运行
 
@@ -29,6 +29,20 @@ pnpm dev
 ```
 
 访问 [本地图库](http://127.0.0.1:3100)。可在「雨夜街角」切换组图、提示词原文和中文译文。
+
+## 用户账号与收藏
+
+通过前台侧栏底部的「登录 / 注册」可打开账号弹窗。登录后，侧栏底部显示头像和昵称。在「我的账号」可以编辑头像、昵称和简介。访客收藏保存在当前浏览器，登录后会把仍可收藏的作品合并到账户。管理员可在「用户管理」查看登录方式、收藏数和账号状态，并启用或停用普通用户。停用会使该账号的现有会话失效，收藏会保留。
+
+启用 Google 登录时，在 Google Cloud 创建类型为「Web 应用」的 OAuth 客户端，将授权重定向 URI 配置为 `http://127.0.0.1:3100/api/account/oauth2/callback/google`。部署时将地址换成站点的实际 HTTPS 地址，路径不变。在 `server/.env` 设置以下值后重启 API。 [Google OpenID Connect 配置说明](https://developers.google.com/identity/openid-connect/openid-connect)
+
+```dotenv
+FRAMESET_GOOGLE_CLIENT_ID=你的客户端ID
+FRAMESET_GOOGLE_CLIENT_SECRET=你的客户端密钥
+FRAMESET_GOOGLE_REDIRECT_URI=http://127.0.0.1:3100/api/account/oauth2/callback/google
+```
+
+首次使用 Google 登录会自动创建账号，并使用 Google 提供的姓名和头像作为初始资料。已编辑的昵称和头像优先显示。同邮箱已通过密码注册时，先用密码登录，在「我的账号」点击「关联 Google」。
 
 ## 管理员登录
 

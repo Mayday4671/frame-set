@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { ArrowLeft, LockKeyhole } from '@lucide/vue'
-
 definePageMeta({ layout: 'admin' })
 useSeoMeta({ title: '管理员登录', robots: 'noindex' })
 
@@ -12,10 +10,15 @@ const loginError = ref('')
 
 async function submit() {
   if (submitting.value) return
+  const account = username.value.trim()
+  if (!account || !password.value) {
+    loginError.value = !account ? '请输入账号。' : '请输入密码。'
+    return
+  }
   submitting.value = true
   loginError.value = ''
   try {
-    await login(username.value.trim(), password.value)
+    await login(account, password.value)
     await navigateTo('/admin', { replace: true })
   } catch (error) {
     loginError.value = adminRequestStatus(error) === 401
@@ -29,26 +32,21 @@ async function submit() {
 </script>
 
 <template>
-  <UiCard class="admin-login">
-    <span class="admin-login-icon"><LockKeyhole :size="21" aria-hidden="true" /></span>
-    <h1>管理员登录</h1>
-    <form method="post" @submit.prevent="submit">
-      <div class="admin-field">
-        <label for="admin-username">账号</label>
-        <InspiraIInput id="admin-username" v-model="username" name="username" autocomplete="username" maxlength="48" required />
-      </div>
-      <div class="admin-field">
-        <label for="admin-password">密码</label>
-        <InspiraIInput id="admin-password" v-model="password" name="password" type="password" autocomplete="current-password"
-                 maxlength="72" required />
-      </div>
-      <p v-if="loginError" class="admin-error" role="alert">{{ loginError }}</p>
-      <UiButton type="submit" :disabled="submitting || !username.trim() || !password" class="w-full">
+  <section class="login-panel admin-login" aria-labelledby="admin-login-title">
+    <InspiraBorderBeam :size="192" :duration="13" :border-width="1.5" color-from="var(--login-beam)" color-to="transparent" />
+    <header class="admin-login-heading">
+      <h1 id="admin-login-title">管理员登录</h1>
+      <p>登录以管理图库与提示词</p>
+    </header>
+    <form method="post" :aria-busy="submitting" @submit.prevent="submit">
+      <LoginField v-model="username" label="账号" name="username" autocomplete="username" maxlength="48"
+                  placeholder="请输入管理员账号" required />
+      <LoginField v-model="password" label="密码" type="password" name="password" autocomplete="current-password"
+                  maxlength="72" placeholder="请输入密码" required />
+      <p v-if="loginError" class="admin-error rounded-lg bg-[var(--admin-red-bg)] px-3 py-2 text-sm" role="alert">{{ loginError }}</p>
+      <LoginSubmitButton :busy="submitting">
         {{ submitting ? '正在登录…' : '登录' }}
-      </UiButton>
+      </LoginSubmitButton>
     </form>
-  </UiCard>
-  <div class="mt-4 text-center">
-    <UiButton to="/" variant="outline" size="sm"><ArrowLeft aria-hidden="true" /> 返回图库</UiButton>
-  </div>
+  </section>
 </template>

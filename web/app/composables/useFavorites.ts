@@ -4,38 +4,100 @@ const validSlug = /^[a-z0-9-]{1,120}$/
 
 export function useFavorites() {
   const slugs = useState<string[]>('favorite-slugs', () => [])
+  const guestSlugs = useState<string[]>('guest-favorite-slugs', () => [])
+  const owner = useState<number | null>('favorite-owner', () => null)
   const ready = useState('favorites-ready', () => false)
+  const busy = useState('favorites-busy', () => false)
+  const problem = useState('favorites-problem', () => '')
+  const { user, check, mutate } = useUserAuth()
 
-  function load() {
-    if (ready.value) return
+  function readGuest() {
     try {
       const stored = localStorage.getItem(storageKey) ?? localStorage.getItem(legacyKey)
-      const storedSlugs: unknown = JSON.parse(stored ?? '[]')
+      if (stored == null) return guestSlugs.value
+      const storedSlugs: unknown = JSON.parse(stored)
       if (Array.isArray(storedSlugs)) {
-        slugs.value = [...new Set(storedSlugs.filter(
+        guestSlugs.value = [...new Set(storedSlugs.filter(
           (slug): slug is string => typeof slug === 'string' && validSlug.test(slug),
         ))]
       }
     } catch {
-      // 收藏仍可在当前页面使用。
+      // Keep the guest's in-memory list when browser storage is unavailable.
     }
-    ready.value = true
+    return guestSlugs.value
   }
 
-  function update(next: string[]) {
-    load()
-    slugs.value = next
+  function writeGuest(next: string[]) {
+    guestSlugs.value = next
     try {
       localStorage.setItem(storageKey, JSON.stringify(next))
     } catch {
-      // 存储不可用时保留本次访问中的收藏。
+      // Keep the guest's in-memory list when browser storage is unavailable.
     }
   }
 
-  function toggle(slug: string) {
-    load()
-    update(slugs.value.includes(slug) ? slugs.value.filter(item => item !== slug) : [slug, ...slugs.value])
+  async function sync() {
+    if (busy.value) return
+    busy.value = true
+    ready.value = false
+    problem.value = ''
+    try {
+      await check()
+      const id = user.value?.id ?? null
+      if (owner.value !== id) slugs.value = []
+      owner.value = id
+      const local = readGuest()
+      if (id === null) {
+        slugs.value = local
+      } else {
+        const endpoint = `/api/account/${id}/favorites`
+        for (let offset = 0; offset < local.length; offset += 100) {
+          await mutate(`${endpoint}/merge`, 'POST', { slugs: local.slice(offset, offset + 100) })
+        }
+        const saved = await $fetch<string[]>(endpoint, { retry: 0 })
+        slugs.value = saved
+        if (local.length) {
+          const savedSlugs = new Set(saved)
+          const merged = new Set(local.filter(slug => savedSlugs.has(slug)))
+          writeGuest(readGuest().filter(slug => !merged.has(slug)))
+        }
+      }
+    } catch {
+      if (owner.value !== (user.value?.id ?? null)) slugs.value = []
+      if (user.value === null) slugs.value = readGuest()
+      problem.value = '收藏暂时无法同步，请重试。'
+    } finally {
+      ready.value = true
+      busy.value = false
+    }
   }
 
-  return { slugs, ready, load, toggle, clear: () => update([]) }
+  async function update(slug?: string) {
+    if (!ready.value || busy.value) return false
+    const id = user.value?.id ?? null
+    if (id !== owner.value) return false
+    const current = id === null ? readGuest() : slugs.value
+    const removing = slug === undefined || current.includes(slug)
+    const next = slug === undefined ? [] : removing ? current.filter(item => item !== slug) : [slug, ...current]
+    busy.value = true
+    problem.value = ''
+    try {
+      if (id === null) {
+        writeGuest(next)
+      } else {
+        const endpoint = `/api/account/${id}/favorites`
+        await mutate(slug === undefined ? endpoint : `${endpoint}/${slug}`, removing ? 'DELETE' : 'PUT')
+      }
+      slugs.value = next
+      return true
+    } catch (error) {
+      const status = (error as { status?: number }).status
+      problem.value = status === 401 || status === 403 ? '登录状态已变化，请刷新收藏后重试。' : '收藏更新失败，请重试。'
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+
+  return { slugs, ready, busy, problem, sync, toggle: (slug: string) => update(slug), clear: () => update() }
 }

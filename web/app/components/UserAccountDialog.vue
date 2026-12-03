@@ -1,0 +1,160 @@
+<script setup lang="ts">
+import { ArrowRight, Bookmark, Globe2, LogOut } from '@lucide/vue'
+import googleMark from '~/assets/images/google-sign-in.png'
+
+const route = useRoute()
+const { open, googleError } = useAccountDialog()
+const { user, googleEnabled, authenticate, logout } = useUserAuth()
+const { busy: syncing, ready, problem: syncProblem, sync } = useFavorites()
+const registering = ref(false)
+const email = ref('')
+const password = ref('')
+const confirmation = ref('')
+const submitting = ref(false)
+const problem = ref('')
+const googlePath = '/api/account/oauth2/authorization/google'
+const googleErrors: Record<string, string> = {
+  google_unverified: 'Google 账号的邮箱需要先完成验证。',
+  google_link_required: '此邮箱已有帧集账号，请先用密码登录，再关联 Google。',
+  google_email_mismatch: '请选择与当前帧集账号邮箱一致的 Google 账号。',
+  account_disabled: '此账号已停用。',
+  access_denied: '已取消 Google 登录。',
+  failed: 'Google 登录未完成，请重试。',
+}
+const googleProblem = computed(() => {
+  const code = googleError.value
+  return code && Object.hasOwn(googleErrors, code) ? googleErrors[code] : ''
+})
+
+function resetForm() {
+  password.value = ''
+  confirmation.value = ''
+  problem.value = ''
+}
+
+watch(registering, resetForm)
+watch(open, (isOpen) => {
+  if (isOpen) {
+    registering.value = false
+    resetForm()
+  } else {
+    email.value = ''
+    resetForm()
+  }
+})
+
+function rememberGoogleReturn() {
+  try {
+    sessionStorage.setItem('frameset:google-return', route.fullPath)
+  } catch {
+    // The callback can reopen the account dialog from the gallery home.
+  }
+}
+
+async function submit() {
+  if (submitting.value || syncing.value) return
+  problem.value = ''
+  if (registering.value && password.value !== confirmation.value) {
+    problem.value = '两次输入的密码不一致。'
+    return
+  }
+  if (registering.value && new TextEncoder().encode(password.value).length > 72) {
+    problem.value = '密码超过 72 个 UTF-8 字节，请缩短后重试。'
+    return
+  }
+
+  submitting.value = true
+  try {
+    await authenticate(registering.value ? 'register' : 'login', email.value, password.value)
+    open.value = false
+    await sync()
+  } catch (error) {
+    const status = (error as { status?: number }).status
+    problem.value = status === 401 ? '邮箱或密码不正确，或账号已停用。'
+      : status === 409 ? '此邮箱已注册，请切换到登录。'
+        : status === 400 ? '请检查邮箱格式和密码长度。' : '操作失败，请重试。'
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function signOut() {
+  if (submitting.value || syncing.value) return
+  submitting.value = true
+  problem.value = ''
+  try {
+    await logout()
+    open.value = false
+    await sync()
+  } catch {
+    problem.value = '退出未完成，请重试。'
+  } finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <UiDialog v-model:open="open" :title="user ? '我的账号' : registering ? '注册帧集' : '登录帧集'"
+            :panel-class="user ? 'login-panel account-login-dialog max-w-[640px] rounded-[20px]' : 'login-panel account-login-dialog rounded-[20px]'"
+            :centered-title="!user">
+    <template #decoration>
+      <InspiraBorderBeam :size="192" :duration="13" :border-width="1.5" color-from="var(--login-beam)" color-to="transparent" />
+    </template>
+    <div class="pt-6 pb-7" :class="{ 'px-1 sm:px-3': !user }" :aria-busy="submitting || syncing">
+      <p v-if="!ready" class="text-sm text-muted-foreground" role="status">正在读取账号…</p>
+      <AccountProfileForm v-else-if="user" :key="user.id" :user="user" :busy="submitting || syncing">
+        <template #actions="{ busy }">
+          <UiButton :to="busy ? undefined : '/favorites'" :disabled="busy" variant="outline" size="sm" @click="open = false">
+            <Bookmark aria-hidden="true" /> 我的收藏
+          </UiButton>
+          <UiButton v-if="googleEnabled && !user.googleLogin" :to="busy ? undefined : googlePath" :disabled="busy"
+                    external variant="outline" size="sm" @click="rememberGoogleReturn">
+            <Globe2 aria-hidden="true" /> 关联 Google
+          </UiButton>
+          <UiButton type="button" variant="destructive-outline" size="sm" :disabled="busy" @click="signOut">
+            <LogOut aria-hidden="true" /> 退出登录
+          </UiButton>
+        </template>
+      </AccountProfileForm>
+      <template v-else>
+        <UiButton :to="googleEnabled && !submitting ? googlePath : undefined" type="button" external variant="outline"
+                  :disabled="!googleEnabled || submitting" @click="rememberGoogleReturn"
+                  class="h-12 w-full gap-2.5 rounded-[10px] border-[#747775] bg-white text-[#1f1f1f] hover:border-[#747775] hover:bg-[#f4f4f4] disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100">
+          <img :src="googleMark" width="18" height="18" alt="">
+          <span>{{ googleEnabled ? '使用 Google 登录' : 'Google 登录暂不可用' }}</span>
+        </UiButton>
+        <div class="my-5 flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true">
+          <span class="h-px flex-1 bg-border" />或<span class="h-px flex-1 bg-border" />
+        </div>
+        <form method="post" class="grid gap-4" @submit.prevent="submit">
+          <LoginField v-model="email" label="邮箱地址" type="email" name="email" autocomplete="username"
+                      maxlength="254" placeholder="输入邮箱地址" required />
+          <LoginField :key="String(registering)" v-model="password" label="密码" type="password" name="password"
+                      :autocomplete="registering ? 'new-password' : 'current-password'" maxlength="72"
+                      :minlength="registering ? 8 : undefined" :placeholder="registering ? '至少 8 个字符' : '输入密码'" required />
+          <LoginField v-if="registering" v-model="confirmation" label="确认密码" type="password" autocomplete="new-password"
+                      minlength="8" maxlength="72" placeholder="再次输入密码" required />
+          <p v-if="problem || googleProblem" class="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
+            {{ problem || googleProblem }}
+          </p>
+          <LoginSubmitButton border-radius="10px" :busy="submitting" :disabled="syncing">
+            {{ submitting ? '处理中…' : registering ? '创建账号' : '登录' }}
+          </LoginSubmitButton>
+        </form>
+        <p class="mt-4 flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
+          {{ registering ? '已有账号？' : '还没有账号？' }}
+          <UiButton type="button" variant="ghost" size="sm" :disabled="submitting"
+                    class="h-auto gap-1 px-1 py-1 text-primary hover:bg-transparent hover:text-primary hover:underline"
+                    @click="registering = !registering">
+            {{ registering ? '返回登录' : '创建账号' }}<ArrowRight aria-hidden="true" />
+          </UiButton>
+        </p>
+      </template>
+      <p v-if="user && (problem || googleProblem)" class="mt-4 text-sm text-destructive" role="alert">{{ problem || googleProblem }}</p>
+      <div v-if="syncProblem" class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert">
+        {{ syncProblem }} <UiButton type="button" variant="outline" size="sm" :disabled="syncing" @click="sync()">重试</UiButton>
+      </div>
+    </div>
+  </UiDialog>
+</template>

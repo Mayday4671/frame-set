@@ -36,7 +36,7 @@ final class CatalogModels {
                   LocalDateTime publishedAt) {
     }
 
-    record Filter(String q, String category, String model, String tag, boolean popular) {
+    record Filter(String q, String category, List<String> models, List<String> tags, boolean popular) {
     }
 
     record Anchor(long id, LocalDateTime publishedAt, int popularity) {

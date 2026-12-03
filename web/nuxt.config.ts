@@ -8,6 +8,7 @@ export default defineNuxtConfig({
     catalogApiBase: 'http://127.0.0.1:8080',
   },
   routeRules: {
+    '/account': { headers: { 'cache-control': 'no-store' } },
     '/admin/**': { headers: { 'cache-control': 'no-store' } },
     '/admin': { headers: { 'cache-control': 'no-store' } },
   },

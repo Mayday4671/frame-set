@@ -55,7 +55,7 @@ class AdminSecurity {
                                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .logout(logout -> logout
                         .logoutUrl("/api/admin/auth/logout")
-                        .deleteCookies("JSESSIONID")
+                        .invalidateHttpSession(false)
                         .logoutSuccessHandler((request, response, authentication) ->
                                 response.setStatus(HttpServletResponse.SC_NO_CONTENT)))
                 .build();

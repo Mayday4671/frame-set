@@ -134,14 +134,14 @@ function decide(action: Decision) {
 
     <UiCard v-if="draft && data" as="form" class="admin-stack p-4 sm:p-5" @submit.prevent="save">
       <div class="admin-form-grid">
-        <label class="admin-field">标题 <UiInput v-model="draft.title" maxlength="180" required /></label>
-        <label class="admin-field">作者署名 <UiInput v-model="draft.author" maxlength="180" /></label>
-        <label class="admin-field">来源链接 <UiInput v-model="draft.sourceUrl" type="url" required /></label>
+        <ShadcnLabel class="admin-field grid">标题 <UiInput v-model="draft.title" maxlength="180" required /></ShadcnLabel>
+        <ShadcnLabel class="admin-field grid">作者署名 <UiInput v-model="draft.author" maxlength="180" /></ShadcnLabel>
+        <ShadcnLabel class="admin-field grid">来源链接 <UiInput v-model="draft.sourceUrl" type="url" required /></ShadcnLabel>
         <div class="admin-field">分类 <UiSelect v-model="draft.category" :options="categoryOptions" label="分类" /></div>
-        <label class="admin-field">授权类型 <UiInput v-model="draft.rights.license" maxlength="150" :required="data.entry.status === 'PENDING_REVIEW'" /></label>
-        <label class="admin-field">授权依据链接 <UiInput v-model="draft.rights.evidenceUrl" type="url" :required="data.entry.status === 'PENDING_REVIEW'" /></label>
-        <label class="admin-field">模型键名 <UiInput v-model="draft.model.key" pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label>
-        <label class="admin-field">模型名称 <UiInput v-model="draft.model.name" maxlength="100" /></label>
+        <ShadcnLabel class="admin-field grid">授权类型 <UiInput v-model="draft.rights.license" maxlength="150" :required="data.entry.status === 'PENDING_REVIEW'" /></ShadcnLabel>
+        <ShadcnLabel class="admin-field grid">授权依据链接 <UiInput v-model="draft.rights.evidenceUrl" type="url" :required="data.entry.status === 'PENDING_REVIEW'" /></ShadcnLabel>
+        <ShadcnLabel class="admin-field grid">模型键名 <UiInput v-model="draft.model.key" pattern="[a-z0-9]+(-[a-z0-9]+)*" /></ShadcnLabel>
+        <ShadcnLabel class="admin-field grid">模型名称 <UiInput v-model="draft.model.name" maxlength="100" /></ShadcnLabel>
       </div>
       <AdminPromptFields v-model="draft.prompt" />
 
@@ -166,12 +166,12 @@ function decide(action: Decision) {
             <UiButton type="button" variant="outline" :disabled="index + 1 === draft.images.length"
                       @click="moveImage(index, 1)">下移</UiButton>
           </div>
-          <label class="admin-field">图片说明 <UiInput v-model="image.alt" maxlength="180" required /></label>
-          <label class="admin-check">
-            <input type="checkbox" :checked="Boolean(image.prompt)"
-                   @change="image.prompt = image.prompt ? null : { ...draft.prompt }">
-            这张图有独立的提示词
-          </label>
+          <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" required /></ShadcnLabel>
+          <div class="admin-check">
+            <ShadcnCheckbox :id="`case-image-prompt-${image.position}`" :model-value="Boolean(image.prompt)"
+                            @update:model-value="image.prompt = $event === true ? image.prompt ?? { ...draft.prompt } : null" />
+            <ShadcnLabel :for="`case-image-prompt-${image.position}`">这张图有独立的提示词</ShadcnLabel>
+          </div>
           <AdminPromptFields v-if="image.prompt" v-model="image.prompt" />
         </UiCard>
       </fieldset>
@@ -231,9 +231,9 @@ function decide(action: Decision) {
               </div>
             </dl>
             <div v-if="data.tags.length" class="tag-row"><UiBadge v-for="tag in data.tags" :key="tag.key">{{ tag.name }}</UiBadge></div>
-            <label v-if="data.entry.status === 'PENDING_REVIEW'" class="admin-field">审核备注
+            <ShadcnLabel v-if="data.entry.status === 'PENDING_REVIEW'" class="admin-field grid">审核备注
               <UiTextarea :model-value="note" maxlength="1000" rows="2" @update:model-value="note = $event ?? ''" />
-            </label>
+            </ShadcnLabel>
             <ol v-if="data.history.length" class="admin-history">
               <li v-for="(record, index) in data.history" :key="index">
                 {{ caseActionLabels[record.action] ?? record.action }} · {{ record.reviewedBy }} · {{ formatAdminTime(record.createdAt) }}

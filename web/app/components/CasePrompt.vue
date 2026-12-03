@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { ChevronDown, Clipboard } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
-import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import type { CatalogImage } from '~/types/catalog'
 
 const props = defineProps<{ prompt: CatalogImage['prompt']; heading: 'h2' | 'h3'; inDialog?: boolean }>()
 const original = computed(() => props.prompt.original.trim())
 const chinese = computed(() => props.prompt.chinese?.trim())
-const version = ref(original.value || !chinese.value ? 'original' : 'chinese')
+const version = ref(chinese.value && (props.inDialog || !original.value) ? 'chinese' : 'original')
 const text = computed(() => version.value === 'chinese' ? props.prompt.chinese ?? '' : props.prompt.original)
 const language = computed(() => version.value === 'chinese' ? 'zh-CN' : props.prompt.language)
 const originalLabel = computed(() => /^en(?:-|$)/i.test(props.prompt.language) ? '英文原文' : '原文')
-const variants = computed(() => [{ value: 'original', label: originalLabel.value }, { value: 'chinese', label: '中文译文' }])
+const variants = computed(() => {
+  const originalOption = { value: 'original', label: originalLabel.value }
+  const chineseOption = { value: 'chinese', label: '中文译文' }
+  return props.inDialog ? [chineseOption, originalOption] : [originalOption, chineseOption]
+})
 const expanded = ref(false)
 const copyStatus = ref('')
 const promptId = useId()
-const promptViewport = useTemplateRef<HTMLDivElement>('promptViewport')
+const promptFrame = useTemplateRef<HTMLDivElement>('promptFrame')
 const promptContent = useTemplateRef<HTMLParagraphElement>('promptContent')
 const promptOverflows = ref(false)
 const canFold = computed(() => text.value.trim().length > 220 || text.value.trim().split(/\r?\n/).length > 5)
@@ -24,27 +27,21 @@ const excerpt = computed(() => {
   return normalized.length > 240 ? normalized.slice(0, 240) + '…' : normalized
 })
 
-useResizeObserver([promptViewport, promptContent], () => {
-  const viewport = promptViewport.value
+useResizeObserver([promptFrame, promptContent], () => {
+  const frame = promptFrame.value
   const content = promptContent.value
-  promptOverflows.value = !!(viewport && content && content.offsetHeight > viewport.clientHeight)
+  if (!frame || !content) return
+
+  const { paddingTop, paddingBottom } = getComputedStyle(frame)
+  const availableHeight = frame.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)
+  promptOverflows.value = content.offsetHeight > availableHeight
   if (!promptOverflows.value) expanded.value = false
 })
-
-function resetPromptScroll() {
-  if (promptViewport.value) promptViewport.value.scrollTop = 0
-}
 
 watch(version, () => {
   expanded.value = false
   copyStatus.value = ''
-  resetPromptScroll()
 })
-
-function togglePrompt() {
-  expanded.value = !expanded.value
-  if (!expanded.value) resetPromptScroll()
-}
 
 async function copyPrompt() {
   const currentText = text.value
@@ -58,40 +55,41 @@ async function copyPrompt() {
 </script>
 
 <template>
-  <CollapsibleRoot v-model:open="expanded" class="case-prompt">
-    <div class="prompt-heading">
-      <component :is="heading">对应提示词</component>
-      <UiButton v-if="text.trim()" type="button" size="sm" @click="copyPrompt">
-        <Clipboard aria-hidden="true" /> 复制提示词
+  <ShadcnCollapsible v-model:open="expanded" class="case-prompt">
+    <div v-if="!inDialog || text.trim()" class="prompt-controls">
+      <component :is="heading" v-if="!inDialog" class="prompt-heading">对应提示词</component>
+      <UiSegmentedControl v-if="original && chinese" v-model="version" :options="variants" label="提示词语言" class="prompt-versions" />
+      <p v-else-if="text.trim()" class="prompt-versions prompt-language">{{ version === 'chinese' ? '中文译文' : originalLabel }}</p>
+      <UiButton v-if="text.trim()" type="button" size="sm" class="prompt-copy" @click="copyPrompt">
+        <Clipboard aria-hidden="true" /> {{ inDialog ? '复制' : '复制提示词' }}
       </UiButton>
     </div>
-    <UiSegmentedControl v-if="original && chinese" v-model="version" :options="variants" label="提示词语言" class="prompt-versions" />
-    <p v-else-if="text.trim()" class="prompt-language">{{ version === 'chinese' ? '中文译文' : originalLabel }}</p>
-    <div v-if="inDialog && text.trim()" class="prompt-text prompt-text-frame"
+    <div v-if="inDialog && text.trim()" ref="promptFrame" class="prompt-text prompt-text-frame"
          :data-expanded="expanded" :data-overflow="promptOverflows">
-      <UiButton v-if="promptOverflows" type="button" variant="outline" size="icon" class="prompt-text-toggle size-7 bg-card"
-                :aria-label="expanded ? '收起提示词' : '展开提示词'" :title="expanded ? '收起提示词' : '展开提示词'"
-                :aria-expanded="expanded" :aria-controls="promptId" @click="togglePrompt">
-        <ChevronDown :class="{ 'rotate-180': expanded }" aria-hidden="true" />
+      <UiButton v-if="promptOverflows" type="button" variant="ghost" size="icon"
+                class="prompt-text-toggle h-6 w-11 bg-transparent text-muted-foreground hover:bg-transparent"
+                :aria-label="expanded ? '收起提示词' : '展开提示词'"
+                :aria-expanded="expanded" :aria-controls="promptId" @click="expanded = !expanded">
+        <ChevronDown class="motion-safe:transition-[rotate] motion-safe:duration-200" :class="{ 'rotate-180': expanded }" aria-hidden="true" />
       </UiButton>
-      <div :id="promptId" ref="promptViewport" class="prompt-text-viewport"
+      <div :id="promptId" class="prompt-text-viewport"
            :tabindex="expanded ? 0 : undefined" :role="expanded ? 'region' : undefined"
            :aria-label="expanded ? '提示词正文' : undefined">
         <p ref="promptContent" :lang="language">{{ text.trim() }}</p>
       </div>
     </div>
     <div v-else-if="canFold" class="prompt-text prompt-text-foldable">
-      <CollapsibleTrigger as-child>
+      <ShadcnCollapsibleTrigger as-child>
         <UiButton type="button" variant="outline" size="icon" class="prompt-text-toggle size-7 bg-card"
                   :aria-label="expanded ? '收起提示词' : '展开提示词'" :title="expanded ? '收起提示词' : '展开提示词'">
           <ChevronDown :class="{ 'rotate-180': expanded }" aria-hidden="true" />
         </UiButton>
-      </CollapsibleTrigger>
+      </ShadcnCollapsibleTrigger>
       <p v-if="!expanded" class="prompt-excerpt" :lang="language">{{ excerpt }}</p>
-      <CollapsibleContent as="p" :lang="language">{{ text }}</CollapsibleContent>
+      <ShadcnCollapsibleContent as="p" :lang="language">{{ text }}</ShadcnCollapsibleContent>
     </div>
     <p v-else-if="text.trim()" class="prompt-text" :lang="language">{{ text }}</p>
     <p v-else class="prompt-language">来源未提供提示词</p>
     <p v-if="copyStatus" class="inline-status" role="status">{{ copyStatus }}</p>
-  </CollapsibleRoot>
+  </ShadcnCollapsible>
 </template>

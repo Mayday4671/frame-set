@@ -12,6 +12,7 @@ const props = withDefaults(
     tabs: AnimatedTab[];
     modelValue?: string;
     controlsOnly?: boolean;
+    fadeIndicator?: boolean;
     label?: string;
     containerClassName?: string;
     activeTabClassName?: string;
@@ -38,6 +39,12 @@ const selectedValue = computed(() =>
 const id = useId();
 const pillLayoutId = computed(() => `animated-tabs-pill-${id}`);
 const reducedMotion = usePreferredReducedMotion();
+const indicatorTransition = computed(() => {
+  if (reducedMotion.value === 'reduce') return { duration: 0 };
+  return props.fadeIndicator
+    ? { duration: 0.14, ease: 'easeOut' as const }
+    : { type: 'spring' as const, bounce: 0.3, duration: 0.6 };
+});
 
 const reorderTabs = (tabs: AnimatedTab[], value: string | null | undefined) => {
   const next = tabs.slice();
@@ -147,9 +154,12 @@ const selectTab = (value: unknown) => {
         :style="{ transformStyle: 'preserve-3d' }"
       >
         <motion.div
-          v-if="selectedValue === tab.value"
-          :layout-id="pillLayoutId"
-          :transition="reducedMotion === 'reduce' ? { duration: 0 } : { type: 'spring', bounce: 0.3, duration: 0.6 }"
+          v-if="fadeIndicator || selectedValue === tab.value"
+          :layout-id="fadeIndicator ? undefined : pillLayoutId"
+          :initial="fadeIndicator ? false : undefined"
+          :animate="fadeIndicator ? { opacity: selectedValue === tab.value ? 1 : 0 } : undefined"
+          :transition="indicatorTransition"
+          aria-hidden="true"
           :class="
             cn(
               'pointer-events-none absolute inset-0 rounded-full bg-gray-200 dark:bg-zinc-800',

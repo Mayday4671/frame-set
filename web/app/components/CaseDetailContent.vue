@@ -10,7 +10,7 @@ const { data: related } = useLazyFetch<CatalogCard[]>(
   () => `/api/v1/cases/${encodeURIComponent(slug.value)}/related`,
 )
 const previewRecommendations = computed(() => related.value?.slice(0, 4) ?? [])
-const { slugs, toggle } = useFavorites()
+const { slugs, ready, busy, problem, toggle } = useFavorites()
 const previewSlug = useGalleryPreview()
 const { update, reset } = useGalleryFilters()
 const saved = computed(() => slugs.value.includes(slug.value))
@@ -24,12 +24,12 @@ const sourceUrl = computed(() => {
 
 function filterByTag(tag: string) {
   if (isFilterableGalleryPath(route.path)) {
-    update(route.path, { tag }, route.query)
+    update(route.path, { tags: [tag] }, route.query)
     previewSlug.value = null
     return
   }
   reset('/explore')
-  update('/explore', { tag })
+  update('/explore', { tags: [tag] })
   return navigateTo('/explore')
 }
 
@@ -54,10 +54,12 @@ function filterByTag(tag: string) {
           <component :is="inDialog ? 'h2' : 'h1'" class="detail-title">{{ detail.summary.title }}</component>
         </div>
         <UiButton type="button" variant="outline" size="icon" :aria-pressed="saved"
+                  :disabled="!ready || busy"
                   :aria-label="saved ? '取消收藏' : '收藏作品'" @click="toggle(slug)">
           <Bookmark :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />
         </UiButton>
       </div>
+      <p v-if="problem && inDialog" class="mt-2 text-xs text-destructive" role="alert">{{ problem }}</p>
       <CasePrompt :key="image.media.position" :prompt="image.prompt" :heading="inDialog ? 'h3' : 'h2'" :in-dialog="inDialog" />
       <dl class="detail-facts">
         <div>

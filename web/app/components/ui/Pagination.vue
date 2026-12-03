@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
-import { PaginationList, PaginationListItem, PaginationNext, PaginationPrev, PaginationRoot } from 'reka-ui'
 
 const props = defineProps<{ page: number; pageSize: number; total: number; busy?: boolean }>()
 const emit = defineEmits<{ page: [number]; pageSize: [number] }>()
@@ -15,32 +14,33 @@ const last = computed(() => Math.min(props.page * props.pageSize, props.total))
       <template v-if="total">{{ first }}–{{ last }} / </template>共 {{ total }} 条
     </p>
     <div class="ui-pagination-controls">
-      <UiSelect :model-value="String(pageSize)" :options="sizes" label="每页条数" class="h-8"
+      <UiSelect :model-value="String(pageSize)" :options="sizes" label="每页条数" size="sm"
                 @update:model-value="emit('pageSize', Number($event))" />
-      <PaginationRoot :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"
-                      :sibling-count="1" show-edges aria-label="表格分页" @update:page="emit('page', $event)">
-        <PaginationList v-slot="{ items }" class="flex flex-wrap items-center gap-1">
-          <PaginationPrev as-child>
+      <ShadcnPagination :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"
+                        :sibling-count="1" show-edges aria-label="表格分页" class="mx-0 w-auto justify-start"
+                        @update:page="emit('page', $event)">
+        <ShadcnPaginationContent v-slot="{ items }" class="flex-wrap">
+          <ShadcnPaginationPrevious as-child>
             <UiButton type="button" variant="outline" size="icon" class="size-8" aria-label="上一页">
               <ChevronLeft aria-hidden="true" />
             </UiButton>
-          </PaginationPrev>
+          </ShadcnPaginationPrevious>
           <template v-for="(item, index) in items" :key="item.type === 'page' ? item.value : `ellipsis-${index}`">
-            <PaginationListItem v-if="item.type === 'page'" as-child :value="item.value">
+            <ShadcnPaginationItem v-if="item.type === 'page'" as-child :value="item.value">
               <UiButton type="button" :variant="item.value === page ? 'default' : 'outline'" size="sm"
                         class="min-w-8 px-1.5 tabular-nums" :aria-label="`第 ${item.value} 页`">
                 {{ item.value }}
               </UiButton>
-            </PaginationListItem>
-            <span v-else class="px-1 text-muted-foreground" aria-hidden="true">…</span>
+            </ShadcnPaginationItem>
+            <ShadcnPaginationEllipsis v-else :index="index" class="size-8 text-muted-foreground" aria-hidden="true" />
           </template>
-          <PaginationNext as-child>
+          <ShadcnPaginationNext as-child>
             <UiButton type="button" variant="outline" size="icon" class="size-8" aria-label="下一页">
               <ChevronRight aria-hidden="true" />
             </UiButton>
-          </PaginationNext>
-        </PaginationList>
-      </PaginationRoot>
+          </ShadcnPaginationNext>
+        </ShadcnPaginationContent>
+      </ShadcnPagination>
     </div>
   </footer>
 </template>

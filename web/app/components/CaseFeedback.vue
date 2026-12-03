@@ -41,10 +41,10 @@ async function submit() {
         问题类型
         <UiSelect v-model="kind" :options="kindOptions" label="问题类型" />
       </div>
-      <label class="admin-field">
+      <ShadcnLabel class="admin-field grid">
         问题说明
         <UiTextarea v-model="message" required maxlength="1200" rows="3" />
-      </label>
+      </ShadcnLabel>
       <div>
         <UiButton type="submit" size="sm" :disabled="busy || !message.trim()">提交反馈</UiButton>
       </div>

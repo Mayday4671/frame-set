@@ -39,24 +39,24 @@ const { data, error, status: loadStatus, refresh } = await useFetch<AdminPage<Ad
     </AdminEmptyState>
     <p v-else-if="!data && loadStatus === 'pending'" class="px-5 py-8 text-center text-muted-foreground" role="status">正在加载案例…</p>
     <UiTable v-else-if="data?.items.length" label="案例列表">
-      <template #header><tr><th scope="col">作品</th><th scope="col">分类</th><th scope="col">来源</th><th scope="col">状态</th><th scope="col">操作</th></tr></template>
-      <tr v-for="item in data.items" :key="item.id">
-        <td class="w-2/5">
+      <template #header><ShadcnTableRow><ShadcnTableHead scope="col">作品</ShadcnTableHead><ShadcnTableHead scope="col">分类</ShadcnTableHead><ShadcnTableHead scope="col">来源</ShadcnTableHead><ShadcnTableHead scope="col">状态</ShadcnTableHead><ShadcnTableHead scope="col">操作</ShadcnTableHead></ShadcnTableRow></template>
+      <ShadcnTableRow v-for="item in data.items" :key="item.id">
+        <ShadcnTableCell class="w-2/5">
           <NuxtLink :to="`/admin/cases/${item.id}`" class="admin-table-case">
             <img class="admin-record-thumb" :src="`/api/admin/cases/${item.id}/media/1`" alt="" width="34" height="34" loading="lazy">
             <span><strong>{{ item.title }}</strong><small v-if="item.demo">演示素材</small></span>
           </NuxtLink>
-        </td>
-        <td>{{ item.category }}</td>
-        <td>{{ item.sourceName }}</td>
-        <td><AdminCaseStatus :status="item.status" /></td>
-        <td>
+        </ShadcnTableCell>
+        <ShadcnTableCell>{{ item.category }}</ShadcnTableCell>
+        <ShadcnTableCell>{{ item.sourceName }}</ShadcnTableCell>
+        <ShadcnTableCell><AdminCaseStatus :status="item.status" /></ShadcnTableCell>
+        <ShadcnTableCell>
           <UiButton :to="`/admin/cases/${item.id}`" variant="outline" size="sm" class="min-w-20"
                     :aria-label="`查看 ${item.title}`">
             <Eye aria-hidden="true" /> 查看
           </UiButton>
-        </td>
-      </tr>
+        </ShadcnTableCell>
+      </ShadcnTableRow>
     </UiTable>
     <AdminEmptyState v-else title="这个状态下暂无案例">
       <UiButton v-if="status !== 'ALL'" type="button" variant="outline" size="sm" @click="status = 'ALL'">查看全部</UiButton>

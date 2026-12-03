@@ -127,12 +127,12 @@ async function upload(commit: boolean) {
   <UiCard class="admin-section" :aria-busy="listStatus === 'pending'">
     <header class="admin-card-header"><h2><History :size="18" aria-hidden="true" /> 导入记录</h2></header>
     <UiTable v-if="batches?.items.length && !listError" label="导入记录">
-      <template #header><tr><th scope="col">来源</th><th scope="col">导入</th><th scope="col">重复</th><th scope="col">操作人</th><th scope="col">时间</th></tr></template>
-      <tr v-for="batch in batches.items" :key="batch.id">
-        <td>{{ batch.sourceName }}</td><td>{{ batch.importedCases }}</td>
-        <td>{{ batch.totalCases - batch.importedCases }}</td>
-        <td>{{ batch.createdBy }}</td><td>{{ formatAdminTime(batch.createdAt) }}</td>
-      </tr>
+      <template #header><ShadcnTableRow><ShadcnTableHead scope="col">来源</ShadcnTableHead><ShadcnTableHead scope="col">导入</ShadcnTableHead><ShadcnTableHead scope="col">重复</ShadcnTableHead><ShadcnTableHead scope="col">操作人</ShadcnTableHead><ShadcnTableHead scope="col">时间</ShadcnTableHead></ShadcnTableRow></template>
+      <ShadcnTableRow v-for="batch in batches.items" :key="batch.id">
+        <ShadcnTableCell>{{ batch.sourceName }}</ShadcnTableCell><ShadcnTableCell>{{ batch.importedCases }}</ShadcnTableCell>
+        <ShadcnTableCell>{{ batch.totalCases - batch.importedCases }}</ShadcnTableCell>
+        <ShadcnTableCell>{{ batch.createdBy }}</ShadcnTableCell><ShadcnTableCell>{{ formatAdminTime(batch.createdAt) }}</ShadcnTableCell>
+      </ShadcnTableRow>
     </UiTable>
     <AdminEmptyState v-else-if="listError" title="导入记录加载失败" role="alert">
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>

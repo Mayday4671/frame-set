@@ -11,8 +11,18 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 120 } }
         - { name: category, in: query, schema: { type: string, maxLength: 80 } }
-        - { name: model, in: query, schema: { type: string, maxLength: 80 } }
-        - { name: tag, in: query, schema: { type: string, maxLength: 80 } }
+        - name: model
+          in: query
+          description: 可重复传入。匹配任一所选模型。
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, maxLength: 80 } }
+        - name: tag
+          in: query
+          description: 可重复传入。匹配任一所选标签，并与模型等其他筛选条件同时生效。
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, maxLength: 80 } }
         - { name: sort, in: query, schema: { type: string, enum: [latest, popular], default: latest } }
         - name: cursor
           in: query

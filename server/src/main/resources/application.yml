@@ -34,6 +34,10 @@ mybatis-plus:
 
 frameset:
   media-root: ${FRAMESET_MEDIA_ROOT:./media}
+  google:
+    client-id: ${FRAMESET_GOOGLE_CLIENT_ID:}
+    client-secret: ${FRAMESET_GOOGLE_CLIENT_SECRET:}
+    redirect-uri: ${FRAMESET_GOOGLE_REDIRECT_URI:}
   admin:
     bootstrap-username: ${FRAMESET_ADMIN_USERNAME:admin}
     bootstrap-password: ${FRAMESET_ADMIN_PASSWORD:}

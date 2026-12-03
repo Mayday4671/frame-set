@@ -3,12 +3,18 @@ import type { LocationQuery } from 'vue-router'
 interface GalleryFilters {
   q: string
   category: string
-  model: string
-  tag: string
+  models: string[]
+  tags: string[]
   sort: 'latest' | 'popular'
 }
 
-const defaults: GalleryFilters = { q: '', category: '', model: '', tag: '', sort: 'latest' }
+const defaults: GalleryFilters = { q: '', category: '', models: [], tags: [], sort: 'latest' }
+
+function facetValues(input: LocationQuery[string] | undefined): string[] {
+  const values = Array.isArray(input) ? input : [input]
+  return [...new Set(values.flatMap(value => typeof value === 'string' ? value.split(',') : [])
+    .map(value => queryValue(value, 80)).filter(Boolean))].sort()
+}
 
 export function useGalleryFilters() {
   const filters = useState<Partial<Record<'/' | '/explore', GalleryFilters>>>('gallery-filters', () => ({}))
@@ -17,14 +23,15 @@ export function useGalleryFilters() {
     return filters.value[path] ?? (query ? {
       q: queryValue(query.q),
       category: queryValue(query.category, 80),
-      model: queryValue(query.model, 80),
-      tag: queryValue(query.tag, 80),
+      models: facetValues(query.model),
+      tags: facetValues(query.tag),
       sort: query.sort === 'popular' ? 'popular' : 'latest',
     } : defaults)
   }
 
   function update(path: '/' | '/explore', patch: Partial<GalleryFilters>, query?: LocationQuery) {
-    filters.value[path] = { ...get(path, query), ...patch }
+    const next = { ...get(path, query), ...patch }
+    filters.value[path] = { ...next, models: facetValues(next.models), tags: facetValues(next.tags) }
   }
 
   function reset(path: '/' | '/explore') {

@@ -33,12 +33,12 @@ class CatalogController {
     GalleryPage browse(
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
             @RequestParam(defaultValue = "") @Size(max = 80) String category,
-            @RequestParam(defaultValue = "") @Size(max = 80) String model,
-            @RequestParam(defaultValue = "") @Size(max = 80) String tag,
+            @RequestParam(defaultValue = "") List<@Size(max = 80) String> model,
+            @RequestParam(defaultValue = "") List<@Size(max = 80) String> tag,
             @RequestParam(defaultValue = "latest") @Pattern(regexp = "latest|popular") String sort,
             @RequestParam(defaultValue = "") @Size(max = 120) String cursor,
             @RequestParam(defaultValue = "12") @Min(1) @Max(50) int limit) {
-        var filter = new Filter(optional(q), optional(category), optional(model), optional(tag),
+        var filter = new Filter(optional(q), optional(category), facets(model), facets(tag),
                 sort.equals("popular"));
         return catalog.browse(filter, optional(cursor), limit);
     }
@@ -89,5 +89,9 @@ class CatalogController {
     private static String optional(String value) {
         var trimmed = value.strip();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static List<String> facets(List<String> values) {
+        return values.stream().map(String::strip).filter(value -> !value.isEmpty()).distinct().toList();
     }
 }

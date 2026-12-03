@@ -1,7 +1,12 @@
 <script setup lang="ts">
 const value = defineModel<string | null>({ default: '' })
+
+function updateValue(next: string | number) {
+  value.value = String(next)
+}
 </script>
 
 <template>
-  <textarea v-model="value" class="min-w-0 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" />
+  <ShadcnTextarea :model-value="value ?? ''" class="min-h-0 min-w-0 resize-y field-sizing-fixed bg-background text-sm dark:bg-background"
+                  @update:model-value="updateValue" />
 </template>

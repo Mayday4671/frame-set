@@ -22,11 +22,15 @@
     <include refid="cardTables"/>
     WHERE <include refid="visiblePublished"/>
     <if test="filter.category != null">AND cat.slug = #{filter.category}</if>
-    <if test="filter.model != null">AND mo.slug = #{filter.model}</if>
-    <if test="filter.tag != null">
+    <if test="!filter.models.isEmpty()">
+      AND mo.slug IN
+      <foreach collection="filter.models" item="model" open="(" separator="," close=")">#{model}</foreach>
+    </if>
+    <if test="!filter.tags.isEmpty()">
       AND EXISTS (
         SELECT 1 FROM prompt_case_tag ct JOIN tag t ON t.id = ct.tag_id
-        WHERE ct.case_id = c.id AND t.slug = #{filter.tag}
+        WHERE ct.case_id = c.id AND t.slug IN
+        <foreach collection="filter.tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>
       )
     </if>
     <if test="filter.q != null">

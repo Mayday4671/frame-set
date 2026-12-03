@@ -183,7 +183,7 @@ onBeforeUnmount(restorePage);
             <button
               v-if="props.showClose"
               type="button"
-              class="group absolute top-2.5 right-3 z-10 grid size-8 place-items-center rounded-md text-foreground hover:bg-muted"
+              class="group absolute top-[var(--modal-close-top,0.625rem)] right-3 z-10 grid size-8 place-items-center rounded-md text-foreground hover:bg-muted"
               :aria-label="props.closeLabel"
               @click="modal.closeModal()"
             >
