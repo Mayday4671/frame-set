@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { Aperture, Images, LayoutDashboard, LogOut, MessageSquare, Upload, UsersRound } from '@lucide/vue'
+import { Aperture, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, UploadCloud, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
+const { prefetch } = useAdminReadCache()
 const isLogin = computed(() => route.path === '/admin/login')
 const themePreference = useCookie<'light' | 'dark'>('frameset-admin-theme', {
   maxAge: 60 * 60 * 24 * 365,
   sameSite: 'lax',
 })
+const collapsed = useCookie<boolean>('frameset-admin-sidebar', { default: () => false, maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
 const theme = computed({
   get: () => themePreference.value === 'dark' || themePreference.value == null && isLogin.value ? 'dark' as const : 'light' as const,
   set: value => { themePreference.value = value },
@@ -16,11 +18,46 @@ useHead(() => ({ htmlAttrs: { 'data-admin-theme': theme.value } }))
 const links = [
   { to: '/admin', label: '工作台', icon: LayoutDashboard },
   { to: '/admin/cases', label: '案例管理', icon: Images },
-  { to: '/admin/imports', label: '素材导入', icon: Upload },
-  { to: '/admin/feedback', label: '问题反馈', icon: MessageSquare },
+  { to: '/admin/imports', label: '素材导入', icon: UploadCloud },
+  { to: '/admin/feedback', label: '问题反馈', icon: MessageSquareText },
   { to: '/admin/users', label: '用户管理', icon: UsersRound },
 ]
 const current = computed(() => links.find(link => link.to !== '/admin' && route.path.startsWith(link.to)) ?? links[0]!)
+const { data: counts, refresh: refreshCounts } = useLazyFetch<{ totalCases: number; openFeedback: number }>('/api/admin/overview', {
+  key: 'admin-shell-counts', immediate: !isLogin.value, retry: 0, dedupe: 'defer',
+})
+function warmPage(path: string) {
+  if (!identity.value || isLogin.value) return
+  const page = 1
+  const pageSize = 10
+  switch (path) {
+    case '/admin/cases':
+      prefetch('/api/admin/cases', { page, pageSize })
+      prefetch('/api/admin/cases/filters')
+      break
+    case '/admin/imports':
+      prefetch('/api/admin/imports', { page, pageSize: 6 })
+      break
+    case '/admin/feedback':
+      prefetch('/api/admin/feedback', { page, pageSize, status: 'ALL' })
+      break
+    case '/admin/users':
+      prefetch('/api/admin/users', { page, pageSize })
+      break
+  }
+}
+
+let warmTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleWarmup() {
+  clearTimeout(warmTimer)
+  if (!isLogin.value) warmTimer = setTimeout(() => links.forEach(link => warmPage(link.to)), 200)
+}
+onMounted(scheduleWarmup)
+onBeforeUnmount(() => clearTimeout(warmTimer))
+watch(isLogin, loginPage => {
+  if (!loginPage) void refreshCounts()
+  scheduleWarmup()
+})
 const submitting = ref(false)
 const problem = ref('')
 
@@ -61,49 +98,65 @@ async function signOut() {
       <small>© {{ new Date().getFullYear() }} 帧集</small>
     </footer>
   </div>
-  <div v-else class="admin-shell admin-workspace" :class="{ 'admin-workspace-table': route.path === '/admin/cases' }">
+  <div v-else class="admin-shell admin-workspace" :class="{ 'admin-collapsed': collapsed }">
     <a class="skip-link" href="#admin-main">跳到主要内容</a>
-    <aside class="admin-sidebar">
-      <NuxtLink to="/admin" class="admin-brand">
-        <span class="brand-mark"><Aperture :size="22" aria-hidden="true" /></span>
-        <span>帧集 <small>内容管理</small></span>
+    <aside id="admin-sidebar" class="admin-sidebar">
+      <NuxtLink to="/admin" class="admin-brand" aria-label="帧集工作台">
+        <span class="brand-mark"><Aperture :size="16" aria-hidden="true" /></span>
+        <span class="admin-sidebar-label">帧集 <small>管理后台</small></span>
       </NuxtLink>
       <nav class="admin-nav" aria-label="后台导航">
         <NuxtLink v-for="link in links" :key="link.to" :to="link.to"
-                  :class="{ 'admin-nav-current': current.to === link.to }">
-          <component :is="link.icon" :size="17" aria-hidden="true" />
-          {{ link.label }}
+                  :aria-current="current.to === link.to ? 'page' : undefined" :title="link.label"
+                  :aria-label="link.label" @pointerenter="warmPage(link.to)" @focus="warmPage(link.to)">
+          <component :is="link.icon" :size="16" aria-hidden="true" />
+          <span class="admin-sidebar-label">{{ link.label }}</span>
+          <span v-if="link.to === '/admin/cases' && counts" class="admin-nav-count" aria-hidden="true">{{ counts.totalCases }}</span>
+          <span v-if="link.to === '/admin/feedback' && counts?.openFeedback" class="admin-nav-count admin-nav-count-open" aria-hidden="true">
+            <span />{{ counts.openFeedback }}
+          </span>
         </NuxtLink>
       </nav>
-      <div class="admin-account">
-        <ShadcnAvatar class="size-[34px]" aria-hidden="true">
-          <ShadcnAvatarFallback class="bg-accent font-bold text-primary">
-            {{ identity?.username.slice(0, 1).toUpperCase() ?? 'A' }}
-          </ShadcnAvatarFallback>
-        </ShadcnAvatar>
-        <div class="admin-account-name"><strong>{{ identity?.username }}</strong><small>管理员</small></div>
-        <UiButton type="button" variant="ghost" size="icon" aria-label="退出登录"
-                  title="退出登录" :disabled="submitting" @click="signOut">
-          <LogOut aria-hidden="true" />
-        </UiButton>
+      <div class="admin-account-footer">
+        <div class="admin-account">
+          <ShadcnAvatar class="size-8" aria-hidden="true">
+            <ShadcnAvatarFallback class="bg-primary text-primary-foreground font-semibold">
+              {{ identity?.username.slice(0, 1).toUpperCase() ?? 'A' }}
+            </ShadcnAvatarFallback>
+          </ShadcnAvatar>
+          <div class="admin-account-name admin-sidebar-label"><strong>{{ identity?.username }}</strong><small>管理员</small></div>
+          <UiButton type="button" variant="ghost" size="icon" aria-label="退出登录"
+                    title="退出登录" :disabled="submitting" @click="signOut">
+            <LogOut aria-hidden="true" />
+          </UiButton>
+        </div>
       </div>
     </aside>
     <div class="admin-stage">
       <header class="admin-topbar">
-        <ShadcnBreadcrumb aria-label="后台面包屑">
-          <ShadcnBreadcrumbList class="admin-breadcrumb text-[13px]">
-            <ShadcnBreadcrumbItem>管理后台</ShadcnBreadcrumbItem>
-            <ShadcnBreadcrumbSeparator />
-            <ShadcnBreadcrumbItem><ShadcnBreadcrumbPage class="font-semibold">{{ current.label }}</ShadcnBreadcrumbPage></ShadcnBreadcrumbItem>
-          </ShadcnBreadcrumbList>
-        </ShadcnBreadcrumb>
-        <div class="flex items-center gap-2">
-          <AdminThemeToggle v-model="theme" />
-          <UiButton type="button" variant="ghost" size="icon" class="hidden max-[650px]:inline-flex" aria-label="退出登录"
-                    :disabled="submitting" @click="signOut"><LogOut aria-hidden="true" /></UiButton>
+        <div class="admin-topbar-actions">
+          <UiButton type="button" variant="ghost" size="icon" class="admin-sidebar-toggle"
+                    :aria-label="collapsed ? '展开侧边栏' : '收起侧边栏'" :aria-expanded="!collapsed"
+                    aria-controls="admin-sidebar" @click="collapsed = !collapsed">
+            <PanelLeft aria-hidden="true" />
+          </UiButton>
+          <ShadcnBreadcrumb aria-label="后台面包屑">
+            <ShadcnBreadcrumbList class="admin-breadcrumb">
+              <ShadcnBreadcrumbItem>管理后台</ShadcnBreadcrumbItem>
+              <ShadcnBreadcrumbSeparator><span aria-hidden="true">/</span></ShadcnBreadcrumbSeparator>
+              <ShadcnBreadcrumbItem><ShadcnBreadcrumbPage class="font-semibold">{{ current.label }}</ShadcnBreadcrumbPage></ShadcnBreadcrumbItem>
+            </ShadcnBreadcrumbList>
+          </ShadcnBreadcrumb>
+        </div>
+        <div class="admin-topbar-actions">
+          <AdminCommandPalette :links="links" />
+          <AdminThemeToggle v-model="theme" class="admin-workspace-theme" />
         </div>
       </header>
       <main id="admin-main" class="admin-content" tabindex="-1">
+        <InspiraFlickeringGrid class="admin-workspace-grid" aria-hidden="true" :square-size="31" :grid-gap="1"
+                               :max-opacity="0.035" :flicker-chance="0.18" :density="0.42"
+                               :color="theme === 'dark' ? '#ffffff' : '#18181b'" />
         <p v-if="problem" class="admin-error mb-4" role="alert">{{ problem }}</p>
         <slot />
       </main>

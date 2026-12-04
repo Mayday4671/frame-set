@@ -1,7 +1,11 @@
 package studio.frameset.account;
 
+import java.util.List;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -20,11 +24,17 @@ class AdminAccountsController {
     @GetMapping
     @Transactional(readOnly = true)
     AdminPage<AccountMapper.UserRow> list(@RequestParam(defaultValue = "1") int page,
-                                         @RequestParam(defaultValue = "10") int pageSize) {
+                                         @RequestParam(defaultValue = "10") int pageSize,
+                                         @RequestParam(required = false) Boolean enabled,
+                                         @RequestParam(required = false) @Pattern(regexp = "PASSWORD|GOOGLE") String login,
+                                         @RequestParam(defaultValue = "") @Size(max = 200) String q) {
         if (page < 1 || pageSize < 1 || pageSize > 50) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        long total = mapper.countUsers();
+        String search = q.strip();
+        long total = mapper.countUsers(enabled, login, search);
         int current = AdminPage.clamp(page, pageSize, total);
-        return new AdminPage<>(mapper.listUsers(pageSize, AdminPage.offset(current, pageSize)), current, pageSize, total);
+        if (total == 0) return new AdminPage<>(List.of(), current, pageSize, 0);
+        return new AdminPage<>(mapper.listUsers(enabled, login, search, pageSize, AdminPage.offset(current, pageSize)),
+                current, pageSize, total);
     }
 
     @PutMapping("/{id}/status")

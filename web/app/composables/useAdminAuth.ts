@@ -9,21 +9,44 @@ interface CsrfToken {
 
 export function useAdminAuth() {
   const identity = useState<AdminIdentity | null>('admin-identity', () => null)
+  const checkedAt = useState('admin-identity-checked-at', () => 0)
   const request = useRequestFetch()
+  const cache = useAdminReadCache()
 
-  async function check() {
-    identity.value = null
-    identity.value = await request<AdminIdentity>('/api/admin/auth/me', { retry: 0 })
+  async function check(background = false) {
+    const previousIdentity = identity.value
+    if (background && Date.now() - checkedAt.value < 30_000) return
+    checkedAt.value = Date.now()
+    try {
+      const verified = await request<AdminIdentity>('/api/admin/auth/me', { retry: 0 })
+      if (background && identity.value !== previousIdentity) return
+      if (identity.value && identity.value.username !== verified.username) cache.invalidate()
+      identity.value = verified
+    } catch (error) {
+      if (background && identity.value !== previousIdentity) return
+      if (adminRequestStatus(error) === 401 || !background) {
+        identity.value = null
+        cache.invalidate()
+      }
+      throw error
+    }
   }
 
   async function mutate<T>(path: string, method: 'POST' | 'PUT', body?: URLSearchParams | FormData | object) {
     const { headerName, token } = await request<CsrfToken>('/api/admin/auth/csrf', { retry: 0 })
-    return request<T>(path, {
+    const result = await request<T>(path, {
       method,
       headers: { [headerName]: token },
       body,
       retry: 0,
     })
+    if (path.startsWith('/api/admin/auth/')) cache.invalidate()
+    else if (path === '/api/admin/imports') cache.invalidate('/api/admin/imports', '/api/admin/cases', '/api/admin/overview/trend')
+    else {
+      const section = path.split('/')[3]
+      if (section === 'cases' || section === 'users' || section === 'feedback') cache.invalidate(`/api/admin/${section}`)
+    }
+    return result
   }
 
   async function login(username: string, password: string) {

@@ -85,7 +85,7 @@ const styles = computed(() => {
 
 <style scoped>
 .glow-border {
-  background-position: 0% 50%;
+  background-position: var(--glow-start, 0% 50%);
   animation: glow var(--duration) ease-in-out infinite alternate;
   animation-play-state: var(--glow-play-state, running);
 }

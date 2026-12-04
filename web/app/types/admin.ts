@@ -19,6 +19,11 @@ export interface AdminCaseSummary {
   status: CaseStatus
   demo: boolean
   category: string
+  modelName?: string | null
+  originalPrompt?: string
+  collectedAt?: string | null
+  sourceType?: 'IMPORTED' | null
+  mediaPosition?: number | null
 }
 
 export interface AdminCasePage {

@@ -36,18 +36,7 @@ function filterByTag(tag: string) {
 </script>
 
 <template>
-  <div class="detail-grid" :class="{ 'detail-grid-with-picker': images.length > 1 }"
-       :style="{ '--detail-image-ratio': image.media.width / image.media.height }">
-    <div class="detail-visual">
-      <div class="detail-art">
-        <a :href="image.media.url" target="_blank" rel="noopener noreferrer"
-           :aria-label="`在新标签页查看原图：${image.media.alt}`">
-          <img :src="image.media.url" :alt="image.media.alt" :width="image.media.width" :height="image.media.height">
-        </a>
-      </div>
-      <UiImagePicker v-model="selected" :images="images" />
-    </div>
-    <section class="detail-panel" :aria-label="inDialog ? '作品详情内容' : undefined">
+  <CaseDetailLayout v-model:position="selected" :image="image.media" :images="images" :in-dialog="inDialog">
       <div class="detail-heading">
         <div>
           <UiBadge v-if="detail.summary.demo" variant="outline">演示案例</UiBadge>
@@ -99,8 +88,7 @@ function filterByTag(tag: string) {
         </div>
       </section>
       <CaseFeedback v-if="!inDialog" :key="slug" :slug="slug" />
-    </section>
-  </div>
+  </CaseDetailLayout>
   <section v-if="!inDialog && related?.length" class="related-section">
     <h2>相关推荐</h2>
     <div class="gallery-grid">

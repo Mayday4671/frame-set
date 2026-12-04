@@ -20,8 +20,7 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
       <input ref="field" v-model="query" type="text" name="q" class="search-field"
              :aria-label="label" :aria-keyshortcuts="keyShortcuts" :placeholder="placeholder" :maxlength="maxlength">
       <slot name="shortcut" />
-      <div class="search-btn-border" aria-hidden="true" />
-      <UiButton type="submit" size="sm" class="halo-search-submit"
+      <UiButton type="submit" size="sm" class="halo-search-submit focus-visible:ring-0"
                 :class="appearance === 'toolbar' ? 'rounded-md bg-[#202329] px-4 text-white hover:bg-[#333842]' : undefined">
         <Search v-if="appearance !== 'toolbar'" aria-hidden="true" /> 搜索
       </UiButton>
@@ -67,6 +66,10 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 72%, var(--border));
 }
 .halo-search-submit { margin-left: 4px; }
+.halo-search-submit:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
 
 .halo-search-toolbar {
   padding: 1px;
@@ -78,7 +81,7 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
 .halo-search-toolbar:has(.search-field:focus-visible) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, var(--border)); }
 .toolbar-search-icon { width: 16px; height: 16px; flex: none; margin-left: 9px; color: var(--muted-foreground); }
 
-.aurora-glow, .outer-ring, .inner-glow, .main-border, .search-btn-border {
+.aurora-glow, .outer-ring, .inner-glow, .main-border {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -87,7 +90,7 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
   pointer-events: none;
 }
 
-.aurora-glow::before, .outer-ring::before, .inner-glow::before, .main-border::before, .search-btn-border::before {
+.aurora-glow::before, .outer-ring::before, .inner-glow::before, .main-border::before {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -110,29 +113,27 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
 .outer-ring { inset: -2px; filter: blur(3px); opacity: 0.34; --halo-angle: 40deg; }
 .inner-glow { filter: blur(1px); opacity: 0.65; --halo-angle: -30deg; }
 .main-border { opacity: 0.74; --halo-angle: 30deg; }
-.search-btn-border { inset: 3px 3px 3px auto; width: 82px; border-radius: 6px; }
 
 .halo-search:hover :is(.outer-ring, .inner-glow, .main-border) { --halo-angle: -115deg; }
-.halo-search:focus-within :is(.outer-ring, .inner-glow, .main-border, .search-btn-border) { --halo-angle: 220deg; }
+.halo-search:focus-within :is(.outer-ring, .inner-glow, .main-border) { --halo-angle: 220deg; }
 
-.halo-search-toolbar :is(.aurora-glow, .outer-ring, .inner-glow, .main-border, .search-btn-border) {
+.halo-search-toolbar :is(.aurora-glow, .outer-ring, .inner-glow, .main-border) {
   transition: opacity .18s ease-out;
 }
-.halo-search-toolbar .search-btn-border { inset: 2px 2px 2px auto; width: 64px; border-radius: 6px; opacity: 0; }
 .halo-search-toolbar:is(:hover, :focus-within) .main-border { opacity: .85; }
-.halo-search-toolbar:focus-within .search-btn-border { opacity: .55; }
 
 @media (forced-colors: active) {
   .search-field:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  .halo-search-submit:focus-visible { outline-color: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aurora-glow::before, .outer-ring::before, .inner-glow::before, .main-border::before, .search-btn-border::before {
+  .aurora-glow::before, .outer-ring::before, .inner-glow::before, .main-border::before {
     transition: none;
   }
-  .halo-search-toolbar :is(.aurora-glow, .outer-ring, .inner-glow, .main-border, .search-btn-border) { transition: none; }
+  .halo-search-toolbar :is(.aurora-glow, .outer-ring, .inner-glow, .main-border) { transition: none; }
 }
 </style>

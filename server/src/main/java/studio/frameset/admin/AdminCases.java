@@ -1,6 +1,7 @@
 package studio.frameset.admin;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -29,6 +30,29 @@ class AdminCases {
     private static final String CASES_SELECT = """
             SELECT c.id, c.slug, c.title, c.source_name, c.status, c.demo, cat.name AS category
             """ + CASES_FROM;
+    private static final String PAGE_FROM = """
+            FROM prompt_case c JOIN category cat ON cat.id = c.category_id
+            LEFT JOIN model_dict md ON md.id = c.model_id
+            LEFT JOIN import_batch b ON b.id = c.import_batch_id
+            WHERE (? = '' OR c.status = ?)
+              AND (? = '' OR cat.slug = ?)
+              AND (? = '' OR c.source_name = ?)
+            """;
+    private static final String SEARCH_FILTER = """
+            AND (LOCATE(?, c.title) > 0 OR LOCATE(?, md.name) > 0 OR LOCATE(?, md.slug) > 0
+                OR LOCATE(?, c.original_prompt) > 0 OR LOCATE(?, c.chinese_prompt) > 0
+                OR EXISTS (
+                    SELECT 1 FROM prompt_media m WHERE m.case_id = c.id
+                    AND (LOCATE(?, m.original_prompt) > 0 OR LOCATE(?, m.chinese_prompt) > 0)
+                ))
+            """;
+    private static final String PAGE_SELECT = """
+            SELECT c.id, c.slug, c.title, c.source_name, c.status, c.demo, cat.name AS category,
+                   md.name AS model_name, LEFT(c.original_prompt, 240) AS original_prompt,
+                   COALESCE(b.created_at, c.published_at) AS collected_at,
+                   CASE WHEN b.id IS NOT NULL THEN 'IMPORTED' END AS source_type,
+                   (SELECT MIN(m.position) FROM prompt_media m WHERE m.case_id = c.id) AS media_position
+            """;
 
     private final JdbcTemplate db;
     private final AdminImports imports;
@@ -48,12 +72,33 @@ class AdminCases {
     }
 
     @Transactional(readOnly = true)
-    AdminPage<Summary> page(String status, int requestedPage, int pageSize) {
-        long total = db.queryForObject("SELECT COUNT(*) " + CASES_FROM, Long.class, status, status);
+    AdminPage<CaseRow> page(String status, String category, String source, String search, int requestedPage, int pageSize) {
+        var parameters = new ArrayList<Object>(List.of(status, status, category, category, source, source));
+        String from = PAGE_FROM;
+        String term = search.strip();
+        if (!term.isEmpty()) {
+            from += SEARCH_FILTER;
+            parameters.addAll(List.of(term, term, term, term, term, term, term));
+        }
+        long total = db.queryForObject("SELECT COUNT(*) " + from, Long.class, parameters.toArray());
         int page = AdminPage.clamp(requestedPage, pageSize, total);
-        var items = db.query(CASES_SELECT + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
-                new DataClassRowMapper<>(Summary.class), status, status, pageSize, AdminPage.offset(page, pageSize));
+        if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
+        parameters.add(pageSize);
+        parameters.add(AdminPage.offset(page, pageSize));
+        var items = db.query(PAGE_SELECT + from + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
+                new DataClassRowMapper<>(CaseRow.class), parameters.toArray());
         return new AdminPage<>(items, page, pageSize, total);
+    }
+
+    @Transactional(readOnly = true)
+    Filters filters() {
+        var statuses = db.query("SELECT status, COUNT(*) AS count FROM prompt_case GROUP BY status",
+                new DataClassRowMapper<>(StatusCount.class));
+        var sources = db.query("""
+                SELECT source_name AS name, COUNT(*) AS count FROM prompt_case
+                WHERE source_name <> '' GROUP BY source_name ORDER BY COUNT(*) DESC, source_name
+                """, new DataClassRowMapper<>(SourceCount.class));
+        return new Filters(categories(), statuses, sources);
     }
 
     List<Dictionary> categories() {
@@ -209,6 +254,11 @@ class AdminCases {
 
     record Listing(List<Summary> items, Long nextBefore) {}
     record Summary(long id, String slug, String title, String sourceName, String status, boolean demo, String category) {}
+    record CaseRow(long id, String slug, String title, String sourceName, String status, boolean demo, String category,
+                   String modelName, String originalPrompt, LocalDateTime collectedAt, String sourceType, Integer mediaPosition) {}
+    record StatusCount(String status, long count) {}
+    record SourceCount(String name, long count) {}
+    record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources) {}
     record Entry(long id, String slug, String title, String sourceName, String sourceUrl, String authorName,
                  String originalPrompt, String originalLanguage, String chinesePrompt, String status, boolean demo,
                  String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName) {}

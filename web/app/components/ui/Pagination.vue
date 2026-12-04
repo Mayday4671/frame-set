@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
-const props = defineProps<{ page: number; pageSize: number; total: number; busy?: boolean }>()
+const props = withDefaults(defineProps<{ page: number; pageSize: number; total: number; busy?: boolean; pageSizes?: number[] }>(), {
+  pageSizes: () => [10, 20],
+})
 const emit = defineEmits<{ page: [number]; pageSize: [number] }>()
-const sizes = [10, 20, 50].map(size => ({ value: String(size), label: `${size} 条/页` }))
 const first = computed(() => (props.page - 1) * props.pageSize + 1)
 const last = computed(() => Math.min(props.page * props.pageSize, props.total))
 </script>
@@ -11,11 +12,13 @@ const last = computed(() => Math.min(props.page * props.pageSize, props.total))
 <template>
   <footer class="ui-pagination">
     <p class="text-sm tabular-nums text-muted-foreground" aria-live="polite">
-      <template v-if="total">{{ first }}–{{ last }} / </template>共 {{ total }} 条
+      <template v-if="total">显示 {{ first }}–{{ last }} / </template>共 {{ total }} 条
     </p>
+    <div class="admin-segments ui-pagination-sizes" role="group" aria-label="每页条数">
+      <button v-for="size in pageSizes" :key="size" type="button" :aria-pressed="size === pageSize" :disabled="busy"
+              @click="size !== pageSize && emit('pageSize', size)">{{ size }} 条/页</button>
+    </div>
     <div class="ui-pagination-controls">
-      <UiSelect :model-value="String(pageSize)" :options="sizes" label="每页条数" size="sm"
-                @update:model-value="emit('pageSize', Number($event))" />
       <ShadcnPagination :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"
                         :sibling-count="1" show-edges aria-label="表格分页" class="mx-0 w-auto justify-start"
                         @update:page="emit('page', $event)">

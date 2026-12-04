@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -63,10 +64,18 @@ class AdminCatalogController {
     }
 
     @GetMapping(value = "/cases", params = "page")
-    AdminPage<AdminCases.Summary> pageCases(@RequestParam @Min(1) int page,
+    AdminPage<AdminCases.CaseRow> pageCases(@RequestParam @Min(1) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int pageSize,
-            @RequestParam(defaultValue = "") @Pattern(regexp = CASE_STATUS) String status) {
-        return cases.page(status, page, pageSize);
+            @RequestParam(defaultValue = "") @Pattern(regexp = CASE_STATUS) String status,
+            @RequestParam(defaultValue = "") @Size(max = 80) String category,
+            @RequestParam(defaultValue = "") @Size(max = 180) String source,
+            @RequestParam(defaultValue = "") @Size(max = 240) String q) {
+        return cases.page(status, category, source, q, page, pageSize);
+    }
+
+    @GetMapping("/cases/filters")
+    AdminCases.Filters caseFilters() {
+        return cases.filters();
     }
 
     @GetMapping("/cases/{id}")

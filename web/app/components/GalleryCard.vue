@@ -19,6 +19,7 @@ const floating = computed(() => {
   return hash < 0
 })
 const floatingProps = { rotateDepth: 5, translateDepth: 5, hoverLift: 7, hoverScale: 1.012, glareOpacity: 0.18 }
+const glowColors = ['#A07CFE', '#FE8FB5', '#FFBE7B']
 const opensPreview = computed(() => props.compact || isGalleryPath(route.path))
 const detailLink = computed(() => ({
   path: `/p/${props.item.slug}`,
@@ -56,6 +57,7 @@ function openPreview() {
                        :aria-pressed="saved" :aria-label="saved ? '取消收藏' : '收藏'" @click="toggle(item.slug)">
       <Bookmark :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />
     </InspiraCard3dItem>
-    <InspiraGlowBorder v-if="!compact" class="gallery-card-glow" :border-radius="12" :border-width="2" :duration="2.6" randomize />
+    <InspiraGlowBorder v-if="!compact" class="gallery-card-glow" :border-radius="12" :border-width="2"
+                       :color="glowColors" :duration="5" />
   </component>
 </template>

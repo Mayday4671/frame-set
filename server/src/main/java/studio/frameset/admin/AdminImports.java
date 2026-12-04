@@ -83,6 +83,7 @@ class AdminImports {
     AdminPage<Batch> page(int requestedPage, int pageSize) {
         long total = db.queryForObject("SELECT COUNT(*) FROM import_batch", Long.class);
         int page = AdminPage.clamp(requestedPage, pageSize, total);
+        if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
         var items = db.query(BATCHES_SELECT + "LIMIT ? OFFSET ?", new DataClassRowMapper<>(Batch.class),
                 pageSize, AdminPage.offset(page, pageSize));
         return new AdminPage<>(items, page, pageSize, total);

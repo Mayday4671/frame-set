@@ -17,6 +17,15 @@ interface AccountMapper {
                 avatar_bytes IS NOT NULL AS uploaded_avatar, avatar_version, google_avatar_url, show_google_avatar
             FROM site_user
             """;
+    String USER_FILTERS = """
+            FROM site_user u
+            <where>
+                <if test="enabled != null">AND u.enabled = #{enabled}</if>
+                <if test="login == 'PASSWORD'">AND u.password_hash IS NOT NULL</if>
+                <if test="login == 'GOOGLE'">AND u.google_subject IS NOT NULL</if>
+                <if test="!q.isEmpty()">AND (LOCATE(#{q}, u.email) > 0 OR LOCATE(#{q}, u.display_name) > 0)</if>
+            </where>
+            """;
 
     @Select(ACCOUNT + "WHERE id = #{id}")
     Account findById(long id);
@@ -93,16 +102,20 @@ interface AccountMapper {
     @Delete("DELETE FROM site_user_favorite WHERE user_id = #{id}")
     void clearFavorites(long id);
 
-    @Select("SELECT COUNT(*) FROM site_user")
-    long countUsers();
+    @Select("<script>SELECT COUNT(*) " + USER_FILTERS + "</script>")
+    long countUsers(@Param("enabled") Boolean enabled, @Param("login") String login, @Param("q") String q);
 
     @Select("""
-            SELECT u.id, u.email, u.enabled, u.password_hash IS NOT NULL AS password_login,
+            <script>
+            SELECT u.id, u.email, u.display_name, u.enabled, u.password_hash IS NOT NULL AS password_login,
                 u.google_subject IS NOT NULL AS google_login, u.created_at,
                 (SELECT COUNT(*) FROM site_user_favorite f WHERE f.user_id = u.id) AS favorite_count
-            FROM site_user u ORDER BY u.id DESC LIMIT #{limit} OFFSET #{offset}
+            """ + USER_FILTERS + """
+            ORDER BY u.id DESC LIMIT #{limit} OFFSET #{offset}
+            </script>
             """)
-    List<UserRow> listUsers(@Param("limit") int limit, @Param("offset") long offset);
+    List<UserRow> listUsers(@Param("enabled") Boolean enabled, @Param("login") String login, @Param("q") String q,
+                            @Param("limit") int limit, @Param("offset") long offset);
 
     @Update("""
             UPDATE site_user SET enabled = #{enabled}, session_version = session_version + 1
@@ -114,6 +127,6 @@ interface AccountMapper {
                    String displayName, String bio, boolean uploadedAvatar, long avatarVersion, String googleAvatarUrl,
                    boolean showGoogleAvatar) {}
     record Avatar(byte[] avatarBytes) {}
-    record UserRow(long id, String email, boolean enabled, boolean passwordLogin, boolean googleLogin,
+    record UserRow(long id, String email, String displayName, boolean enabled, boolean passwordLogin, boolean googleLogin,
                    LocalDateTime createdAt, long favoriteCount) {}
 }

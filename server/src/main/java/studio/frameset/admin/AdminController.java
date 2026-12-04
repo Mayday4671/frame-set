@@ -1,6 +1,7 @@
 package studio.frameset.admin;
 
 import java.security.Principal;
+import java.util.List;
 
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,11 @@ class AdminController {
     @GetMapping("/overview")
     AdminMapper.Counts overview() {
         return admins.countCases();
+    }
+
+    @GetMapping("/overview/trend")
+    List<AdminMapper.ImportDay> trend() {
+        return admins.importTrend();
     }
 
     record Token(String headerName, String token) {

@@ -2,13 +2,16 @@
 import { cn } from '~/lib/utils'
 
 const open = defineModel<boolean>('open', { default: false })
-defineProps<{ title: string; description?: string; wide?: boolean; bodyKey?: string; panelClass?: string; centeredTitle?: boolean }>()
+withDefaults(defineProps<{
+  title: string; description?: string; wide?: boolean; bodyKey?: string; panelClass?: string; centeredTitle?: boolean
+  closeOnOutside?: boolean; closeOnEsc?: boolean
+}>(), { closeOnOutside: true, closeOnEsc: true })
 const titleId = useId()
 const descriptionId = useId()
 </script>
 
 <template>
-  <InspiraAnimatedModal v-model:open="open">
+  <InspiraAnimatedModal v-model:open="open" :close-on-esc="closeOnEsc">
     <InspiraAnimatedModalBody
         class="min-h-0 border-border bg-card shadow-xl outline-none dark:border-border dark:bg-card"
         :class="cn(wide
@@ -16,6 +19,7 @@ const descriptionId = useId()
           : 'max-h-[90dvh] w-[calc(100%-32px)] max-w-md', panelClass)"
         content-class="min-h-0"
         close-label="关闭"
+        :close-on-outside="closeOnOutside"
         :aria-labelledby="titleId"
         :aria-describedby="description ? descriptionId : undefined"
       >
