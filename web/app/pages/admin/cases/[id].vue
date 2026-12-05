@@ -27,7 +27,9 @@ const { mutate } = useAdminAuth()
 const dialogOpen = ref(true)
 const editorId = useId()
 const { data, error, refresh } = useAdminRead<AdminCaseDetail>(endpoint)
-const { data: categories } = useAdminRead<AdminOption[]>('/api/admin/categories')
+const { data: categories } = useAdminRead<AdminOption[]>('/api/admin/categories', {
+  current: () => data.value?.entry.category,
+})
 const categoryOptions = computed(() => (categories.value ?? []).map(item => ({ value: item.key, label: item.name })))
 const draft = ref<Editor>()
 const busy = ref(false)

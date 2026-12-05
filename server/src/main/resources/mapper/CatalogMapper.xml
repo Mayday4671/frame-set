@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="studio.frameset.catalog.CatalogMapper">
+<mapper namespace="com.mayday.frameset.catalog.CatalogMapper">
   <sql id="cardColumns">
     c.id, c.slug, c.title, c.published_at, c.demo,
     cat.slug AS category_slug, cat.name AS category_name,
@@ -17,7 +17,7 @@
     c.status = 'PUBLISHED' AND (c.test_only = FALSE OR #{includeTest} = TRUE)
   </sql>
 
-  <select id="findCards" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+  <select id="findCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
     SELECT <include refid="cardColumns"/>
     <include refid="cardTables"/>
     WHERE <include refid="visiblePublished"/>
@@ -64,30 +64,31 @@
     LIMIT #{limit}
   </select>
 
-  <select id="findAnchor" resultType="studio.frameset.catalog.CatalogModels$Anchor">
+  <select id="findAnchor" resultType="com.mayday.frameset.catalog.CatalogModels$Anchor">
     SELECT c.id, c.published_at, c.popularity FROM prompt_case c
     WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
   </select>
 
-  <select id="findCard" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+  <select id="findCard" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
     SELECT <include refid="cardColumns"/>
     <include refid="cardTables"/>
     WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
   </select>
 
-  <select id="findSavedCards" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+  <select id="findSavedCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
     SELECT <include refid="cardColumns"/>
     <include refid="cardTables"/>
     WHERE <include refid="visiblePublished"/> AND c.slug IN
     <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
   </select>
 
-  <select id="findDetail" resultType="studio.frameset.catalog.CatalogModels$DetailRow">
-    SELECT source_name, source_url, author_name FROM prompt_case
-    WHERE id = #{id} AND status = 'PUBLISHED'
+  <select id="findDetail" resultType="com.mayday.frameset.catalog.CatalogModels$DetailRow">
+    SELECT COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name
+    FROM prompt_case c LEFT JOIN source_dict s ON s.slug = c.source_dict_key
+    WHERE c.id = #{id} AND c.status = 'PUBLISHED'
   </select>
 
-  <select id="findImages" resultType="studio.frameset.catalog.CatalogModels$ImageRow">
+  <select id="findImages" resultType="com.mayday.frameset.catalog.CatalogModels$ImageRow">
     SELECT m.position, m.width, m.height, m.alt_text,
            COALESCE(m.original_prompt, c.original_prompt) AS original_prompt,
            COALESCE(m.original_language, c.original_language) AS original_language,
@@ -97,32 +98,33 @@
     ORDER BY m.position
   </select>
 
-  <select id="findCaseTags" resultType="studio.frameset.catalog.CatalogModels$Facet">
+  <select id="findCaseTags" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT t.slug, t.name FROM prompt_case_tag ct JOIN tag t ON t.id = ct.tag_id
     JOIN prompt_case c ON c.id = ct.case_id
     WHERE ct.case_id = #{id} AND c.status = 'PUBLISHED' ORDER BY t.name, t.id
   </select>
 
-  <select id="findRelated" resultType="studio.frameset.catalog.CatalogModels$CardRow">
+  <select id="findRelated" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
     SELECT <include refid="cardColumns"/>
     <include refid="cardTables"/>
     WHERE c.id &lt;&gt; #{id} AND cat.slug = #{category} AND <include refid="visiblePublished"/>
     ORDER BY c.published_at DESC, c.id DESC LIMIT 4
   </select>
 
-  <select id="findCategories" resultType="studio.frameset.catalog.CatalogModels$Facet">
+  <select id="findCategories" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT cat.slug, cat.name FROM category cat
-    WHERE EXISTS (SELECT 1 FROM prompt_case c WHERE c.category_id = cat.id AND <include refid="visiblePublished"/>)
+    WHERE cat.enabled = TRUE
+      AND EXISTS (SELECT 1 FROM prompt_case c WHERE c.category_id = cat.id AND <include refid="visiblePublished"/>)
     ORDER BY cat.sort_order, cat.id
   </select>
 
-  <select id="findModels" resultType="studio.frameset.catalog.CatalogModels$Facet">
+  <select id="findModels" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT mo.slug, mo.name FROM model_dict mo
     WHERE EXISTS (SELECT 1 FROM prompt_case c WHERE c.model_id = mo.id AND <include refid="visiblePublished"/>)
     ORDER BY mo.name, mo.id
   </select>
 
-  <select id="findTags" resultType="studio.frameset.catalog.CatalogModels$Facet">
+  <select id="findTags" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT t.slug, t.name FROM tag t
     WHERE EXISTS (
       SELECT 1 FROM prompt_case_tag ct JOIN prompt_case c ON c.id = ct.case_id
@@ -131,7 +133,7 @@
     ORDER BY t.name, t.id
   </select>
 
-  <select id="findMedia" resultType="studio.frameset.catalog.CatalogModels$StoredImage">
+  <select id="findMedia" resultType="com.mayday.frameset.catalog.CatalogModels$StoredImage">
     SELECT m.storage_key, m.mime_type, m.remote_url, c.demo
     FROM prompt_case c JOIN prompt_media m ON m.case_id = c.id
     WHERE c.slug = #{slug} AND <include refid="visiblePublished"/> AND m.position = #{position}

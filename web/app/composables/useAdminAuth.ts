@@ -41,10 +41,14 @@ export function useAdminAuth() {
       retry: 0,
     })
     if (path.startsWith('/api/admin/auth/')) cache.invalidate()
-    else if (path === '/api/admin/imports') cache.invalidate('/api/admin/imports', '/api/admin/cases', '/api/admin/overview/trend')
-    else {
+    else if (path === '/api/admin/imports') {
+      cache.invalidate('/api/admin/imports', '/api/admin/cases', '/api/admin/overview/trend', '/api/admin/dictionaries', '/api/admin/categories')
+    } else if (path.startsWith('/api/admin/dictionaries/')) {
+      cache.invalidate('/api/admin/dictionaries', '/api/admin/cases', '/api/admin/categories', '/api/admin/imports')
+    } else {
       const section = path.split('/')[3]
-      if (section === 'cases' || section === 'users' || section === 'feedback') cache.invalidate(`/api/admin/${section}`)
+      if (section === 'cases') cache.invalidate('/api/admin/cases', '/api/admin/dictionaries')
+      else if (section === 'users' || section === 'feedback') cache.invalidate(`/api/admin/${section}`)
     }
     return result
   }

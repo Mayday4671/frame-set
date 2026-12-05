@@ -1,0 +1,126 @@
+package com.mayday.frameset.account;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.oauth2.client.CommonOAuth2Provider;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+
+@Configuration(proxyBeanMethods = false)
+class AccountSecurity {
+    private final String googleClientId;
+    private final String googleClientSecret;
+    private final String googleRedirectUri;
+    private final HttpSessionSecurityContextRepository sessions = new HttpSessionSecurityContextRepository();
+    private final HttpSessionCsrfTokenRepository csrf = new HttpSessionCsrfTokenRepository();
+
+    AccountSecurity(@Value("${frameset.google.client-id}") String googleClientId,
+                    @Value("${frameset.google.client-secret}") String googleClientSecret,
+                    @Value("${frameset.google.redirect-uri}") String googleRedirectUri) {
+        this.googleClientId = googleClientId;
+        this.googleClientSecret = googleClientSecret;
+        this.googleRedirectUri = googleRedirectUri;
+        sessions.setSpringSecurityContextKey("FRAMESET_USER_SESSION");
+        csrf.setSessionAttributeName("FRAMESET_USER_CSRF");
+    }
+
+    boolean googleEnabled() {
+        return !googleClientId.isBlank() && !googleClientSecret.isBlank() && !googleRedirectUri.isBlank();
+    }
+
+    @Bean
+    SecurityFilterChain accountSecurityFilterChain(HttpSecurity http, Accounts accounts, AccountMapper mapper) throws Exception {
+        http.securityMatcher("/api/account/**")
+                .securityContext(context -> context.securityContextRepository(sessions))
+                .requestCache(AbstractHttpConfigurer::disable)
+                .csrf(options -> options.csrfTokenRepository(csrf))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/account/session", "/api/account/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/account/login", "/api/account/register").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/account/oauth2/**").permitAll()
+                        .anyRequest().hasRole("USER"))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
+                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
+                .logout(logout -> logout.logoutUrl("/api/account/logout")
+                        .invalidateHttpSession(false)
+                        .logoutSuccessHandler((request, response, authentication) ->
+                                response.setStatus(HttpServletResponse.SC_NO_CONTENT)));
+
+        if (googleEnabled()) {
+            var google = CommonOAuth2Provider.GOOGLE.getBuilder("google")
+                    .clientId(googleClientId).clientSecret(googleClientSecret).redirectUri(googleRedirectUri)
+                    .clientSettings(ClientRegistration.ClientSettings.builder().requireProofKey(true).build())
+                    .scope("openid", "email", "profile").build();
+            var oidc = new OidcUserService();
+            http.oauth2Login(oauth -> oauth
+                    .clientRegistrationRepository(new InMemoryClientRegistrationRepository(google))
+                    .authorizedClientRepository(new NoGoogleTokenStorage())
+                    .authorizationEndpoint(endpoint -> endpoint.baseUri("/api/account/oauth2/authorization"))
+                    .redirectionEndpoint(endpoint -> endpoint.baseUri("/api/account/oauth2/callback/*"))
+                    .userInfoEndpoint(info -> info.oidcUserService(request -> {
+                        var identity = oidc.loadUser(request);
+                        accounts.signInWithGoogle(identity, accounts.current(SecurityContextHolder.getContext().getAuthentication()));
+                        return identity;
+                    }))
+                    .successHandler((request, response, authentication) -> {
+                        var account = mapper.findByGoogleSubject(((OidcUser) authentication.getPrincipal()).getSubject());
+                        if (account == null || !account.enabled()) {
+                            sessions.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
+                            response.sendRedirect("/account?google=account_disabled");
+                            return;
+                        }
+                        saveSession(account, request, response);
+                        response.sendRedirect("/account");
+                    })
+                    .failureHandler((request, response, error) -> {
+                        var code = error instanceof OAuth2AuthenticationException oauthError ? oauthError.getError().getErrorCode() : "";
+                        var reason = switch (code) {
+                            case "google_unverified", "google_link_required", "google_email_mismatch", "account_disabled", "access_denied" -> code;
+                            default -> "failed";
+                        };
+                        response.sendRedirect("/account?google=" + reason);
+                    }));
+        }
+        return http.build();
+    }
+
+    void saveSession(AccountMapper.Account account, HttpServletRequest request, HttpServletResponse response) {
+        if (request.getSession(false) != null) request.changeSessionId();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(Accounts.authentication(account));
+        SecurityContextHolder.setContext(context);
+        sessions.saveContext(context, request, response);
+        csrf.saveToken(null, request, response);
+    }
+
+    private static class NoGoogleTokenStorage implements OAuth2AuthorizedClientRepository {
+        @Override
+        public <T extends OAuth2AuthorizedClient> T loadAuthorizedClient(String id, Authentication principal, HttpServletRequest request) {
+            return null;
+        }
+
+        @Override
+        public void saveAuthorizedClient(OAuth2AuthorizedClient client, Authentication principal,
+                                         HttpServletRequest request, HttpServletResponse response) {}
+
+        @Override
+        public void removeAuthorizedClient(String id, Authentication principal,
+                                           HttpServletRequest request, HttpServletResponse response) {}
+    }
+}

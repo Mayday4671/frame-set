@@ -5,7 +5,7 @@ import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/typ
 interface CaseFilters {
   categories: AdminOption[]
   statuses: { status: CaseStatus; count: number }[]
-  sources: { name: string; count: number }[]
+  sources: { key: string; name: string; count: number }[]
 }
 
 const route = useRoute()
@@ -24,6 +24,7 @@ function queryText(key: string, maxLength: number) {
 const status = computed(() => statusOptions.find(option => option.value === route.query.status)?.value ?? '')
 const category = computed(() => queryText('category', 80))
 const source = computed(() => queryText('source', 180))
+const sourceKey = computed(() => queryText('sourceKey', 80))
 const q = computed(() => queryText('q', 240).trim())
 const page = computed(() => {
   const value = typeof route.query.page === 'string' ? Number(route.query.page) : 1
@@ -42,13 +43,17 @@ function applySearch() {
   if (q.value !== value) return changeQuery({ q: value || undefined, page: undefined })
 }
 
-function chooseFilter(key: 'status' | 'category' | 'source', value: string) {
+function chooseFilter(key: 'status' | 'category', value: string) {
   return changeQuery({ [key]: value || undefined, q: search.value.trim() || undefined, page: undefined })
+}
+
+function chooseSource(value: string) {
+  return changeQuery({ source: undefined, sourceKey: value || undefined, q: search.value.trim() || undefined, page: undefined })
 }
 
 function clearFilters() {
   search.value = ''
-  return changeQuery({ status: undefined, category: undefined, source: undefined, q: undefined, page: undefined })
+  return changeQuery({ status: undefined, category: undefined, source: undefined, sourceKey: undefined, q: undefined, page: undefined })
 }
 
 watch(q, value => {
@@ -60,7 +65,7 @@ watch(search, (_, __, onCleanup) => {
 })
 
 const { data, error, status: loadStatus, refresh } = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', {
-  status, category, source, q, page, pageSize,
+  status, category, source, sourceKey, q, page, pageSize,
 })
 const { data: filters, error: filterError, refresh: refreshFilters } = useAdminRead<CaseFilters>('/api/admin/cases/filters')
 const { prefetch } = useAdminReadCache()
@@ -72,12 +77,12 @@ const categories = computed(() => [
   ...(filters.value?.categories ?? []),
 ])
 const sources = computed(() => [
-  { name: '全部来源', value: '', count: null },
-  ...(filters.value?.sources ?? []).map(entry => ({ ...entry, value: entry.name })),
+  { key: '', name: '全部来源', count: null },
+  ...(filters.value?.sources ?? []),
 ])
 const statusTotals = computed(() => Object.fromEntries(filters.value?.statuses.map(entry => [entry.status, entry.count]) ?? []))
 const totalCases = computed(() => filters.value?.statuses.reduce((sum, entry) => sum + entry.count, 0))
-const hasFilters = computed(() => Boolean(status.value || category.value || source.value || q.value))
+const hasFilters = computed(() => Boolean(status.value || category.value || source.value || sourceKey.value || q.value))
 
 function caseLink(id: number) {
   const currentPage = data.value?.page ?? page.value
@@ -149,8 +154,9 @@ function changePageSize(value: number) {
         </div>
         <div class="case-chip-group" role="group" aria-label="来源">
           <span aria-hidden="true">来源</span>
-          <button v-for="option in sources" :key="option.value" type="button"
-                  :aria-pressed="source === option.value" @click="chooseFilter('source', option.value)">
+          <button v-for="option in sources" :key="option.key" type="button"
+                  :aria-pressed="sourceKey ? sourceKey === option.key : source ? source === option.name : option.key === ''"
+                  @click="chooseSource(option.key)">
             {{ option.name }}
             <span v-if="option.count !== null" class="case-filter-count">{{ option.count }}</span>
           </button>

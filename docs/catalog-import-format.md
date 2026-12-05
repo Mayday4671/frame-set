@@ -37,6 +37,7 @@ images/
         "evidenceUrl": "https://example.com/cases/original-case-123#license"
       },
       "category": "portrait",
+      "categoryName": "人像摄影",
       "model": { "key": "stable-diffusion", "name": "Stable Diffusion" },
       "tags": [{ "key": "street-photography", "name": "街头摄影" }],
       "prompt": {
@@ -70,8 +71,10 @@ images/
 ```
 
 - `source.key + externalId` 是去重键。保留同一来源的稳定编号，避免每次导出生成新编号。
-- 分类可用 `portrait` 人像摄影、`illustration` 动漫插画、`landscape` 风景、`product` 产品设计、`architecture` 建筑空间、`concept` 概念艺术。
-- `source.key`、`model.key` 和 `tags[].key` 最多 80 字符，使用小写英数字，分段时用单个连字符。语言用 BCP 47 标记，例如 `zh-CN`、`en`、`ja`。
+- 后台「字典管理」可维护分类和来源的名称与排序，并启用或停用字典项。历史作品保留原关联。清单使用已停用的分类或来源时，须先在字典中重新启用。
+- 首次成功导入时会自动登记新来源和分类。来源使用 `source.name`，分类使用可选的 `categoryName`（最多 100 字符），未提供分类名称时使用 `category` 作为名称。已有编码沿用字典里的名称。
+- 系统预置 `portrait` 人像摄影、`illustration` 动漫插画、`landscape` 风景、`product` 产品设计、`architecture` 建筑空间、`concept` 概念艺术。
+- `category`、`source.key`、`model.key` 和 `tags[].key` 最多 80 字符，使用小写英数字，分段时用单个连字符。语言用 BCP 47 标记，例如 `zh-CN`、`en`、`ja`。
 - `sourceUrl`、`rights.evidenceUrl` 使用完整 HTTP 或 HTTPS 地址。授权依据需要能核对图片和提示词的展示范围。
 - 每张图填写 `images[].file` 或 `images[].url`，二者选一。每条 1–8 张图，第一张作为封面。`alt` 用简短文字说明画面，最多 180 字符。
 - 本地图片的 `file` 填带 `.jpg`、`.jpeg` 或 `.png` 后缀的文件名，以英文字母或数字开头，其余可用英数字、点、下划线和连字符。上传的文件名须唯一，并与清单精确匹配。本地图片单张最多 6 MiB，包含附件时建议整批小于 55 MiB。

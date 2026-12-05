@@ -3,6 +3,9 @@ spring:
     import: optional:file:./.env[.properties]
   application:
     name: frameset
+  session:
+    jdbc:
+      initialize-schema: never
   datasource:
     url: ${FRAMESET_DATABASE_URL:jdbc:mariadb://127.0.0.1:3307/frameset}
     username: ${FRAMESET_DATABASE_USER:frameset}
@@ -22,6 +25,7 @@ server:
     session:
       timeout: 30m
       cookie:
+        name: JSESSIONID
         http-only: true
         same-site: lax
         secure: ${FRAMESET_SESSION_COOKIE_SECURE:false}

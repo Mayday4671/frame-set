@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, UploadCloud, UsersRound } from '@lucide/vue'
+import { Aperture, BookOpen, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, UploadCloud, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
@@ -19,6 +19,7 @@ const links = [
   { to: '/admin', label: '工作台', icon: LayoutDashboard },
   { to: '/admin/cases', label: '案例管理', icon: Images },
   { to: '/admin/imports', label: '素材导入', icon: UploadCloud },
+  { to: '/admin/dictionaries', label: '字典管理', icon: BookOpen },
   { to: '/admin/feedback', label: '问题反馈', icon: MessageSquareText },
   { to: '/admin/users', label: '用户管理', icon: UsersRound },
 ]

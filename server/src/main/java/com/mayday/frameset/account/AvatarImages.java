@@ -1,0 +1,74 @@
+package com.mayday.frameset.account;
+
+import java.awt.Color;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+final class AvatarImages {
+    private static final int MAX_BYTES = 5 * 1024 * 1024;
+    private static final int MAX_DIMENSION = 4096;
+    private static final int AVATAR_SIZE = 384;
+
+    private AvatarImages() {}
+
+    static byte[] encode(MultipartFile file) {
+        if (file.isEmpty() || file.getSize() > MAX_BYTES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择 5 MB 以内的头像图片");
+        }
+
+        try (var raw = file.getInputStream(); var image = new MemoryCacheImageInputStream(raw)) {
+            var readers = ImageIO.getImageReaders(image);
+            if (!readers.hasNext()) throw invalidImage();
+
+            var reader = readers.next();
+            try {
+                if (!"png".equalsIgnoreCase(reader.getFormatName()) && !"jpeg".equalsIgnoreCase(reader.getFormatName())) {
+                    throw invalidImage();
+                }
+                reader.setInput(image, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "头像宽高不能超过 4096 像素");
+                }
+                return squareJpeg(reader.read(0));
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | IllegalArgumentException ex) {
+            throw invalidImage();
+        }
+    }
+
+    private static byte[] squareJpeg(BufferedImage source) throws IOException {
+        int side = Math.min(source.getWidth(), source.getHeight());
+        int size = Math.min(AVATAR_SIZE, side);
+        int left = (source.getWidth() - side) / 2;
+        int top = (source.getHeight() - side) / 2;
+        var output = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        var graphics = output.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, size, size);
+            graphics.drawImage(source, 0, 0, size, size, left, top, left + side, top + side, null);
+        } finally {
+            graphics.dispose();
+        }
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(output, "jpeg", bytes);
+        return bytes.toByteArray();
+    }
+
+    private static ResponseStatusException invalidImage() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择有效的 JPG 或 PNG 图片");
+    }
+}

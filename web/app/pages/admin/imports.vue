@@ -37,6 +37,7 @@ const sampleManifest = JSON.stringify({
     author: 'Bdk',
     rights: { license: 'Public domain', evidenceUrl: sampleSource },
     category: 'illustration',
+    categoryName: '动漫插画',
     model: null,
     tags: [],
     prompt: { original: 'Sample prompt: Red lettering on a pale background.', language: 'en', chinese: '示例提示词：浅色背景上的红色文字。' },
@@ -210,7 +211,7 @@ async function upload(commit: boolean) {
       <template v-else>
         <header class="import-upload-header">
           <h2 ref="stepHeading" tabindex="-1">上传新批次</h2>
-          <p class="import-help">支持版本 1 清单，入库后保留清单中的来源名称</p>
+          <p class="import-help">支持版本 1 清单</p>
         </header>
         <div class="import-upload-grid">
           <InspiraFileUpload id="import-manifest" :model-value="manifests" :icon="FileJson" required
