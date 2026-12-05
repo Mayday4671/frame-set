@@ -1,4 +1,9 @@
 export default defineNuxtRouteMiddleware(async () => {
+  // Nuxt runs page middleware again while rendering the error page on the server.
+  if (import.meta.server && useError().value) return
+  const renewal = import.meta.server ? useRequestEvent()?.context.adminRenewal : undefined
+  if (renewal === 'rejected') return navigateTo('/admin/login', { replace: true })
+
   const { identity, check } = useAdminAuth()
   if (import.meta.client && identity.value) {
     const router = useRouter()
@@ -11,11 +16,14 @@ export default defineNuxtRouteMiddleware(async () => {
     return
   }
   try {
-    await check()
+    if (renewal !== 'unavailable') {
+      await check()
+      return
+    }
   } catch (error) {
     if (adminRequestStatus(error) === 401) {
       return navigateTo('/admin/login', { replace: true })
     }
-    return abortNavigation(createError({ statusCode: 503, statusMessage: 'Admin sign-in unavailable', fatal: true }))
   }
+  return abortNavigation(createError({ statusCode: 503, statusMessage: 'Admin sign-in unavailable', fatal: true }))
 })

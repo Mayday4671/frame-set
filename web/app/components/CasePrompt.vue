@@ -2,6 +2,7 @@
 import { ChevronDown, Clipboard } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 import type { CatalogImage } from '~/types/catalog'
+import { presentPrompt } from '~/utils/promptText'
 
 const props = defineProps<{ prompt: CatalogImage['prompt']; heading: 'h2' | 'h3'; inDialog?: boolean }>()
 const original = computed(() => props.prompt.original.trim())
@@ -9,6 +10,7 @@ const chinese = computed(() => props.prompt.chinese?.trim())
 const version = ref(chinese.value && (props.inDialog || !original.value) ? 'chinese' : 'original')
 const text = computed(() => version.value === 'chinese' ? props.prompt.chinese ?? '' : props.prompt.original)
 const language = computed(() => version.value === 'chinese' ? 'zh-CN' : props.prompt.language)
+const presentation = computed(() => presentPrompt(text.value, language.value))
 const originalLabel = computed(() => /^en(?:-|$)/i.test(props.prompt.language) ? '英文原文' : '原文')
 const variants = computed(() => {
   const originalOption = { value: 'original', label: originalLabel.value }
@@ -19,11 +21,11 @@ const expanded = ref(false)
 const copyStatus = ref('')
 const promptId = useId()
 const promptFrame = useTemplateRef<HTMLDivElement>('promptFrame')
-const promptContent = useTemplateRef<HTMLParagraphElement>('promptContent')
+const promptContent = useTemplateRef<HTMLDivElement>('promptContent')
 const promptOverflows = ref(false)
-const canFold = computed(() => text.value.trim().length > 220 || text.value.trim().split(/\r?\n/).length > 5)
+const canFold = computed(() => presentation.value.text.trim().length > 220 || presentation.value.text.trim().split(/\r?\n/).length > 5)
 const excerpt = computed(() => {
-  const normalized = text.value.trim().replace(/\s+/g, ' ')
+  const normalized = presentation.value.text.trim().replace(/\s+/g, ' ')
   return normalized.length > 240 ? normalized.slice(0, 240) + '…' : normalized
 })
 
@@ -46,7 +48,7 @@ watch(version, () => {
 async function copyPrompt() {
   const currentText = text.value
   try {
-    await navigator.clipboard.writeText(currentText)
+    await navigator.clipboard.writeText(presentation.value.text)
     if (text.value === currentText) copyStatus.value = '提示词已复制'
   } catch {
     if (text.value === currentText) copyStatus.value = '复制失败，请选中文字后手动复制。'
@@ -75,7 +77,9 @@ async function copyPrompt() {
       <div :id="promptId" class="prompt-text-viewport"
            :tabindex="expanded ? 0 : undefined" :role="expanded ? 'region' : undefined"
            :aria-label="expanded ? '提示词正文' : undefined">
-        <p ref="promptContent" :lang="language">{{ text.trim() }}</p>
+        <div ref="promptContent" :lang="language">
+          <PromptBody :presentation="presentation" />
+        </div>
       </div>
     </div>
     <div v-else-if="canFold" class="prompt-text prompt-text-foldable">
@@ -86,9 +90,11 @@ async function copyPrompt() {
         </UiButton>
       </ShadcnCollapsibleTrigger>
       <p v-if="!expanded" class="prompt-excerpt" :lang="language">{{ excerpt }}</p>
-      <ShadcnCollapsibleContent as="p" :lang="language">{{ text }}</ShadcnCollapsibleContent>
+      <ShadcnCollapsibleContent as-child>
+        <PromptBody :presentation="presentation" :lang="language" />
+      </ShadcnCollapsibleContent>
     </div>
-    <p v-else-if="text.trim()" class="prompt-text" :lang="language">{{ text }}</p>
+    <PromptBody v-else-if="text.trim()" class="prompt-text" :presentation="presentation" :lang="language" />
     <p v-else class="prompt-language">来源未提供提示词</p>
     <p v-if="copyStatus" class="inline-status" role="status">{{ copyStatus }}</p>
   </ShadcnCollapsible>

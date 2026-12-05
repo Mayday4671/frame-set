@@ -2,6 +2,7 @@
 import { ArrowUp, ChevronDown } from '@lucide/vue'
 import { usePreferredReducedMotion, useWindowScroll } from '@vueuse/core'
 
+const props = defineProps<{ tagsExpanded?: boolean }>()
 const { y } = useWindowScroll()
 const reducedMotion = usePreferredReducedMotion()
 const previewSlug = useGalleryPreview()
@@ -22,7 +23,7 @@ function expand() {
 }
 
 watch(y, (position, previous) => {
-  if (previewSlug.value) return
+  if (previewSlug.value || (open.value && props.tagsExpanded)) return
   if (position <= 8) {
     downwardTravel = 0
     if (previous > 8) expand()
@@ -45,7 +46,8 @@ function backToTop() {
 </script>
 
 <template>
-  <ShadcnCollapsible as="section" :open="open" class="gallery-toolbar" aria-label="图库搜索与筛选" @update:open="setOpen">
+  <ShadcnCollapsible as="section" :open="open" class="gallery-toolbar" :class="{ 'gallery-toolbar-flow': open && tagsExpanded }"
+                     aria-label="图库搜索与筛选" @update:open="setOpen">
     <div class="gallery-toolbar-card">
       <ShadcnCollapsibleContent force-mount class="gallery-toolbar-content" :inert="!open">
         <div ref="expanded" class="gallery-toolbar-clip">

@@ -9,10 +9,12 @@ import org.springframework.core.ConfigurableObjectInputStream;
 import org.springframework.core.convert.support.GenericConversionService;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.core.serializer.support.SerializingConverter;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.session.jdbc.MySqlJdbcIndexedSessionRepositoryCustomizer;
 import org.springframework.util.ClassUtils;
 
 @Configuration(proxyBeanMethods = false)
+@EnableScheduling
 class SessionConfiguration {
     @Bean
     MySqlJdbcIndexedSessionRepositoryCustomizer mariadbSessionRepositoryCustomizer() {

@@ -99,7 +99,8 @@ async function resolve() {
       </label>
     </div>
 
-    <section class="admin-list-panel feedback-list" aria-label="反馈列表" :aria-busy="status === 'pending' || !data && !error">
+    <section class="admin-list-panel feedback-list" :class="{ 'feedback-list-empty': data?.items.length === 0 || error }"
+             aria-label="反馈列表" :aria-busy="status === 'pending' || !data && !error">
       <AdminEmptyState v-if="error" title="反馈加载失败" role="alert">
         <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
@@ -182,6 +183,7 @@ async function resolve() {
 <style scoped>
 .feedback-page { height: 100%; }
 .feedback-list { flex: 1; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.feedback-list-empty { flex: none; }
 .feedback-list > :deep(.admin-empty) { flex: 1; align-content: center; }
 .feedback-list :deep(table) { min-width: 770px; }
 .feedback-list :deep(thead tr) { height: 37px; }

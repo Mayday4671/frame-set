@@ -3,7 +3,6 @@ import { Aperture, BookOpen, Images, LayoutDashboard, LogOut, MessageSquareText,
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
-const { prefetch } = useAdminReadCache()
 const isLogin = computed(() => route.path === '/admin/login')
 const themePreference = useCookie<'light' | 'dark'>('frameset-admin-theme', {
   maxAge: 60 * 60 * 24 * 365,
@@ -27,37 +26,8 @@ const current = computed(() => links.find(link => link.to !== '/admin' && route.
 const { data: counts, refresh: refreshCounts } = useLazyFetch<{ totalCases: number; openFeedback: number }>('/api/admin/overview', {
   key: 'admin-shell-counts', immediate: !isLogin.value, retry: 0, dedupe: 'defer',
 })
-function warmPage(path: string) {
-  if (!identity.value || isLogin.value) return
-  const page = 1
-  const pageSize = 10
-  switch (path) {
-    case '/admin/cases':
-      prefetch('/api/admin/cases', { page, pageSize })
-      prefetch('/api/admin/cases/filters')
-      break
-    case '/admin/imports':
-      prefetch('/api/admin/imports', { page, pageSize: 6 })
-      break
-    case '/admin/feedback':
-      prefetch('/api/admin/feedback', { page, pageSize, status: 'ALL' })
-      break
-    case '/admin/users':
-      prefetch('/api/admin/users', { page, pageSize })
-      break
-  }
-}
-
-let warmTimer: ReturnType<typeof setTimeout> | undefined
-function scheduleWarmup() {
-  clearTimeout(warmTimer)
-  if (!isLogin.value) warmTimer = setTimeout(() => links.forEach(link => warmPage(link.to)), 200)
-}
-onMounted(scheduleWarmup)
-onBeforeUnmount(() => clearTimeout(warmTimer))
 watch(isLogin, loginPage => {
   if (!loginPage) void refreshCounts()
-  scheduleWarmup()
 })
 const submitting = ref(false)
 const problem = ref('')
@@ -109,7 +79,7 @@ async function signOut() {
       <nav class="admin-nav" aria-label="后台导航">
         <NuxtLink v-for="link in links" :key="link.to" :to="link.to"
                   :aria-current="current.to === link.to ? 'page' : undefined" :title="link.label"
-                  :aria-label="link.label" @pointerenter="warmPage(link.to)" @focus="warmPage(link.to)">
+                  :aria-label="link.label">
           <component :is="link.icon" :size="16" aria-hidden="true" />
           <span class="admin-sidebar-label">{{ link.label }}</span>
           <span v-if="link.to === '/admin/cases' && counts" class="admin-nav-count" aria-hidden="true">{{ counts.totalCases }}</span>

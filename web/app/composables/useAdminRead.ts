@@ -48,7 +48,7 @@ export function useAdminReadCache() {
 
   function read<T>(url: string, priority?: 'low', signal?: AbortSignal): Promise<T> {
     const activeCache = cache
-    if (!activeCache) return request<T>(url, { retry: 0, timeout: 12_000, signal })
+    if (!activeCache) return request<T>(url, { retry: 0, timeout: 25_000, signal })
     const value = cached<T>(url)
     if (value !== undefined) return Promise.resolve(value)
     const pending = activeCache.get(url)?.pending
@@ -56,7 +56,7 @@ export function useAdminReadCache() {
 
     const controller = new AbortController()
     const entry: CachedRead = { until: 0, controller }
-    const result = request<T>(url, { retry: 0, timeout: 12_000, signal: controller.signal, priority })
+    const result = request<T>(url, { retry: 0, timeout: 25_000, signal: controller.signal, priority })
       .then((data) => {
         if (activeCache.get(url) === entry) remember(url, { value: data, until: Date.now() + cacheLifetime })
         return data

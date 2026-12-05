@@ -3,10 +3,14 @@ export interface Facet {
   name: string
 }
 
+export interface TagFacet extends Facet {
+  caseCount: number
+}
+
 export interface Facets {
   categories: Facet[]
   models: Facet[]
-  tags: Facet[]
+  tags: TagFacet[]
 }
 
 export interface Cover {

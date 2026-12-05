@@ -41,7 +41,17 @@ class AdminDictionaries {
                 HAVING d.slug NOT LIKE 'legacy:%' OR COUNT(c.id) > 0
                 ORDER BY d.sort_order, d.name, d.slug
                 """, new DataClassRowMapper<>(Option.class));
-        return new Index(categories, sources);
+        var models = db.query("""
+                SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
+                FROM model_dict d LEFT JOIN prompt_case c ON c.model_id = d.id
+                GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled ORDER BY d.sort_order, d.name, d.id
+                """, new DataClassRowMapper<>(Option.class));
+        var tags = db.query("""
+                SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(ct.case_id) AS case_count, d.enabled
+                FROM tag d LEFT JOIN prompt_case_tag ct ON ct.tag_id = d.id
+                GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled ORDER BY d.sort_order, d.name, d.id
+                """, new DataClassRowMapper<>(Option.class));
+        return new Index(categories, sources, models, tags);
     }
 
     void create(String section, Create input) {
@@ -128,7 +138,9 @@ class AdminDictionaries {
 
     private enum Dictionary {
         CATEGORY("category", 100),
-        SOURCE("source_dict", 180);
+        SOURCE("source_dict", 180),
+        MODEL("model_dict", 100),
+        TAG("tag", 100);
 
         private final String table;
         private final int maxNameLength;
@@ -142,6 +154,8 @@ class AdminDictionaries {
             return switch (section) {
                 case "categories" -> CATEGORY;
                 case "sources" -> SOURCE;
+                case "models" -> MODEL;
+                case "tags" -> TAG;
                 default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             };
         }
@@ -156,7 +170,7 @@ class AdminDictionaries {
     private record Category(long id, boolean enabled) {}
     private record Source(String name, boolean enabled) {}
     record Option(String key, String name, int sortOrder, long caseCount, boolean enabled) {}
-    record Index(List<Option> categories, List<Option> sources) {}
+    record Index(List<Option> categories, List<Option> sources, List<Option> models, List<Option> tags) {}
     record Create(@NotBlank @Size(max = 80) @Pattern(regexp = ImportManifest.KEY) String key,
                   @NotBlank @Size(max = 180) String name, @Min(0) @Max(9999) int sortOrder) {}
     record Edit(@NotBlank @Size(max = 180) String name, @Min(0) @Max(9999) int sortOrder) {}

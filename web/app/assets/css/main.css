@@ -233,6 +233,7 @@
     background: var(--card);
     transition: border-color .22s ease, background-color .22s ease;
   }
+  .gallery-toolbar-flow { position: relative; }
   .gallery-toolbar[data-state="closed"] { padding-top: 0; }
   .gallery-toolbar[data-state="closed"] .gallery-toolbar-card { border-color: transparent; background: transparent; }
   .gallery-toolbar-content {
@@ -263,8 +264,8 @@
   .gallery-facet-panel {
     display: grid;
     grid-template-columns: 62px minmax(0, 1fr);
-    align-items: center;
-    gap: 13px 12px;
+    align-items: start;
+    gap: 10px 12px;
     margin-top: 14px;
     padding-top: 14px;
     border-top: 1px solid var(--border);
@@ -281,13 +282,11 @@
   }
   .gallery-filter-summary > span { min-width: 0; overflow-wrap: anywhere; }
   .gallery-filter-summary > button { margin-inline-start: auto; }
-  .gallery-facet-label { color: var(--muted-foreground); font-size: 13px; font-weight: 520; }
-  .gallery-facet-scroll {
-    min-width: 0;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-  }
-  .gallery-facet-scroll .gallery-facet-options { gap: 7px; border-radius: 0; }
+  .gallery-facet-label { display: flex; align-items: center; min-height: 32px; color: var(--muted-foreground); font-size: 13px; font-weight: 520; }
+  .gallery-facet-panel .gallery-facet-options { flex-wrap: wrap; max-width: 100%; gap: 6px; border-radius: 0; }
+  .gallery-tags { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: start; }
+  .gallery-tags > .gallery-facet-options { grid-area: 1 / 1; }
+  .gallery-tag-toggle { grid-area: 1 / 2; }
   .gallery-facet-item:focus-visible { outline-offset: -2px; }
   @media (max-width: 620px) {
     .gallery-toolbar-body { padding: 10px; }
@@ -299,6 +298,9 @@
       margin-top: 8px;
       padding-top: 8px;
     }
+    .gallery-tags { grid-template-columns: minmax(0, 1fr); }
+    .gallery-tag-toggle { grid-area: 1 / 1; justify-self: end; }
+    .gallery-tags:has(> .gallery-tag-toggle) > .gallery-facet-options { grid-area: 2 / 1; }
   }
   .tag-row {
     display: flex;
@@ -306,7 +308,7 @@
     gap: 6px;
   }
   .category-row .ui-segmented { gap: 7px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-  .category-row .ui-segmented-item { border: 1px solid var(--border); transition: border-color .14s ease-out, color .14s ease-out; }
+  .category-row .ui-segmented-item { max-width: 100%; white-space: normal; overflow-wrap: anywhere; border: 1px solid var(--border); transition: border-color .14s ease-out, color .14s ease-out; }
   .category-row .ui-segmented-item:not([data-state="on"]):hover { background: var(--muted); }
   .category-row .ui-segmented-item[data-state="on"] { border-color: #202329; }
   .gallery-sort .ui-segmented { gap: 2px; border: 0; border-radius: 9px; }
@@ -600,13 +602,15 @@
   .wide-dialog .prompt-controls { margin-top: 10px; }
   .wide-dialog .prompt-versions { grid-area: 1 / 1; }
   .prompt-text { border-radius: 8px; padding: 13px 14px; background: var(--muted); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .prompt-paragraph + .prompt-paragraph { margin-top: 0.8em; }
+  .prompt-paragraph strong { display: block; font-weight: 650; }
   .prompt-text-foldable {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 8px;
     align-items: start;
   }
-  .prompt-text-foldable > p { grid-area: 1 / 1; }
+  .prompt-text-foldable > :is(.prompt-excerpt, .prompt-body) { grid-area: 1 / 1; }
   .prompt-text-foldable > .prompt-text-toggle { grid-area: 1 / 2; }
   .prompt-excerpt { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   .prompt-text-frame {
@@ -1080,7 +1084,7 @@
     overflow: hidden;
     mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
   }
-  .admin-prompt-excerpt p { position: absolute; inset: 0; }
+  .admin-prompt-excerpt .prompt-body { position: absolute; inset: 0; }
   .admin-prompt-copy-status { margin: 0 14px 12px; color: var(--muted-foreground); font-size: 12px; }
   @media (max-width: 760px) {
   }

@@ -32,7 +32,7 @@ interface CatalogMapper {
 
     List<Facet> findModels(@Param("includeTest") boolean includeTest);
 
-    List<Facet> findTags(@Param("includeTest") boolean includeTest);
+    List<TagFacet> findTags(@Param("includeTest") boolean includeTest);
 
     StoredImage findMedia(@Param("slug") String slug, @Param("position") int position,
                          @Param("includeTest") boolean includeTest);

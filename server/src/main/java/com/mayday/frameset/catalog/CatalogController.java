@@ -75,7 +75,7 @@ class CatalogController {
     }
 
     @GetMapping("/tags")
-    List<Facet> tags() {
+    List<TagFacet> tags() {
         return catalog.facets().tags();
     }
 

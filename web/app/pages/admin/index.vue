@@ -22,7 +22,7 @@ const trend = useAdminRead<ImportDay[]>('/api/admin/overview/trend')
 const pending = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', {
   page: 1, pageSize: 4, status: 'PENDING_REVIEW',
 })
-const latest = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', { page: 1, pageSize: 5 })
+const latest = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', { page: 1, pageSize: 8 })
 const imports = useAdminRead<AdminImportBatch[]>('/api/admin/imports')
 const { prefetch } = useAdminReadCache()
 
@@ -36,7 +36,7 @@ const stats = [
 ] as const
 
 const queue = computed(() => pending.data.value?.items.slice(0, 4) ?? [])
-const latestCases = computed(() => latest.data.value?.items.slice(0, 5) ?? [])
+const latestCases = computed(() => latest.data.value?.items ?? [])
 const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
 const bars = computed(() => trend.data.value?.slice(-days.value) ?? [])
 const scale = computed(() => Math.max(1, ...bars.value.map(bar => bar.count)))
@@ -100,7 +100,7 @@ const publishShare = computed(() => {
           <AdminLoading v-else label="正在加载收录趋势" variant="chart" />
         </UiCard>
 
-        <UiCard class="dashboard-fill admin-list-panel">
+        <UiCard class="dashboard-latest admin-list-panel">
           <header class="admin-card-header">
             <h2>最近案例</h2>
             <NuxtLink class="dashboard-more" to="/admin/cases">查看全部</NuxtLink>
@@ -218,6 +218,7 @@ const publishShare = computed(() => {
 .dashboard-bar { width: min(100%, 24px); min-height: 2px; background: var(--admin-bar); border-radius: 2px 2px 0 0; }
 .dashboard-bars li:hover .dashboard-bar { background: var(--muted-foreground); }
 .dashboard-fill { min-width: 0; }
+.dashboard-latest { align-self: start; min-height: 0; }
 .dashboard-case-table { min-width: 610px; }
 .dashboard-case-link { display: flex; align-items: center; gap: 10px; min-width: 170px; font-weight: 500; }
 .dashboard-case-link:hover span, .dashboard-more:hover { text-decoration: underline; text-underline-offset: 3px; }

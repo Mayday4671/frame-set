@@ -55,6 +55,8 @@ export function useAdminAuth() {
 
   async function login(username: string, password: string) {
     await mutate('/api/admin/auth/login', 'POST', new URLSearchParams({ username, password }))
+    checkedAt.value = Date.now()
+    identity.value = { username: username.trim() }
   }
 
   async function logout() {

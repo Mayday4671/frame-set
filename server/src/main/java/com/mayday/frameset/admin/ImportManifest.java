@@ -1,8 +1,10 @@
 package com.mayday.frameset.admin;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -36,11 +38,22 @@ record ImportManifest(
         }
     }
 
-    record Prompt(@Size(max = 15000) String original,
+    record Prompt(String original,
                   @NotBlank @Size(max = 35) @Pattern(regexp = "[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*") String language,
-                  @Size(max = 15000) String chinese) {
+                  String chinese) {
+        private static final int MAX_TEXT_BYTES = 65_535;
+
         Prompt {
             if (original == null) original = "";
+        }
+
+        @AssertTrue(message = "提示词原文或译文超过 65,535 个 UTF-8 字节")
+        public boolean isWithinStorageLimit() {
+            return fitsTextColumn(original) && fitsTextColumn(chinese);
+        }
+
+        private static boolean fitsTextColumn(String text) {
+            return text == null || text.getBytes(StandardCharsets.UTF_8).length <= MAX_TEXT_BYTES;
         }
     }
 

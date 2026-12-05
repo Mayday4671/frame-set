@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, ImageOff, SearchX } from '@lucide/vue'
+import { Aperture, ChevronDown, ImageOff, SearchX } from '@lucide/vue'
 import { useIntersectionObserver, useMounted } from '@vueuse/core'
 import type { CatalogCard, CatalogPage, Facets } from '~/types/catalog'
 
@@ -47,7 +47,19 @@ const categoryOptions = computed(() => [
   ...(facets.value?.categories ?? []).map(category => ({ value: category.slug, label: category.name })),
 ])
 const modelOptions = computed(() => (facets.value?.models ?? []).map(model => ({ value: model.slug, label: model.name })))
-const tagOptions = computed(() => (facets.value?.tags ?? []).map(tag => ({ value: tag.slug, label: tag.name })))
+const tagOptions = computed(() => (facets.value?.tags ?? []).map(tag => ({
+  value: tag.slug,
+  label: tag.name,
+  caseCount: tag.caseCount,
+})))
+const tagsExpanded = ref(false)
+const tagGroupId = useId()
+const collapsedTagOptions = computed(() => {
+  const selected = new Set(filters.value.tags)
+  return tagOptions.value.filter((tag, index) => index < 8 || selected.has(tag.value))
+})
+const hasMoreTags = computed(() => collapsedTagOptions.value.length < tagOptions.value.length)
+const visibleTagOptions = computed(() => tagsExpanded.value ? tagOptions.value : collapsedTagOptions.value)
 const sortOptions = [
   { value: 'latest', label: '最新收录' },
   { value: 'popular', label: '热门推荐' },
@@ -118,7 +130,7 @@ async function reload() {
 
 <template>
   <h1 class="sr-only">{{ route.path === '/explore' ? '探索图库' : '发现作品' }}</h1>
-  <GalleryToolbar v-slot="{ expand }">
+  <GalleryToolbar v-slot="{ expand }" :tags-expanded="tagsExpanded">
     <div class="gallery-toolbar-top">
       <div class="gallery-toolbar-search">
         <NuxtLink to="/" class="mobile-brand" aria-label="帧集首页"><Aperture :size="22" aria-hidden="true" /></NuxtLink>
@@ -134,13 +146,17 @@ async function reload() {
                           label="按分类筛选" class="category-row" appearance="category"
                           @update:model-value="update(filterPath, { category: $event === 'all' ? '' : $event }, route.query)" />
       <span class="gallery-facet-label" aria-hidden="true">模型</span>
-      <div class="gallery-facet-scroll gallery-models">
-        <GalleryFacetFilters :model-value="filters.models" :options="modelOptions" label="按模型筛选" show-all
-                             @update:model-value="update(filterPath, { models: $event }, route.query)" />
-      </div>
+      <GalleryFacetFilters :model-value="filters.models" :options="modelOptions" label="按模型筛选" show-all
+                           @update:model-value="update(filterPath, { models: $event }, route.query)" />
       <span class="gallery-facet-label" aria-hidden="true">标签</span>
-      <div class="gallery-facet-scroll gallery-tags">
-        <GalleryFacetFilters :model-value="filters.tags" :options="tagOptions" label="按标签筛选" removable
+      <div class="gallery-tags">
+        <UiButton v-if="hasMoreTags || tagsExpanded" type="button" variant="ghost" size="sm"
+                  class="gallery-tag-toggle gap-1 px-2 text-muted-foreground" :aria-controls="tagGroupId"
+                  :aria-expanded="tagsExpanded" @click="tagsExpanded = !tagsExpanded">
+          {{ tagsExpanded ? '收起标签' : '更多标签' }}
+          <ChevronDown class="size-3.5 motion-safe:transition-transform" :class="{ 'rotate-180': tagsExpanded }" aria-hidden="true" />
+        </UiButton>
+        <GalleryFacetFilters :id="tagGroupId" :model-value="filters.tags" :options="visibleTagOptions" label="按标签筛选" removable
                              @update:model-value="update(filterPath, { tags: $event }, route.query)" />
       </div>
       <div v-if="hasFilters" class="gallery-filter-summary" :aria-busy="!currentPage && !error">

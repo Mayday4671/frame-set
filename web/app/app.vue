@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { ToastProvider } from 'reka-ui'
-
-const { sync } = useFavorites()
-onMounted(sync)
 </script>
 
 <template>
@@ -11,7 +8,6 @@ onMounted(sync)
       <NuxtPage />
     </NuxtLayout>
     <ClientOnly>
-      <GalleryDetailDialog />
       <UiNotifications />
     </ClientOnly>
   </ToastProvider>

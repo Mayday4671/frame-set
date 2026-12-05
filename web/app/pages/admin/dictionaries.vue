@@ -14,13 +14,17 @@ useSeoMeta({ title: '字典管理', robots: 'noindex' })
 
 const tabs = [
   { value: 'categories', label: '分类' },
+  { value: 'models', label: '模型' },
+  { value: 'tags', label: '标签' },
   { value: 'sources', label: '来源' },
-]
+] as const
+type Section = typeof tabs[number]['value']
 const tab = ref('categories')
-const section = computed(() => tab.value === 'sources' ? 'sources' : 'categories')
-const label = computed(() => section.value === 'sources' ? '来源' : '分类')
+const selectedTab = computed(() => tabs.find(item => item.value === tab.value) ?? tabs[0])
+const section = computed(() => selectedTab.value.value)
+const label = computed(() => selectedTab.value.label)
 const nameLimit = computed(() => section.value === 'sources' ? 180 : 100)
-const { data, status, error, refresh } = useAdminRead<Record<'categories' | 'sources', DictionaryOption[]>>('/api/admin/dictionaries')
+const { data, status, error, refresh } = useAdminRead<Record<Section, DictionaryOption[]>>('/api/admin/dictionaries')
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 
@@ -92,7 +96,7 @@ async function changeStatus(item: DictionaryOption) {
   <div class="admin-page-stack">
     <h1 class="sr-only">字典管理</h1>
     <div class="admin-filterbar justify-between">
-      <UiSegmentedControl v-model="tab" label="字典类型" :options="tabs" />
+      <UiSegmentedControl v-model="tab" label="字典类型" :options="[...tabs]" />
       <UiButton size="sm" :disabled="busy" @click="edit()"><Plus aria-hidden="true" /> 新增{{ label }}</UiButton>
     </div>
 
@@ -149,7 +153,7 @@ async function changeStatus(item: DictionaryOption) {
         <ShadcnLabel v-if="!editingKey || !editingKey.startsWith('legacy:')" class="admin-field grid">
           编码
           <UiInput v-model="draft.key" :readonly="Boolean(editingKey)" :disabled="busy" required
-                   maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" :placeholder="section === 'categories' ? '例如 illustration' : '例如 open-nana'" />
+                   maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" />
         </ShadcnLabel>
         <ShadcnLabel class="admin-field grid">
           名称 <UiInput v-model="draft.name" :maxlength="nameLimit" :disabled="busy" required />

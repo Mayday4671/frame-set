@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Check, ChevronDown, Copy, FileText, Languages } from '@lucide/vue'
+import { presentPrompt } from '~/utils/promptText'
 
 const props = defineProps<{ original: string; language: string; chinese?: string | null }>()
 const expanded = ref<string[]>([])
@@ -13,7 +14,10 @@ const sections = computed(() => [
     icon: FileText,
   },
   { id: 'chinese', label: '中文译文', language: 'zh-CN', text: props.chinese ?? '', icon: Languages },
-].filter(section => section.text.trim()))
+].filter(section => section.text.trim()).map(section => ({
+  ...section,
+  presentation: presentPrompt(section.text, section.language),
+})))
 
 async function copyPrompt(id: string, text: string) {
   copyStatus.value = undefined
@@ -43,16 +47,16 @@ async function copyPrompt(id: string, text: string) {
         </ShadcnAccordionTrigger>
         <UiButton type="button" variant="outline" size="icon" class="size-8"
                   :aria-label="`复制${section.label}`" :title="`复制${section.label}`"
-                  @click="copyPrompt(section.id, section.text)">
+                  @click="copyPrompt(section.id, section.presentation.text)">
           <Check v-if="copyStatus?.id === section.id && copyStatus.ok" class="text-primary" aria-hidden="true" />
           <Copy v-else aria-hidden="true" />
         </UiButton>
       </div>
       <div v-if="!expanded.includes(section.id)" class="admin-prompt-excerpt" aria-hidden="true">
-        <p :lang="section.language">{{ section.text.trim() }}</p>
+        <PromptBody :presentation="section.presentation" :lang="section.language" />
       </div>
       <ShadcnAccordionContent class="admin-prompt-expanded pb-0">
-        <p :lang="section.language">{{ section.text }}</p>
+        <PromptBody :presentation="section.presentation" :lang="section.language" />
       </ShadcnAccordionContent>
       <p v-if="copyStatus?.id === section.id" class="admin-prompt-copy-status" :class="{ 'sr-only': copyStatus.ok }" role="status">
         {{ copyStatus.ok ? '已复制' : '复制失败，可展开全文后手动复制。' }}

@@ -11,7 +11,10 @@ final class CatalogModels {
     record Facet(String slug, String name) {
     }
 
-    record Facets(List<Facet> categories, List<Facet> models, List<Facet> tags) {
+    record TagFacet(String slug, String name, long caseCount) {
+    }
+
+    record Facets(List<Facet> categories, List<Facet> models, List<TagFacet> tags) {
     }
 
     record Cover(int position, String url, int width, int height, String alt) {

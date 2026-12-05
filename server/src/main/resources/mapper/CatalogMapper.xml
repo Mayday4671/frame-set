@@ -21,15 +21,15 @@
     SELECT <include refid="cardColumns"/>
     <include refid="cardTables"/>
     WHERE <include refid="visiblePublished"/>
-    <if test="filter.category != null">AND cat.slug = #{filter.category}</if>
+    <if test="filter.category != null">AND cat.enabled = TRUE AND cat.slug = #{filter.category}</if>
     <if test="!filter.models.isEmpty()">
-      AND mo.slug IN
+      AND mo.enabled = TRUE AND mo.slug IN
       <foreach collection="filter.models" item="model" open="(" separator="," close=")">#{model}</foreach>
     </if>
     <if test="!filter.tags.isEmpty()">
       AND EXISTS (
         SELECT 1 FROM prompt_case_tag ct JOIN tag t ON t.id = ct.tag_id
-        WHERE ct.case_id = c.id AND t.slug IN
+        WHERE ct.case_id = c.id AND t.enabled = TRUE AND t.slug IN
         <foreach collection="filter.tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>
       )
     </if>
@@ -120,17 +120,18 @@
 
   <select id="findModels" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT mo.slug, mo.name FROM model_dict mo
-    WHERE EXISTS (SELECT 1 FROM prompt_case c WHERE c.model_id = mo.id AND <include refid="visiblePublished"/>)
-    ORDER BY mo.name, mo.id
+    WHERE mo.enabled = TRUE
+      AND EXISTS (SELECT 1 FROM prompt_case c WHERE c.model_id = mo.id AND <include refid="visiblePublished"/>)
+    ORDER BY mo.sort_order, mo.name, mo.id
   </select>
 
-  <select id="findTags" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
-    SELECT t.slug, t.name FROM tag t
-    WHERE EXISTS (
-      SELECT 1 FROM prompt_case_tag ct JOIN prompt_case c ON c.id = ct.case_id
-      WHERE ct.tag_id = t.id AND <include refid="visiblePublished"/>
-    )
-    ORDER BY t.name, t.id
+  <select id="findTags" resultType="com.mayday.frameset.catalog.CatalogModels$TagFacet">
+    SELECT t.slug, t.name, COUNT(*) AS case_count FROM tag t
+    JOIN prompt_case_tag ct ON ct.tag_id = t.id
+    JOIN prompt_case c ON c.id = ct.case_id
+    WHERE t.enabled = TRUE AND <include refid="visiblePublished"/>
+    GROUP BY t.id, t.slug, t.name, t.sort_order
+    ORDER BY case_count DESC, t.sort_order, t.name, t.id
   </select>
 
   <select id="findMedia" resultType="com.mayday.frameset.catalog.CatalogModels$StoredImage">

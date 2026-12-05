@@ -20,4 +20,5 @@ export default defineNuxtConfig({
     },
   },
   devtools: { enabled: false },
+  features: { devLogs: false },
 })

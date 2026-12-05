@@ -6,6 +6,7 @@ const route = useRoute()
 const { user } = useUserAuth()
 const { show: showAccount } = useAccountDialog()
 const { problem, busy, sync } = useFavorites()
+onMounted(sync)
 const navigation = [
   { label: '发现作品', to: '/', icon: Compass },
   { label: '探索图库', to: '/explore', icon: Images },
@@ -63,6 +64,9 @@ const galleryPage = computed(() => isFilterableGalleryPath(route.path))
         {{ entry.label }}
       </NuxtLink>
     </nav>
-    <ClientOnly><UserAccountDialog /></ClientOnly>
+    <ClientOnly>
+      <UserAccountDialog />
+      <GalleryDetailDialog />
+    </ClientOnly>
   </div>
 </template>

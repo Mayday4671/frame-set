@@ -28,7 +28,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-访问 [本地图库](http://127.0.0.1:3100)。可在「雨夜街角」切换组图、提示词原文和中文译文。
+访问 [本地图库](http://127.0.0.1:3100)。在管理后台导入并发布作品后，即可在图库中查看。
 
 ## 用户账号与收藏
 
@@ -48,13 +48,15 @@ FRAMESET_GOOGLE_REDIRECT_URI=http://127.0.0.1:3100/api/account/oauth2/callback/g
 
 首次启动后台前，可在 `server/.env` 配置 `FRAMESET_ADMIN_USERNAME` 和 `FRAMESET_ADMIN_PASSWORD`。密码至少 12 个字符，UTF-8 编码最多 72 字节。后台启动时按账号创建初始管理员，数据库中保存 BCrypt 哈希。已存在的账号继续使用原密码。
 
-通过 [管理后台](http://127.0.0.1:3100/admin) 登录、查看案例统计和退出会话。有 HTTPS 时可设 `FRAMESET_SESSION_COOKIE_SECURE=true`，使会话 Cookie 仅随 HTTPS 传输。
+通过 [管理后台](http://127.0.0.1:3100/admin) 登录、查看案例统计和退出会话。后台签发 5 分钟有效的 JWT Access Token，并使用 Refresh Token 自动续期。刷新授权闲置 30 分钟后失效。签名密钥与刷新授权保存在 MariaDB，后端重启后可继续使用有效登录。
+
+后台令牌通过 `HttpOnly` Cookie 传递，刷新、退出和其他写请求继续校验 CSRF Token。使用 HTTPS 时可设 `FRAMESET_SESSION_COOKIE_SECURE=true`，使认证 Cookie 仅随 HTTPS 传输。
 
 ## 导入和发布
 
 按 [Muse 数据交付格式](docs/catalog-import-format.md) 准备 `manifest.json`，使用本地图片时另附图片文件。在「素材导入」校验、预览并导入后，到「案例管理」检查原图、提示词、来源和授权依据。缺少授权的远程图片案例先进入草稿，补齐授权后再送审。通过审核后作品会出现在公开图库，已发布的作品可从案例管理下架。前台提交的问题可以在「问题反馈」查看并处理。
 
-`demo` 仅用于独立的本地数据库。它通过 Flyway 加载带演示标记的图文样例，其中包括一条用于检查可见性的草稿。正式环境使用独立数据库，通过 `FRAMESET_DATABASE_URL`、`FRAMESET_DATABASE_USER`、`FRAMESET_DATABASE_PASSWORD` 和 `FRAMESET_MEDIA_ROOT` 配置后端，通过 `NUXT_CATALOG_API_BASE` 配置 Nuxt 的 API 上游。
+`demo` 仅用于独立的本地数据库，支持测试导入。正式环境使用独立数据库，通过 `FRAMESET_DATABASE_URL`、`FRAMESET_DATABASE_USER`、`FRAMESET_DATABASE_PASSWORD` 和 `FRAMESET_MEDIA_ROOT` 配置后端，通过 `NUXT_CATALOG_API_BASE` 配置 Nuxt 的 API 上游。
 
 ## 项目入口
 

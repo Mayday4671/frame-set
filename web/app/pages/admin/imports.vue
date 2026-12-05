@@ -25,33 +25,6 @@ definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useSeoMeta({ title: '素材导入', robots: 'noindex' })
 
 const steps = ['上传文件', '校验预览', '确认入库']
-const sampleFilename = 'manifest-sample.json'
-const sampleSource = 'https://commons.wikimedia.org/wiki/File:Example.jpg'
-const sampleManifest = JSON.stringify({
-  version: 1,
-  source: { key: 'frameset-sample', name: '帧集导入示例' },
-  cases: [{
-    externalId: 'example-jpg',
-    title: '图片清单示例',
-    sourceUrl: sampleSource,
-    author: 'Bdk',
-    rights: { license: 'Public domain', evidenceUrl: sampleSource },
-    category: 'illustration',
-    categoryName: '动漫插画',
-    model: null,
-    tags: [],
-    prompt: { original: 'Sample prompt: Red lettering on a pale background.', language: 'en', chinese: '示例提示词：浅色背景上的红色文字。' },
-    images: [{
-      url: 'https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg',
-      width: 172,
-      height: 178,
-      alt: '维基共享资源的示例图片',
-      prompt: null,
-    }],
-  }],
-}, null, 2)
-const sampleDownload = `data:application/json;charset=utf-8,${encodeURIComponent(sampleManifest)}`
-
 const { mutate } = useAdminAuth()
 const options = ref({ page: 1, pageSize: 6 })
 const { data: batches, error: listError, status: listStatus, refresh } = useAdminRead<AdminPage<Batch>>('/api/admin/imports', options)
@@ -62,7 +35,6 @@ const previews = shallowRef<Record<string, string>>({})
 const result = shallowRef<Preview>()
 const completed = shallowRef<Batch>()
 const busy = ref(false)
-const isSample = ref(false)
 const problem = ref('')
 const step = computed(() => completed.value ? 3 : result.value ? 2 : 1)
 const stepHeading = ref<HTMLElement>()
@@ -82,7 +54,6 @@ function editFiles() {
 
 function setManifest(files: File[]) {
   manifests.value = files
-  isSample.value = false
   editFiles()
 }
 
@@ -96,19 +67,12 @@ function reset() {
   setImages([])
 }
 
-function loadSample() {
-  reset()
-  isSample.value = true
-  manifests.value = [new File([sampleManifest], sampleFilename, { type: 'application/json' })]
-  return upload(false)
-}
-
 watch(step, () => stepHeading.value?.focus(), { flush: 'post' })
 
 onBeforeUnmount(discardThumbnails)
 
 async function upload(commit: boolean) {
-  if (!manifest.value || busy.value || (commit && (!result.value || isSample.value))) return
+  if (!manifest.value || busy.value || (commit && !result.value)) return
   busy.value = true
   problem.value = ''
   const form = new FormData()
@@ -151,9 +115,6 @@ async function upload(commit: boolean) {
           {{ label }}
         </li>
       </ol>
-      <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="loadSample">
-        加载示例清单
-      </UiButton>
     </UiCard>
 
     <UiCard class="import-flow">
@@ -180,8 +141,7 @@ async function upload(commit: boolean) {
           </div>
           <div class="admin-actions">
             <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="editFiles">调整文件</UiButton>
-            <a v-if="isSample" :href="sampleDownload" :download="sampleFilename" class="import-download">下载示例清单</a>
-            <UiButton v-else type="button" size="sm" :disabled="busy" @click="upload(true)">
+            <UiButton type="button" size="sm" :disabled="busy" @click="upload(true)">
               {{ busy ? '正在入库…' : '确认入库' }}
             </UiButton>
           </div>
@@ -445,16 +405,14 @@ async function upload(commit: boolean) {
   overflow-wrap: anywhere;
 }
 
-.import-preview-copy a,
-.import-download {
+.import-preview-copy a {
   color: var(--muted-foreground);
   font-size: 12px;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.import-preview-copy a:hover,
-.import-download:hover { color: var(--foreground); }
+.import-preview-copy a:hover { color: var(--foreground); }
 
 .import-completion {
   display: grid;
