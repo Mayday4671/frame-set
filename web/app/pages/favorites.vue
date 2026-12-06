@@ -51,9 +51,7 @@ async function clearFavorites() {
     <h2>收藏的作品暂时无法加载</h2>
     <UiButton type="button" @click="refresh()">重试</UiButton>
   </UiEmptyState>
-  <div v-else-if="visible.length" class="gallery-grid">
-    <GalleryCard v-for="(item, index) in visible" :key="item.slug" :item="item" :priority="index < 4" />
-  </div>
+  <GalleryMasonry v-else-if="visible.length" :items="visible" />
   <UiEmptyState v-else>
     <Bookmark aria-hidden="true" />
     <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏' }}</h2>

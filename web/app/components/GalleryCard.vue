@@ -52,8 +52,9 @@ function openPreview() {
         </span>
       </InspiraCard3dItem>
     </component>
-    <InspiraCard3dItem v-if="!compact" :as="UiButton" :translate-z="32" type="button" variant="outline"
-                       size="icon" class="absolute save-card" :class="{ saved }" :disabled="!ready || busy"
+    <InspiraCard3dItem v-if="!compact" :as="UiButton" :translate-z="32" type="button" variant="ghost"
+                       size="icon" class="absolute save-card bg-card text-foreground hover:bg-card aria-pressed:text-primary aria-pressed:hover:text-primary"
+                       :disabled="!ready || busy"
                        :aria-pressed="saved" :aria-label="saved ? '取消收藏' : '收藏'" @click="toggle(item.slug)">
       <Bookmark :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />
     </InspiraCard3dItem>

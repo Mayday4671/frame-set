@@ -2,7 +2,7 @@
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 
-const props = defineProps<{ src: string; alt: string; canPrevious: boolean; canNext: boolean }>()
+const props = defineProps<{ src: string; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean }>()
 const emit = defineEmits<{ step: [direction: -1 | 1]; size: [width: number, height: number] }>()
 const stage = useTemplateRef<HTMLElement>('stage')
 const { width: stageWidth, height: stageHeight } = useElementSize(stage)
@@ -15,13 +15,15 @@ const pointers = new Map<number, { x: number; y: number }>()
 
 const fittedScale = computed(() => {
   const { width, height } = imageSize.value
-  return width && height ? Math.min(1, stageWidth.value / width, stageHeight.value / height) : 0
+  if (!width || !height) return 0
+  const scale = Math.min(stageWidth.value / width, stageHeight.value / height)
+  return props.plain ? scale : Math.min(1, scale)
 })
 const fittedSize = computed(() => ({
   width: imageSize.value.width * fittedScale.value,
   height: imageSize.value.height * fittedScale.value,
 }))
-const maxZoom = computed(() => fittedScale.value ? Math.min(4, 1 / fittedScale.value) : 1)
+const maxZoom = computed(() => fittedScale.value ? Math.max(1, Math.min(4, 1 / fittedScale.value)) : 1)
 const panLimits = computed(() => ({
   x: Math.max(0, (fittedSize.value.width * zoom.value - stageWidth.value) / 2),
   y: Math.max(0, (fittedSize.value.height * zoom.value - stageHeight.value) / 2),
@@ -103,23 +105,23 @@ function pointerEnd(event: PointerEvent) {
 </script>
 
 <template>
-  <section class="reference-preview-viewer" aria-label="图片预览">
+  <section class="reference-preview-viewer" :class="{ 'plain-image-viewer': plain }" aria-label="图片预览">
     <div ref="stage" class="reference-preview-stage" :data-pannable="canPan" :data-dragging="dragging"
          @wheel.prevent="wheel" @pointerdown="pointerDown" @pointermove="pointerMove"
          @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
-      <img v-if="!failed" :key="src" :src="src" :alt="alt" draggable="false" referrerpolicy="no-referrer"
+      <img v-if="plain || !failed" :key="src" :src="src" :alt="alt" draggable="false" :referrerpolicy="plain ? undefined : 'no-referrer'"
            :style="{ width: `${fittedSize.width}px`, height: `${fittedSize.height}px`, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
            @load="readSize" @error="failed = true">
       <p v-else class="text-sm text-muted-foreground" role="status">图片加载失败，可尝试打开原图。</p>
     </div>
-    <UiButton v-if="canPrevious || canNext" type="button" variant="outline" size="icon"
+    <UiButton v-if="!plain && (canPrevious || canNext)" type="button" variant="outline" size="icon"
               class="absolute left-2 top-1/2 size-8 -translate-y-1/2 rounded-full bg-card shadow-sm"
               :disabled="!canPrevious" aria-label="上一张图片" @click="emit('step', -1)"><ChevronLeft aria-hidden="true" /></UiButton>
-    <UiButton v-if="canPrevious || canNext" type="button" variant="outline" size="icon"
+    <UiButton v-if="!plain && (canPrevious || canNext)" type="button" variant="outline" size="icon"
               class="absolute right-2 top-1/2 size-8 -translate-y-1/2 rounded-full bg-card shadow-sm"
               :disabled="!canNext" aria-label="下一张图片" @click="emit('step', 1)"><ChevronRight aria-hidden="true" /></UiButton>
 
-    <div class="reference-preview-toolbar">
+    <div v-if="!plain" class="reference-preview-toolbar">
       <p class="text-xs text-muted-foreground">
         <span class="reference-preview-hint-wide">滚轮或双指缩放，拖动查看</span>
         <span class="reference-preview-hint-short">缩放 · 拖动</span>
@@ -167,6 +169,13 @@ function pointerEnd(event: PointerEvent) {
   translate: -50% -50%;
   pointer-events: none;
 }
+.plain-image-viewer {
+  width: 100%;
+  aspect-ratio: var(--detail-image-ratio);
+  border-radius: 10px;
+  background: transparent;
+}
+.plain-image-viewer .reference-preview-stage { inset: 0; border-radius: inherit; }
 .reference-preview-toolbar {
   position: absolute;
   inset: auto 0 12px;

@@ -10,7 +10,8 @@ defineProps<{ image?: Cover; images: Cover[]; inDialog?: boolean }>()
        :style="{ '--detail-image-ratio': image ? image.width / image.height : 1 }">
     <div v-if="image" class="detail-visual">
       <div class="detail-art">
-        <a :href="image.url" target="_blank" rel="noopener noreferrer"
+        <ReferenceImageViewer v-if="inDialog" :src="image.url" :alt="image.alt" plain />
+        <a v-else :href="image.url" target="_blank" rel="noopener noreferrer"
            :aria-label="`在新标签页查看原图：${image.alt}`">
           <img :src="image.url" :alt="image.alt" :width="image.width" :height="image.height">
         </a>
