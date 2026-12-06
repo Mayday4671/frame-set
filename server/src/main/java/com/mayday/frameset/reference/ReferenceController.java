@@ -35,7 +35,9 @@ class ReferenceController {
             @RequestParam(name = "facet", required = false) @Size(max = 24) List<@Size(max = 113) String> facets,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "24") @Min(1) @Max(48) int pageSize) {
-        return references.browse(new References.Browse(library, q, source, variant, view, popular, safe, true, facets), page, pageSize);
+        boolean mixCostumes = library.equals("costume") && q.isBlank() && source.isEmpty() && variant.isEmpty()
+                && view.isEmpty() && !popular && (facets == null || facets.isEmpty());
+        return references.browse(new References.Browse(library, q, source, variant, view, popular, safe, true, facets, mixCostumes), page, pageSize);
     }
 
     @GetMapping("/facets")

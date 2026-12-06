@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pencil, Plus, Search, Trash2, UploadCloud } from '@lucide/vue'
+import { Download, Minus, Pencil, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceImportResult, ReferenceInput, ReferenceItem, ReferenceLibrary } from '~/types/reference'
@@ -13,18 +13,28 @@ const search = ref('')
 const q = ref('')
 const page = ref(1)
 const pageSize = ref(15)
-const { data, status, error: readError, refresh } = useAdminRead<AdminPage<ReferenceItem>>(endpoint, {
-  q, page, pageSize, library: () => library.value === '_all' ? '' : library.value,
-  published: () => publication.value === '_all' ? undefined : publication.value,
-})
-watch([library, publication, q, pageSize], () => { page.value = 1 })
+const autoPageSize = ref(true)
+const hasFilters = computed(() => !!(search.value || q.value || library.value !== '_all' || publication.value !== '_all'))
+const filters = computed(() => ({ q: q.value, library: library.value === '_all' ? undefined : library.value,
+  published: publication.value === '_all' ? undefined : publication.value }))
+const { data, status, error: readError, refresh } = useAdminRead<AdminPage<ReferenceItem>>(endpoint, () => ({ ...filters.value, page, pageSize }))
+const checked = reactive(new Set<number>())
+const rows = computed(() => data.value?.items ?? [])
+const selected = computed(() => rows.value.filter(item => checked.has(item.id)))
+const allChecked = computed(() => selected.value.length === 0 ? false : selected.value.length === rows.value.length ? true : 'indeterminate')
+const canPublish = computed(() => selected.value.filter(item => !item.published))
+const canWithdraw = computed(() => selected.value.filter(item => item.published))
+watch([filters, pageSize], () => { page.value = 1 })
+watch([filters, page, pageSize], () => checked.clear())
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 const draft = ref<ReferenceInput>()
 const editingId = ref<number>()
 const editError = ref('')
-const deleteTarget = ref<ReferenceItem>()
+const deleteTargets = ref<ReferenceItem[]>([])
 const busy = ref(false)
+const { download, exporting } = useAdminExport()
+const listBusy = computed(() => busy.value || status.value === 'pending')
 const problem = ref('')
 const importOpen = ref(false)
 const importFile = useTemplateRef<HTMLInputElement>('import-file')
@@ -32,6 +42,40 @@ const fileName = ref('')
 const manifest = ref<{ version: number; publish?: boolean; items: unknown[] }>()
 const publishOnImport = ref(false)
 const importError = ref('')
+
+function clearFilters() {
+  search.value = ''
+  q.value = ''
+  library.value = '_all'
+  publication.value = '_all'
+  page.value = 1
+}
+
+function checkRow(id: number, value: boolean | 'indeterminate') {
+  if (value === true) checked.add(id)
+  else checked.delete(id)
+}
+
+function checkPage(value: boolean | 'indeterminate') {
+  checked.clear()
+  if (value === true) for (const item of rows.value) checked.add(item.id)
+}
+
+function confirmDelete(items: ReferenceItem[]) {
+  problem.value = ''
+  deleteTargets.value = [...items]
+}
+
+async function refreshList() {
+  await refresh()
+  if (data.value && data.value.page !== page.value) page.value = data.value.page
+}
+
+function exportReferences(items?: ReferenceItem[]) {
+  const currentFilters = filters.value
+  return download(endpoint + '/export', `frameset-references-${items ? 'selection' : currentFilters.library ?? 'all'}.zip`,
+    { ...currentFilters, ids: items?.map(item => item.id).join(',') })
+}
 
 function create() {
   editingId.value = undefined
@@ -58,7 +102,7 @@ async function save() {
     await mutate(editingId.value ? endpoint + '/' + editingId.value : endpoint, editingId.value ? 'PUT' : 'POST', draft.value)
     draft.value = undefined
     notify({ status: 'success', title: '参考素材已保存' })
-    await refresh()
+    await refreshList()
   } catch (error) {
     editError.value = adminErrorMessage(error, '保存失败，请检查填写内容。')
   } finally {
@@ -66,14 +110,16 @@ async function save() {
   }
 }
 
-async function setPublication(item: ReferenceItem) {
-  if (busy.value) return
+async function setPublication(items: ReferenceItem[], published: boolean) {
+  if (listBusy.value || !items.length) return
   busy.value = true
   problem.value = ''
+  const ids = items.map(item => item.id)
   try {
-    await mutate(endpoint + '/' + item.id + '/publication', 'PATCH', { published: !item.published })
-    notify({ status: 'success', title: item.published ? '素材已下架' : '素材已发布' })
-    await refresh()
+    const { updated } = await mutate<{ updated: number }>(endpoint + '/bulk-publication', 'PATCH', { ids, published })
+    for (const id of ids) checked.delete(id)
+    notify({ status: 'success', title: updated ? `已${published ? '发布' : '下架'} ${updated} 条素材` : '所选素材的状态已更新' })
+    await refreshList()
   } catch (error) {
     problem.value = adminErrorMessage(error)
   } finally {
@@ -82,14 +128,16 @@ async function setPublication(item: ReferenceItem) {
 }
 
 async function remove() {
-  if (!deleteTarget.value || busy.value) return
+  if (!deleteTargets.value.length || busy.value) return
   busy.value = true
   problem.value = ''
+  const ids = deleteTargets.value.map(item => item.id)
   try {
-    await mutate(endpoint + '/' + deleteTarget.value.id, 'DELETE')
-    deleteTarget.value = undefined
-    notify({ status: 'success', title: '素材已删除' })
-    await refresh()
+    const { deleted } = await mutate<{ deleted: number }>(endpoint + '/bulk-delete', 'POST', { ids })
+    for (const id of ids) checked.delete(id)
+    deleteTargets.value = []
+    notify({ status: 'success', title: deleted ? `已删除 ${deleted} 条素材` : '所选素材已删除' })
+    await refreshList()
   } catch (error) {
     problem.value = adminErrorMessage(error)
   } finally {
@@ -135,7 +183,7 @@ async function ingest() {
     const result = await mutate<ReferenceImportResult>(endpoint + '/import', 'POST', payload)
     importOpen.value = false
     notify({ status: 'success', title: '已导入 ' + result.processed + ' 条参考素材' })
-    await refresh()
+    await refreshList()
   } catch (error) {
     importError.value = adminErrorMessage(error, '导入失败，请检查文件。')
   } finally {
@@ -145,30 +193,58 @@ async function ingest() {
 </script>
 
 <template>
-  <div class="admin-page-stack">
-    <UiCard class="flex flex-wrap items-center justify-between gap-3 p-4">
+  <div class="admin-page-stack admin-table-page">
+    <div class="admin-filterbar">
       <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="q = search.trim()">
-        <UiSelect v-model="library" label="参考图库" :options="[{ value: '_all', label: '全部图库' }, ...referenceLibraryOptions]" />
-        <UiSelect v-model="publication" label="发布状态" :options="[{ value: '_all', label: '全部状态' }, { value: 'true', label: '已发布' }, { value: 'false', label: '未发布' }]" />
-        <UiInput v-model="search" type="search" maxlength="120" aria-label="搜索参考素材" placeholder="搜索标题、来源或编号" />
+        <UiSelect v-model="library" label="图库筛选" size="sm" class="min-w-28"
+                  :options="[{ value: '_all', label: '按图库筛选' }, ...referenceLibraryOptions]" />
+        <UiSelect v-model="publication" label="发布状态筛选" size="sm" class="min-w-32"
+                  :options="[{ value: '_all', label: '按发布状态筛选' }, { value: 'true', label: '已发布' }, { value: 'false', label: '未发布' }]" />
+        <UiInput v-model="search" type="search" maxlength="120" class="h-8 w-52" aria-label="搜索参考素材" placeholder="搜索标题、来源或编号" />
         <UiButton type="submit" variant="outline" size="sm"><Search aria-hidden="true" /> 搜索</UiButton>
+        <UiButton type="button" variant="ghost" size="sm" :disabled="!hasFilters" @click="clearFilters">
+          <RotateCcw aria-hidden="true" /> 清空筛选
+        </UiButton>
       </form>
       <div class="admin-actions">
-        <UiButton type="button" variant="outline" :disabled="busy" @click="showImport"><UploadCloud aria-hidden="true" /> 导入 JSON</UiButton>
-        <UiButton type="button" :disabled="busy" @click="create"><Plus aria-hidden="true" /> 新增素材</UiButton>
+        <UiButton type="button" variant="outline" size="sm" :disabled="listBusy || exporting || !data?.total" @click="exportReferences()">
+          <Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出筛选结果' }}
+        </UiButton>
+        <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="showImport"><UploadCloud aria-hidden="true" /> 导入 JSON</UiButton>
+        <UiButton type="button" size="sm" :disabled="busy" @click="create"><Plus aria-hidden="true" /> 新增素材</UiButton>
       </div>
-    </UiCard>
+    </div>
     <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
-    <UiCard>
+    <UiCard class="admin-list-panel" :aria-busy="status === 'pending'">
       <AdminEmptyState v-if="readError" title="参考素材加载失败">
         <UiButton type="button" variant="outline" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
-      <AdminLoading v-else-if="!data" label="正在加载参考素材" variant="table" :columns="6" />
-      <AdminEmptyState v-else-if="!data.items.length" title="暂无符合条件的参考素材" />
+      <AdminLoading v-else-if="!data" label="正在加载参考素材" variant="table" :columns="7" />
+      <AdminEmptyState v-else-if="!data.items.length" title="暂无符合条件的参考素材">
+        <UiButton v-if="hasFilters" type="button" variant="outline" size="sm" @click="clearFilters">清空筛选</UiButton>
+      </AdminEmptyState>
       <template v-else>
+        <div class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2" role="group" aria-label="参考素材批量操作">
+          <span class="mr-1 min-w-16 text-xs text-muted-foreground tabular-nums" role="status">已选 {{ selected.length }} 条</span>
+          <UiButton type="button" variant="outline" size="sm" :disabled="listBusy || !canPublish.length"
+                    @click="setPublication(canPublish, true)">批量发布</UiButton>
+          <UiButton type="button" variant="destructive-outline" size="sm" :disabled="listBusy || !canWithdraw.length"
+                    @click="setPublication(canWithdraw, false)">批量下架</UiButton>
+          <UiButton type="button" variant="destructive-outline" size="sm" :disabled="listBusy || !selected.length"
+                    @click="confirmDelete(selected)"><Trash2 aria-hidden="true" /> 删除所选</UiButton>
+          <UiButton type="button" variant="outline" size="sm" :disabled="listBusy || exporting || !selected.length"
+                    @click="exportReferences(selected)"><Download aria-hidden="true" /> 导出所选</UiButton>
+          <UiButton type="button" variant="ghost" size="sm" :disabled="listBusy || !selected.length" @click="checkPage(false)">取消选择</UiButton>
+        </div>
         <UiTable label="参考素材列表">
           <template #header>
             <ShadcnTableRow>
+              <ShadcnTableHead scope="col" class="w-12 text-center">
+                <ShadcnCheckbox :model-value="allChecked" :disabled="listBusy" aria-label="全选本页" class="align-middle"
+                                @update:model-value="checkPage">
+                  <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
+                </ShadcnCheckbox>
+              </ShadcnTableHead>
               <ShadcnTableHead>素材</ShadcnTableHead>
               <ShadcnTableHead>图库</ShadcnTableHead>
               <ShadcnTableHead>来源</ShadcnTableHead>
@@ -177,38 +253,44 @@ async function ingest() {
               <ShadcnTableHead class="text-right">操作</ShadcnTableHead>
             </ShadcnTableRow>
           </template>
-          <ShadcnTableRow v-for="item in data.items" :key="item.id">
+          <ShadcnTableRow v-for="item in data.items" :key="item.id" :data-state="checked.has(item.id) ? 'selected' : undefined">
+            <ShadcnTableCell class="text-center">
+              <ShadcnCheckbox :model-value="checked.has(item.id)" :disabled="listBusy" :aria-label="'选择 ' + item.title"
+                              class="align-middle" @update:model-value="checkRow(item.id, $event)" />
+            </ShadcnTableCell>
             <ShadcnTableCell>
-              <button type="button" class="flex max-w-[24rem] items-center gap-2 text-left hover:text-primary" @click="edit(item)">
+              <button type="button" class="flex max-w-[24rem] items-center gap-2 text-left hover:text-primary" :disabled="listBusy" @click="edit(item)">
                 <img v-if="item.images[0]" :src="item.images[0].thumbnailUrl || item.images[0].url" alt=""
                      class="size-9 shrink-0 rounded-md bg-muted object-cover" loading="lazy" referrerpolicy="no-referrer">
                 <span class="min-w-0"><strong class="block truncate">{{ item.title }}</strong><small class="text-muted-foreground">{{ item.externalId }}</small></span>
               </button>
             </ShadcnTableCell>
-            <ShadcnTableCell>{{ getReferenceLibrary(item.library).name }}</ShadcnTableCell>
-            <ShadcnTableCell>{{ item.source.name }}</ShadcnTableCell>
+            <ShadcnTableCell class="whitespace-nowrap">{{ getReferenceLibrary(item.library).name }}</ShadcnTableCell>
+            <ShadcnTableCell class="max-w-52 truncate" :title="item.source.name">{{ item.source.name }}</ShadcnTableCell>
             <ShadcnTableCell>{{ item.images.length }}</ShadcnTableCell>
-            <ShadcnTableCell>
+            <ShadcnTableCell class="whitespace-nowrap">
               <UiBadge :variant="item.published ? 'success' : 'outline'">{{ item.published ? '已发布' : '未发布' }}</UiBadge>
               <UiBadge v-if="item.sensitive" variant="warning" class="ml-1">敏感</UiBadge>
             </ShadcnTableCell>
             <ShadcnTableCell class="text-right">
               <div class="inline-flex items-center gap-1.5">
-                <UiButton type="button" size="sm" variant="outline" :disabled="busy" @click="edit(item)"><Pencil aria-hidden="true" /> 编辑</UiButton>
-                <UiButton type="button" size="sm" variant="outline" :disabled="busy" @click="setPublication(item)">{{ item.published ? '下架' : '发布' }}</UiButton>
-                <UiButton type="button" size="icon" variant="destructive-outline" class="size-8" :disabled="busy" :aria-label="'删除 ' + item.title"
-                          @click="deleteTarget = item; problem = ''"><Trash2 aria-hidden="true" /></UiButton>
+                <UiButton type="button" size="sm" variant="outline" :disabled="listBusy" @click="edit(item)"><Pencil aria-hidden="true" /> 编辑</UiButton>
+                <UiButton type="button" size="sm" :variant="item.published ? 'destructive-outline' : 'outline'" :disabled="listBusy"
+                          @click="setPublication([item], !item.published)">{{ item.published ? '下架' : '发布' }}</UiButton>
+                <UiButton type="button" size="icon" variant="destructive-outline" class="size-8" :disabled="listBusy" :aria-label="'删除 ' + item.title"
+                          @click="confirmDelete([item])"><Trash2 aria-hidden="true" /></UiButton>
               </div>
             </ShadcnTableCell>
           </ShadcnTableRow>
         </UiTable>
         <UiPagination :page="data.page" :page-size="data.pageSize" :total="data.total" :page-sizes="[15, 30, 48]"
-                      :busy="status === 'pending'" @page="page = $event" @page-size="pageSize = $event" />
+                      :auto-fit="autoPageSize" :busy="listBusy" @page="page = $event"
+                      @page-size="autoPageSize = false; pageSize = $event" @auto-size="autoPageSize = true; pageSize = $event" />
       </template>
     </UiCard>
     <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy" :error="editError"
                           @save="save" @close="draft = undefined" />
-    <UiDialog :open="importOpen" title="导入参考素材" description="上传 v1 格式的 JSON，每批最多 200 条参考素材。"
+    <UiDialog :open="importOpen" title="导入参考素材" description="上传 v1 格式的 JSON，每批最多 200 条。导出的 ZIP 可解压后逐个上传。"
               :close-on-outside="false" :close-on-esc="!busy" @update:open="value => { if (!busy) importOpen = value }">
       <div class="admin-stack mt-4">
         <input ref="import-file" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-label="参考素材 JSON 文件"
@@ -227,12 +309,13 @@ async function ingest() {
         <UiButton type="button" :disabled="!manifest || busy" @click="ingest">{{ busy ? '正在导入…' : '开始导入' }}</UiButton>
       </template>
     </UiDialog>
-    <UiDialog :open="Boolean(deleteTarget)" title="删除参考素材" :close-on-esc="!busy" :close-on-outside="false"
-              @update:open="value => { if (!value && !busy) deleteTarget = undefined }">
-      <p class="mt-4 text-sm">{{ deleteTarget?.title }}</p>
+    <UiDialog :open="deleteTargets.length > 0" :title="deleteTargets.length > 1 ? `删除 ${deleteTargets.length} 条参考素材` : '删除参考素材'"
+              description="删除后会一并移除关联图片与标签，且无法撤销。" :close-on-esc="!busy" :close-on-outside="false"
+              @update:open="value => { if (!value && !busy) deleteTargets = [] }">
+      <p v-if="deleteTargets.length === 1" class="mt-4 text-sm">{{ deleteTargets[0]?.title }}</p>
       <p v-if="problem" class="admin-error mt-2" role="alert">{{ problem }}</p>
       <template #footer>
-        <UiButton type="button" variant="outline" :disabled="busy" @click="deleteTarget = undefined">取消</UiButton>
+        <UiButton type="button" variant="outline" :disabled="busy" @click="deleteTargets = []">取消</UiButton>
         <UiButton type="button" variant="destructive" :disabled="busy" @click="remove">确认删除</UiButton>
       </template>
     </UiDialog>

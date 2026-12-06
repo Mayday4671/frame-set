@@ -1,9 +1,12 @@
 package com.mayday.frameset.admin;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -91,6 +94,19 @@ class AdminCases {
     @Transactional(readOnly = true)
     AdminPage<CaseRow> page(String status, String category, String source, String sourceKey,
                            String search, int requestedPage, int pageSize) {
+        var filter = pageFilter(status, category, source, sourceKey, search);
+        var parameters = filter.parameters();
+        long total = db.queryForObject("SELECT COUNT(*) " + filter.from(), Long.class, parameters.toArray());
+        int page = AdminPage.clamp(requestedPage, pageSize, total);
+        if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
+        parameters.add(pageSize);
+        parameters.add(AdminPage.offset(page, pageSize));
+        var items = db.query(PAGE_SELECT + filter.from() + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
+                new DataClassRowMapper<>(CaseRow.class), parameters.toArray());
+        return new AdminPage<>(items, page, pageSize, total);
+    }
+
+    private static PageFilter pageFilter(String status, String category, String source, String sourceKey, String search) {
         var parameters = new ArrayList<Object>(List.of(status, status, category, category, source, source, source, sourceKey, sourceKey));
         String from = PAGE_FROM;
         String term = search.strip();
@@ -98,15 +114,44 @@ class AdminCases {
             from += SEARCH_FILTER;
             parameters.addAll(List.of(term, term, term, term, term, term, term));
         }
-        long total = db.queryForObject("SELECT COUNT(*) " + from, Long.class, parameters.toArray());
-        int page = AdminPage.clamp(requestedPage, pageSize, total);
-        if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
-        parameters.add(pageSize);
-        parameters.add(AdminPage.offset(page, pageSize));
-        var items = db.query(PAGE_SELECT + from + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
-                new DataClassRowMapper<>(CaseRow.class), parameters.toArray());
-        return new AdminPage<>(items, page, pageSize, total);
+        return new PageFilter(from, parameters);
     }
+
+    @Transactional(readOnly = true)
+    void writeExport(OutputStream output, String status, String category, String source, String sourceKey,
+                     String search, List<Long> ids) throws IOException {
+        var filter = pageFilter(status, category, source, sourceKey, search);
+        var parameters = filter.parameters();
+        String from = filter.from();
+        if (ids != null) {
+            from += " AND c.id IN (" + String.join(",", Collections.nCopies(ids.size(), "?")) + ")";
+            parameters.addAll(ids);
+        }
+        String sql = """
+                SELECT c.id, c.slug, c.title, cat.name AS category, md.name AS model_name,
+                       %s AS source_name, c.source_url, c.author_name, c.status,
+                       c.original_language, c.original_prompt, c.chinese_prompt,
+                       COALESCE(b.created_at, c.published_at) AS collected_at
+                """.formatted(SOURCE_NAME) + from + " AND c.id < ? ORDER BY c.id DESC LIMIT 500";
+        int cursorIndex = parameters.size();
+        parameters.add(Long.MAX_VALUE);
+        var csv = new AdminCsv(output);
+        csv.row("编号", "标识", "标题", "分类", "模型", "来源", "来源链接", "作者", "状态", "原文语言", "提示词原文", "中文提示词", "收录时间");
+        while (true) {
+            var entries = db.queryForList(sql, parameters.toArray());
+            for (var entry : entries) {
+                csv.row(entry.get("id"), entry.get("slug"), entry.get("title"), entry.get("category"), entry.get("model_name"),
+                        entry.get("source_name"), entry.get("source_url"), entry.get("author_name"), entry.get("status"),
+                        entry.get("original_language"), entry.get("original_prompt"), entry.get("chinese_prompt"), entry.get("collected_at"));
+            }
+            if (entries.size() < 500) break;
+            csv.flush();
+            parameters.set(cursorIndex, entries.getLast().get("id"));
+        }
+        csv.flush();
+    }
+
+    private record PageFilter(String from, List<Object> parameters) {}
 
     @Transactional(readOnly = true)
     Filters filters() {

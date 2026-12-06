@@ -1,6 +1,7 @@
 package com.mayday.frameset.admin;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -102,6 +103,22 @@ class AdminImports {
         var items = db.query(BATCHES_SELECT + "LIMIT ? OFFSET ?", new DataClassRowMapper<>(Batch.class),
                 pageSize, AdminPage.offset(page, pageSize));
         return new AdminPage<>(items, page, pageSize, total);
+    }
+
+    @Transactional(readOnly = true)
+    void writeExport(OutputStream output) throws IOException {
+        var csv = new AdminCsv(output);
+        csv.row("批次编号", "来源", "总条数", "新增导入", "重复跳过", "操作人", "导入时间", "状态");
+        try (var stream = db.queryForStream(BATCHES_SELECT, new DataClassRowMapper<>(Batch.class))) {
+            var batches = stream.iterator();
+            while (batches.hasNext()) {
+                var batch = batches.next();
+                csv.row(batch.id(), batch.sourceName(), batch.totalCases(), batch.importedCases(),
+                        batch.complete() ? batch.totalCases() - batch.importedCases() : null,
+                        batch.createdBy(), batch.createdAt(), batch.complete() ? "已完成" : "处理中");
+            }
+        }
+        csv.flush();
     }
 
     private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId, String username) {

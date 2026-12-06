@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, FileCheck2, FileJson, History, ImagePlus } from '@lucide/vue'
+import { Check, Download, FileCheck2, FileJson, History, ImagePlus } from '@lucide/vue'
 import type { AdminImportBatch, AdminPage, CaseStatus } from '~/types/admin'
 
 type Batch = AdminImportBatch & { complete: boolean }
@@ -26,7 +26,9 @@ useSeoMeta({ title: '素材导入', robots: 'noindex' })
 
 const steps = ['上传文件', '校验预览', '确认入库']
 const { mutate } = useAdminAuth()
+const { download, exporting } = useAdminExport()
 const options = ref({ page: 1, pageSize: 6 })
+const autoPageSize = ref(true)
 const { data: batches, error: listError, status: listStatus, refresh } = useAdminRead<AdminPage<Batch>>('/api/admin/imports', options)
 const manifests = shallowRef<File[]>([])
 const manifest = computed(() => manifests.value[0])
@@ -103,7 +105,7 @@ async function upload(commit: boolean) {
 </script>
 
 <template>
-  <div class="admin-page-stack import-page">
+  <div class="admin-page-stack admin-table-page import-page">
     <h1 class="sr-only">素材导入</h1>
     <UiCard class="import-stepbar">
       <ol class="import-steps" aria-label="导入步骤">
@@ -198,7 +200,10 @@ async function upload(commit: boolean) {
     <UiCard class="admin-list-panel import-history" :aria-busy="listStatus === 'pending'">
       <header class="import-history-header">
         <h2>导入历史记录</h2>
-        <p class="import-help">支持按批次追溯来源与去重统计</p>
+        <UiButton variant="outline" size="sm" :disabled="exporting || !batches?.total || !!listError"
+                  @click="download('/api/admin/imports/export', 'frameset-import-history.csv')">
+          <Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出历史' }}
+        </UiButton>
       </header>
       <UiTable v-if="batches?.items.length && !listError" label="导入历史记录" class="import-history-table">
         <template #header>
@@ -216,7 +221,7 @@ async function upload(commit: boolean) {
           <th scope="row" class="import-batch-id">#{{ batch.id }}</th>
           <ShadcnTableCell class="font-medium">{{ batch.sourceName }}</ShadcnTableCell>
           <ShadcnTableCell>+{{ batch.importedCases }} 条</ShadcnTableCell>
-          <ShadcnTableCell class="import-record-detail">{{ batch.totalCases - batch.importedCases }}</ShadcnTableCell>
+          <ShadcnTableCell class="import-record-detail">{{ batch.complete ? batch.totalCases - batch.importedCases : '—' }}</ShadcnTableCell>
           <ShadcnTableCell class="import-record-detail">{{ batch.createdBy }}</ShadcnTableCell>
           <ShadcnTableCell class="import-record-detail">
             <time :datetime="batch.createdAt">{{ formatAdminTime(batch.createdAt) }}</time>
@@ -235,8 +240,9 @@ async function upload(commit: boolean) {
       <AdminLoading v-else-if="!batches" label="正在加载导入记录" :columns="7" />
       <AdminEmptyState v-else :icon="History" title="暂无导入记录" />
       <UiPagination v-if="batches?.total && !listError" :page="batches.page" :page-size="batches.pageSize" :total="batches.total"
-                    :busy="listStatus === 'pending'" :page-sizes="[6, 12]" @page="options.page = $event"
-                    @page-size="options = { page: 1, pageSize: $event }" />
+                    :busy="listStatus === 'pending'" :page-sizes="[6, 12]" :auto-fit="autoPageSize" :max-page-size="50"
+                    @page="options.page = $event" @page-size="autoPageSize = false; options = { page: 1, pageSize: $event }"
+                    @auto-size="autoPageSize = true; options = { page: Math.floor((batches.page - 1) * batches.pageSize / $event) + 1, pageSize: $event }" />
     </UiCard>
   </div>
 </template>
@@ -326,8 +332,7 @@ async function upload(commit: boolean) {
   font-size: 12px;
 }
 
-.import-upload-header > .import-help,
-.import-history-header > .import-help { font-size: 11px; }
+.import-upload-header > .import-help { font-size: 11px; }
 
 .import-upload-grid {
   display: grid;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, MessageSquare, Search } from '@lucide/vue'
+import { Check, MessageSquare, RotateCcw, Search } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
@@ -31,6 +31,7 @@ const statusOptions = [
 ] as const
 const statusLabels = { OPEN: '待处理', RESOLVED: '已解决' }
 const pageSizes = [10, 20]
+const autoPageSize = ref(true)
 const search = ref('')
 const query = ref({ page: 1, pageSize: 10, status: 'ALL', q: '' })
 const updateSearch = useDebounceFn((value: string) => {
@@ -38,6 +39,11 @@ const updateSearch = useDebounceFn((value: string) => {
   if (q !== query.value.q) query.value = { ...query.value, page: 1, q }
 }, 180)
 watch(search, updateSearch)
+
+function clearFilters() {
+  search.value = ''
+  query.value = { ...query.value, page: 1, q: '', status: 'ALL' }
+}
 
 const { data, status, error, refresh } = useAdminRead<FeedbackPage>('/api/admin/feedback', query)
 const counts = computed(() => {
@@ -82,7 +88,7 @@ async function resolve() {
 </script>
 
 <template>
-  <div class="admin-page-stack feedback-page">
+  <div class="admin-page-stack admin-table-page feedback-page">
     <h1 class="sr-only">问题反馈</h1>
     <div class="admin-filterbar">
       <div class="admin-segments" role="group" aria-label="反馈状态">
@@ -97,6 +103,8 @@ async function resolve() {
         <span class="sr-only">搜索反馈</span>
         <input v-model="search" type="search" maxlength="200" placeholder="搜索编号、案例或反馈内容…">
       </label>
+      <UiButton type="button" variant="ghost" size="sm" :disabled="!search && !query.q && query.status === 'ALL'"
+                @click="clearFilters"><RotateCcw aria-hidden="true" /> 清空筛选</UiButton>
     </div>
 
     <section class="admin-list-panel feedback-list" :class="{ 'feedback-list-empty': data?.items.length === 0 || error }"
@@ -140,8 +148,9 @@ async function resolve() {
       <AdminEmptyState v-else :icon="MessageSquare"
                        :title="query.q ? '没有匹配的反馈' : query.status === 'OPEN' ? '暂无待处理反馈' : query.status === 'RESOLVED' ? '暂无已解决反馈' : '暂无问题反馈'" />
       <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :page-sizes="pageSizes"
-                    :total="data.total" :busy="status === 'pending' || busy" @page="query.page = $event"
-                    @page-size="query = { ...query, page: 1, pageSize: $event }" />
+                    :total="data.total" :busy="status === 'pending' || busy" :auto-fit="autoPageSize" @page="query.page = $event"
+                    @page-size="autoPageSize = false; query = { ...query, page: 1, pageSize: $event }"
+                    @auto-size="autoPageSize = true; query = { ...query, page: 1, pageSize: $event }" />
     </section>
   </div>
 

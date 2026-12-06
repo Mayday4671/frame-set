@@ -201,6 +201,9 @@
 .admin-list-panel { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; min-height: 220px; overflow: hidden; }
 .admin-list-panel > :is(header, footer) { flex: none; }
 .admin-list-panel > .ui-table-scroll { flex: 1; min-height: 0; overflow: auto; }
+.admin-table-page { height: 100%; }
+.admin-table-page > .admin-list-panel { flex: 1 1 auto; min-height: 160px; }
+.admin-table-page > :not(.admin-list-panel) { flex-shrink: 0; }
 .admin-workspace .ui-data-table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .admin-workspace .ui-data-table th { position: sticky; top: 0; z-index: 1; background: var(--background); font-size: 11px; font-weight: 600; }
 .admin-workspace .ui-data-table :is(th, td) { min-width: 0; height: 38px; padding: 8px 16px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }

@@ -3,6 +3,7 @@ package com.mayday.frameset.admin;
 import java.security.Principal;
 import java.util.List;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -47,6 +48,11 @@ class AdminCatalogController {
         return imports.page(page, pageSize);
     }
 
+    @GetMapping("/imports/export")
+    void exportImports(HttpServletResponse response) throws java.io.IOException {
+        imports.writeExport(AdminCsv.download(response, "frameset-import-history.csv"));
+    }
+
     @PostMapping(value = "/imports/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     AdminImports.Preview preview(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images) {
@@ -75,6 +81,17 @@ class AdminCatalogController {
             @RequestParam(defaultValue = "") @Size(max = 80) String sourceKey,
             @RequestParam(defaultValue = "") @Size(max = 240) String q) {
         return cases.page(status, category, source, sourceKey, q, page, pageSize);
+    }
+
+    @GetMapping("/cases/export")
+    void exportCases(HttpServletResponse response,
+            @RequestParam(defaultValue = "") @Pattern(regexp = CASE_STATUS) String status,
+            @RequestParam(defaultValue = "") @Size(max = 80) String category,
+            @RequestParam(defaultValue = "") @Size(max = 180) String source,
+            @RequestParam(defaultValue = "") @Size(max = 80) String sourceKey,
+            @RequestParam(defaultValue = "") @Size(max = 240) String q,
+            @RequestParam(required = false) @Size(min = 1, max = 50) List<@Min(1) Long> ids) throws java.io.IOException {
+        cases.writeExport(AdminCsv.download(response, "frameset-cases.csv"), status, category, source, sourceKey, q, ids);
     }
 
     @GetMapping("/cases/filters")

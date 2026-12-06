@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, UsersRound } from '@lucide/vue'
+import { RotateCcw, Search, UsersRound } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
@@ -29,6 +29,7 @@ const statusOptions = [
   { value: false, label: '已停用' },
 ] as const
 const pageSizes = [10, 20]
+const autoPageSize = ref(true)
 const search = ref('')
 const query = ref({
   page: 1,
@@ -42,6 +43,11 @@ const updateSearch = useDebounceFn((value: string) => {
   if (q !== query.value.q) query.value = { ...query.value, page: 1, q }
 }, 180)
 watch(search, updateSearch)
+
+function clearFilters() {
+  search.value = ''
+  query.value = { ...query.value, page: 1, q: '', enabled: undefined, login: undefined }
+}
 
 const { data, status, error, refresh } = useAdminRead<AdminPage<SiteUser>>('/api/admin/users', query)
 const { mutate } = useAdminAuth()
@@ -81,7 +87,7 @@ async function changeStatus() {
 </script>
 
 <template>
-  <div class="admin-page-stack users-page">
+  <div class="admin-page-stack admin-table-page users-page">
     <h1 class="sr-only">用户管理</h1>
     <div class="admin-filterbar">
       <div class="admin-segments" role="group" aria-label="登录方式">
@@ -99,6 +105,8 @@ async function changeStatus() {
         <span class="sr-only">搜索用户</span>
         <input v-model="search" type="search" maxlength="200" placeholder="搜索用户昵称或邮箱…">
       </label>
+      <UiButton type="button" variant="ghost" size="sm" :disabled="!search && !query.q && query.enabled === undefined && !query.login"
+                @click="clearFilters"><RotateCcw aria-hidden="true" /> 清空筛选</UiButton>
     </div>
 
     <section class="admin-list-panel users-list" aria-label="用户列表" :aria-busy="status === 'pending' || !data && !error">
@@ -144,8 +152,9 @@ async function changeStatus() {
       <AdminEmptyState v-else :icon="UsersRound"
                        :title="query.q || query.enabled !== undefined || query.login ? '没有匹配的用户' : '暂无注册用户'" />
       <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :page-sizes="pageSizes"
-                    :total="data.total" :busy="status === 'pending' || busy" @page="query.page = $event"
-                    @page-size="query = { ...query, page: 1, pageSize: $event }" />
+                    :total="data.total" :busy="status === 'pending' || busy" :auto-fit="autoPageSize" @page="query.page = $event"
+                    @page-size="autoPageSize = false; query = { ...query, page: 1, pageSize: $event }"
+                    @auto-size="autoPageSize = true; query = { ...query, page: 1, pageSize: $event }" />
     </section>
   </div>
 

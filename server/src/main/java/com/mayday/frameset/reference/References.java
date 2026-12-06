@@ -1,9 +1,14 @@
 package com.mayday.frameset.reference;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.mayday.frameset.admin.AdminPage;
 import com.mayday.frameset.reference.ReferenceManifest.Facet;
 import com.mayday.frameset.reference.ReferenceManifest.Image;
 import com.mayday.frameset.reference.ReferenceManifest.Source;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.DataClassRowMapper;
@@ -25,6 +32,15 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 class References {
     private static final String VISIBLE = " WHERE r.library = :library AND r.published = TRUE AND (:includeSensitive OR NOT r.content_sensitive)";
+    private static final String COSTUME_DISCOVERY_ORDER = """
+             ORDER BY COALESCE((SELECT MIN(CASE
+                 WHEN f.value_key IN ('spring', 'summer', 'autumn', 'winter', 'spring-summer-casual', 'autumn-winter-casual', 'office') THEN 0
+                 WHEN f.value_key = 'chinese-dynasties' THEN 2
+                 ELSE 1 END)
+                 FROM reference_item_facet t JOIN reference_facet f ON f.id = t.facet_id
+                 WHERE t.item_id = r.id AND f.library = r.library AND f.group_key = 'category' AND f.enabled), 1),
+                 CRC32(CONCAT(r.source_key, ':', r.external_id)), r.id DESC
+            """;
     private static final String INSERT = """
             INSERT INTO reference_item (library, source_key, external_id, title, description, prompt,
                 source_name, source_url, author, license, content_sensitive, popularity_rank, published)
@@ -40,14 +56,29 @@ class References {
     private static final String IDENTITY = "library = :library AND source_key = :sourceKey AND external_id = :externalId";
     private static final DataClassRowMapper<Row> ROW = new DataClassRowMapper<>(Row.class);
     private final NamedParameterJdbcTemplate db;
+    private final ObjectWriter manifestWriter;
 
-    References(NamedParameterJdbcTemplate db) {
+    References(NamedParameterJdbcTemplate db, ObjectMapper json) {
         this.db = db;
+        this.manifestWriter = json.copy().setSerializationInclusion(JsonInclude.Include.NON_NULL).writerFor(ReferenceManifest.class);
     }
 
     @Transactional(readOnly = true)
     AdminPage<Item> browse(Browse filter, int requestedPage, int pageSize) {
         var params = new MapSqlParameterSource();
+        String where = browseWhere(filter, params);
+        long total = Objects.requireNonNull(db.queryForObject("SELECT COUNT(*)" + where, params, Long.class));
+        int page = AdminPage.clamp(requestedPage, pageSize, total);
+        if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
+        String order = " ORDER BY r.id DESC";
+        if (filter.popular()) order = " ORDER BY r.popularity_rank, r.id DESC";
+        if (filter.mixCostumes()) order = COSTUME_DISCOVERY_ORDER;
+        params.addValue("limit", pageSize).addValue("offset", AdminPage.offset(page, pageSize));
+        return new AdminPage<>(withRelations(db.query("SELECT r.*" + where + order + " LIMIT :limit OFFSET :offset", params, ROW)),
+                page, pageSize, total);
+    }
+
+    private static String browseWhere(Browse filter, MapSqlParameterSource params) {
         var where = new StringBuilder(" FROM reference_item r WHERE 1 = 1");
         if (!filter.library().isEmpty()) {
             where.append(" AND r.library = :library");
@@ -89,13 +120,39 @@ class References {
                     """.formatted(group, values));
             params.addValue(group, entry.getKey()).addValue(values, entry.getValue());
         }
-        long total = Objects.requireNonNull(db.queryForObject("SELECT COUNT(*)" + where, params, Long.class));
-        int page = AdminPage.clamp(requestedPage, pageSize, total);
-        if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
-        String order = filter.popular() ? " ORDER BY r.popularity_rank, r.id DESC" : " ORDER BY r.id DESC";
-        params.addValue("limit", pageSize).addValue("offset", AdminPage.offset(page, pageSize));
-        return new AdminPage<>(withRelations(db.query("SELECT r.*" + where + order + " LIMIT :limit OFFSET :offset", params, ROW)),
-                page, pageSize, total);
+        return where.toString();
+    }
+
+    @Transactional(readOnly = true)
+    byte[] export(Browse filter, List<Long> ids) throws IOException {
+        var params = new MapSqlParameterSource();
+        String where = browseWhere(filter, params);
+        if (ids != null && !ids.isEmpty()) {
+            where += " AND r.id IN (:ids)";
+            params.addValue("ids", ids);
+        }
+        String sql = "SELECT r.*" + where + " AND r.id < :before ORDER BY r.id DESC LIMIT 200";
+        var contents = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(contents)) {
+            long before = Long.MAX_VALUE;
+            int batch = 0;
+            while (true) {
+                var rows = db.query(sql, params.addValue("before", before), ROW);
+                if (rows.isEmpty()) break;
+                before = rows.getLast().id();
+                var items = withRelations(rows);
+                for (boolean published : new boolean[]{true, false}) {
+                    var group = items.stream().filter(item -> item.published() == published).map(Item::manifestItem).toList();
+                    if (group.isEmpty()) continue;
+                    zip.putNextEntry(new ZipEntry("references-%03d-%s.json".formatted(++batch, published ? "published" : "draft")));
+                    zip.write(manifestWriter.writeValueAsBytes(new ReferenceManifest(1, published, group)));
+                    zip.closeEntry();
+                }
+                if (rows.size() < 200) break;
+            }
+            if (batch == 0) throw missing();
+        }
+        return contents.toByteArray();
     }
 
     @Transactional(readOnly = true)
@@ -217,6 +274,17 @@ class References {
     @Transactional
     void delete(long id) {
         if (db.update("DELETE FROM reference_item WHERE id = :id", Map.of("id", id)) == 0) throw missing();
+    }
+
+    @Transactional
+    int setPublicationForSelection(List<Long> ids, boolean published) {
+        return db.update("UPDATE reference_item SET published = :published WHERE id IN (:ids) AND published <> :published",
+                Map.of("ids", ids, "published", published));
+    }
+
+    @Transactional
+    int deleteSelection(List<Long> ids) {
+        return db.update("DELETE FROM reference_item WHERE id IN (:ids)", Map.of("ids", ids));
     }
 
     private Row find(long id, boolean publicOnly, boolean safe, boolean lock) {
@@ -362,12 +430,17 @@ class References {
     }
 
     record Browse(String library, String q, String source, String variant, String view, boolean popular, boolean safe,
-                  Boolean published, List<String> facets) {}
+                  Boolean published, List<String> facets, boolean mixCostumes) {}
     record Identity(String library, String sourceKey, String externalId) {}
     record Row(long id, String library, String externalId, String title, String description, String prompt, String sourceKey,
                String sourceName, String sourceUrl, String author, String license, boolean contentSensitive, Integer popularityRank, boolean published) {}
     record Item(long id, String library, String externalId, String title, String description, String prompt, Source source,
-                String author, String license, boolean sensitive, Integer popularityRank, List<Facet> facets, List<Image> images, boolean published) {}
+                String author, String license, boolean sensitive, Integer popularityRank, List<Facet> facets, List<Image> images, boolean published) {
+        ReferenceManifest.Item manifestItem() {
+            return new ReferenceManifest.Item(library, externalId, title, description, prompt, source, author, license,
+                    sensitive, popularityRank, facets, images);
+        }
+    }
     record FacetCount(String groupKey, String valueKey, String label, long itemCount, int sortOrder, boolean contentSensitive) {}
     record SourceCount(String sourceKey, String name, long itemCount) {}
     record LibraryCount(String library, long itemCount) {}

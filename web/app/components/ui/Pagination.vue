@@ -1,22 +1,50 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import { useResizeObserver } from '@vueuse/core'
 
-const props = withDefaults(defineProps<{ page: number; pageSize: number; total: number; busy?: boolean; pageSizes?: number[] }>(), {
+const props = withDefaults(defineProps<{
+  page: number; pageSize: number; total: number; busy?: boolean; pageSizes?: number[]
+  autoFit?: boolean; fitPaused?: boolean; maxPageSize?: number
+}>(), {
   pageSizes: () => [10, 20],
+  autoFit: undefined,
+  maxPageSize: 48,
 })
-const emit = defineEmits<{ page: [number]; pageSize: [number] }>()
+const emit = defineEmits<{ page: [number]; pageSize: [number]; autoSize: [number] }>()
 const first = computed(() => (props.page - 1) * props.pageSize + 1)
 const last = computed(() => Math.min(props.page * props.pageSize, props.total))
+const footer = useTemplateRef<HTMLElement>('footer')
+const tableArea = shallowRef<HTMLElement>()
+const fittedSize = ref<number>()
+
+function fitPage() {
+  if (props.autoFit === undefined || props.busy || props.fitPaused) return
+  const adjacent = footer.value?.previousElementSibling
+  tableArea.value = adjacent instanceof HTMLElement && adjacent.classList.contains('ui-table-scroll') ? adjacent : undefined
+  const area = tableArea.value
+  const rows = area?.querySelectorAll('tbody > tr')
+  if (!area || !rows?.length || !area.clientHeight) return
+  const header = area.querySelector('thead')?.getBoundingClientRect().height ?? 0
+  const row = Math.max(...Array.from(rows, element => element.getBoundingClientRect().height))
+  if (!row) return
+  fittedSize.value = Math.min(props.maxPageSize, Math.max(1, Math.floor((area.clientHeight - header) / row)))
+  if (props.autoFit && props.pageSize !== fittedSize.value) emit('autoSize', fittedSize.value)
+}
+
+useResizeObserver([footer, tableArea], fitPage)
+watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPaused], fitPage, { flush: 'post' })
 </script>
 
 <template>
-  <footer class="ui-pagination">
+  <footer ref="footer" class="ui-pagination">
     <p class="text-sm tabular-nums text-muted-foreground" aria-live="polite">
       <template v-if="total">显示 {{ first }}–{{ last }} / </template>共 {{ total }} 条
     </p>
     <div class="admin-segments ui-pagination-sizes" role="group" aria-label="每页条数">
-      <button v-for="size in pageSizes" :key="size" type="button" :aria-pressed="size === pageSize" :disabled="busy"
-              @click="size !== pageSize && emit('pageSize', size)">{{ size }} 条/页</button>
+      <button v-if="autoFit !== undefined" type="button" :aria-pressed="autoFit" :disabled="busy || fitPaused || !fittedSize"
+              @click="fittedSize && emit('autoSize', fittedSize)">自动<template v-if="autoFit"> · {{ pageSize }} 条/页</template></button>
+      <button v-for="size in pageSizes" :key="size" type="button" :aria-pressed="!autoFit && size === pageSize" :disabled="busy"
+              @click="(autoFit || size !== pageSize) && emit('pageSize', size)">{{ size }} 条/页</button>
     </div>
     <div class="ui-pagination-controls">
       <ShadcnPagination :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"

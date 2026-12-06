@@ -49,6 +49,7 @@ const options = computed<DictionaryOption[]>(() => referenceSection.value ? refe
   : mainDictionary.data.value?.[section.value as Section] ?? [])
 const page = ref(1)
 const pageSize = ref(10)
+const autoPageSize = ref(true)
 const visible = computed(() => options.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 watch([section, referencePath], () => {
   page.value = 1
@@ -121,7 +122,7 @@ async function changeStatus(item: DictionaryOption) {
 </script>
 
 <template>
-  <div class="admin-page-stack">
+  <div class="admin-page-stack admin-table-page">
     <h1 class="sr-only">字典管理</h1>
     <div class="admin-filterbar justify-between">
       <UiSegmentedControl v-model="tab" label="字典类型" :options="[...tabs]" />
@@ -178,8 +179,9 @@ async function changeStatus(item: DictionaryOption) {
         </ShadcnTableRow>
       </UiTable>
       <AdminEmptyState v-else :title="'暂无' + label" />
-      <UiPagination v-if="options.length > 10" :page="page" :page-size="pageSize" :total="options.length"
-                    @page="page = $event" @page-size="pageSize = $event; page = 1" />
+      <UiPagination v-if="options.length" :page="page" :page-size="pageSize" :total="options.length"
+                    :auto-fit="autoPageSize" :busy="status === 'pending' || busy" @page="page = $event"
+                    @page-size="autoPageSize = false; pageSize = $event; page = 1" @auto-size="autoPageSize = true; pageSize = $event; page = 1" />
     </section>
 
     <AdminDrawer v-model:open="open" :title="(editingKey ? '编辑' : '新增') + label">

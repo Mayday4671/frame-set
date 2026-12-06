@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutGrid, List, Minus, Pencil, Plus, Search, Trash2, UploadCloud } from '@lucide/vue'
+import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminCaseDeletion, AdminCaseSummary, AdminOption, AdminPage, CaseReviewAction, CaseStatus } from '~/types/admin'
 
@@ -34,8 +34,10 @@ const page = computed(() => {
   const value = typeof route.query.page === 'string' ? Number(route.query.page) : 1
   return Number.isInteger(value) && value >= 1 && value <= 2_147_483_647 ? value : 1
 })
-const pageSize = computed(() => [20, 50].includes(Number(route.query.pageSize)) ? Number(route.query.pageSize) : 10)
 const view = computed(() => route.query.view === 'grid' ? 'grid' : 'table')
+const explicitPageSize = computed(() => [10, 20, 50].find(size => size === Number(route.query.pageSize)))
+const fittedPageSize = ref(10)
+const pageSize = computed(() => explicitPageSize.value ?? (view.value === 'table' ? fittedPageSize.value : 10))
 const search = ref(q.value)
 
 function changeQuery(patch: Record<string, string | undefined>) {
@@ -74,6 +76,7 @@ const { data, error, status: loadStatus, refresh } = useAdminRead<AdminPage<Admi
 const { data: filters, error: filterError, refresh: refreshFilters } = useAdminRead<CaseFilters>('/api/admin/cases/filters')
 const { prefetch } = useAdminReadCache()
 const { mutate } = useAdminAuth()
+const { download, exporting } = useAdminExport()
 const { add: notify } = useToastManager()
 
 async function refreshList() {
@@ -207,12 +210,28 @@ function changePage(value: number) {
 }
 
 function changePageSize(value: number) {
-  return changeQuery({ pageSize: value === 10 ? undefined : String(value), page: undefined })
+  return changeQuery({ pageSize: String(value), page: undefined })
+}
+
+function useFittedPageSize(value: number) {
+  const firstIndex = ((data.value?.page ?? page.value) - 1) * (data.value?.pageSize ?? pageSize.value)
+  const nextPage = Math.floor(firstIndex / value) + 1
+  fittedPageSize.value = value
+  if (explicitPageSize.value || nextPage !== page.value) {
+    return changeQuery({ pageSize: undefined, page: nextPage === 1 ? undefined : String(nextPage) })
+  }
+}
+
+function exportCases(selected?: AdminCaseSummary[]) {
+  return download('/api/admin/cases/export', selected ? 'frameset-cases-selection.csv' : 'frameset-cases.csv', {
+    status: status.value, category: category.value, source: source.value, sourceKey: sourceKey.value, q: q.value,
+    ids: selected?.map(item => item.id).join(','),
+  })
 }
 </script>
 
 <template>
-  <div class="admin-page-stack case-page">
+  <div class="admin-page-stack admin-table-page case-page">
     <h1 class="sr-only">案例管理</h1>
     <div class="admin-filterbar case-filters">
       <div class="case-toolbar">
@@ -241,6 +260,8 @@ function changePageSize(value: number) {
               <LayoutGrid aria-hidden="true" />
             </button>
           </div>
+          <UiButton type="button" variant="outline" size="sm" :disabled="exporting || loadStatus === 'pending' || !data?.total"
+                    @click="exportCases()"><Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出筛选结果' }}</UiButton>
           <UiButton to="/admin/imports" variant="outline" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
           <UiButton :to="{ path: '/admin/cases/new', query: route.query }" size="sm" aria-haspopup="dialog">
             <Plus aria-hidden="true" /> 新增案例
@@ -267,6 +288,9 @@ function changePageSize(value: number) {
         <span v-if="filterError" class="case-filter-error" role="status">
           筛选选项加载失败 <button type="button" @click="refreshFilters()">重试</button>
         </span>
+        <UiButton type="button" variant="ghost" size="sm" :disabled="!hasFilters && !search" @click="clearFilters">
+          <RotateCcw aria-hidden="true" /> 清空筛选
+        </UiButton>
       </div>
     </div>
 
@@ -276,15 +300,17 @@ function changePageSize(value: number) {
       </AdminEmptyState>
       <AdminLoading v-else-if="!data" label="正在加载案例" :variant="view === 'grid' ? 'grid' : 'table'" :columns="8" />
       <template v-else-if="data?.items.length">
-        <div v-if="view === 'grid' || selectedRows.length" class="case-selection-bar">
+        <div class="case-selection-bar" role="group" aria-label="案例批量操作">
           <ShadcnLabel v-if="view === 'grid'" class="flex items-center gap-2">
             <ShadcnCheckbox :model-value="allChecked" :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkPage">
               <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
             </ShadcnCheckbox>
             全选本页
           </ShadcnLabel>
+          <span class="text-muted-foreground" role="status">已选 {{ selectedRows.length }} 件</span>
+          <UiButton type="button" variant="outline" size="sm" :disabled="exporting || loadStatus === 'pending' || !selectedRows.length"
+                    @click="exportCases(selectedRows)"><Download aria-hidden="true" /> 导出所选</UiButton>
           <template v-if="selectedRows.length">
-            <span role="status">已选 {{ selectedRows.length }} 件</span>
             <UiButton v-for="item in selectedReviewActions" :key="item.action" type="button" :variant="actionVariant(item.action)" size="sm"
                       :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction(item.action, item.targets)">
               {{ caseActionLabel(item.action, localTestMode) }} {{ item.targets.length }} 件
@@ -402,7 +428,9 @@ function changePageSize(value: number) {
       </AdminEmptyState>
 
       <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :total="data.total"
-                    :busy="loadStatus === 'pending'" @page="changePage" @page-size="changePageSize" />
+                    :auto-fit="view === 'table' ? explicitPageSize === undefined : undefined" :fit-paused="selectedRows.length > 0"
+                    :max-page-size="50" :busy="loadStatus === 'pending'" @page="changePage" @page-size="changePageSize"
+                    @auto-size="useFittedPageSize" />
     </UiCard>
   </div>
   <UiDialog :open="actionOpen" :title="actionTitle" :description="actionDescription"
@@ -578,8 +606,10 @@ function changePageSize(value: number) {
 .case-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .case-selection-bar {
   display: flex;
+  flex: none;
   align-items: center;
   flex-wrap: wrap;
+  min-height: 49px;
   gap: 8px 12px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);

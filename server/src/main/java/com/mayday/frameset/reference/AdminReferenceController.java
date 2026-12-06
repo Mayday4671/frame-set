@@ -13,7 +13,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,7 +51,22 @@ class AdminReferenceController {
             @RequestParam(required = false) Boolean published,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "15") @Min(1) @Max(48) int pageSize) {
-        return references.browse(new References.Browse(library, q, "", "", "", false, false, published, List.of()), page, pageSize);
+        return references.browse(adminBrowse(library, q, published), page, pageSize);
+    }
+
+    @GetMapping("/export")
+    ResponseEntity<byte[]> export(
+            @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
+            @RequestParam(defaultValue = "") @Size(max = 120) String q,
+            @RequestParam(required = false) Boolean published,
+            @RequestParam(required = false) @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids) throws IOException {
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/zip"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=references.zip")
+                .body(references.export(adminBrowse(library, q, published), ids));
+    }
+
+    private static References.Browse adminBrowse(String library, String q, Boolean published) {
+        return new References.Browse(library, q, "", "", "", false, false, published, List.of(), false);
     }
 
     @GetMapping("/{id}")
@@ -79,6 +97,16 @@ class AdminReferenceController {
         references.delete(id);
     }
 
+    @PatchMapping("/bulk-publication")
+    PublicationResult bulkPublication(@RequestBody @Valid PublicationSelection selection) {
+        return new PublicationResult(references.setPublicationForSelection(selection.ids(), selection.published()));
+    }
+
+    @PostMapping("/bulk-delete")
+    DeletionResult bulkDelete(@RequestBody @Valid DeleteSelection selection) {
+        return new DeletionResult(references.deleteSelection(selection.ids()));
+    }
+
     @PostMapping("/import")
     References.ImportResult ingest(@RequestBody JsonNode body) {
         return references.ingest(read(body, ReferenceManifest.class));
@@ -106,4 +134,8 @@ class AdminReferenceController {
     }
 
     record Publication(@NotNull Boolean published) {}
+    record PublicationSelection(@NotNull @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids, @NotNull Boolean published) {}
+    record DeleteSelection(@NotNull @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids) {}
+    record PublicationResult(int updated) {}
+    record DeletionResult(int deleted) {}
 }
