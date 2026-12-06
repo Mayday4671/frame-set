@@ -63,7 +63,7 @@ if (import.meta.client) {
   useEventListener(window, "keydown", (event) => {
     if (!props.closeOnEsc) return;
     if (!open.value) return;
-    if (event.key !== "Escape") return;
+    if (event.defaultPrevented || event.key !== "Escape") return;
     event.preventDefault();
     closeModal();
   });

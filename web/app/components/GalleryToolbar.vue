@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { ArrowUp, ChevronDown } from '@lucide/vue'
-import { usePreferredReducedMotion, useWindowScroll } from '@vueuse/core'
+import { ChevronDown } from '@lucide/vue'
+import { useWindowScroll } from '@vueuse/core'
 
-const props = defineProps<{ tagsExpanded?: boolean }>()
+const props = defineProps<{ tagsExpanded?: boolean; previewOpen?: boolean }>()
 const { y } = useWindowScroll()
-const reducedMotion = usePreferredReducedMotion()
-const previewSlug = useGalleryPreview()
 const open = ref(true)
 const handle = useTemplateRef<HTMLElement>('handle')
 const expanded = useTemplateRef<HTMLElement>('expanded')
@@ -23,7 +21,7 @@ function expand() {
 }
 
 watch(y, (position, previous) => {
-  if (previewSlug.value || (open.value && props.tagsExpanded)) return
+  if (props.previewOpen || (open.value && props.tagsExpanded)) return
   if (position <= 8) {
     downwardTravel = 0
     if (previous > 8) expand()
@@ -38,11 +36,6 @@ watch(y, (position, previous) => {
 
   setOpen(false)
 })
-
-function backToTop() {
-  document.getElementById('main-content')?.focus({ preventScroll: true })
-  window.scrollTo({ top: 0, behavior: reducedMotion.value === 'reduce' ? 'instant' : 'smooth' })
-}
 </script>
 
 <template>
@@ -68,16 +61,5 @@ function backToTop() {
     </div>
   </ShadcnCollapsible>
 
-  <Transition name="gallery-back-to-top">
-    <InspiraFloatingCard v-if="y >= 160 && !previewSlug" class="gallery-back-to-top fixed"
-                         :rotate-depth="3" :translate-depth="1" :hover-lift="3" :hover-scale="1.04" :glare-opacity="0">
-      <UiButton type="button" variant="outline" size="icon"
-                class="gallery-back-to-top-button size-11 rounded-xl border-border bg-card text-foreground shadow-sm hover:border-border hover:bg-card hover:text-primary"
-                aria-label="返回顶部" @click="backToTop">
-        <ArrowUp aria-hidden="true" />
-        <InspiraGlowBorder class="gallery-back-to-top-glow" :border-radius="12" :border-width="1.5"
-                           :duration="3" :color="['#5b54d5', '#ad71d9', '#748ef0']" />
-      </UiButton>
-    </InspiraFloatingCard>
-  </Transition>
+  <GalleryBackToTop :scroll-y="y" :hidden="previewOpen" />
 </template>

@@ -5,17 +5,16 @@ export function queryValue(value: unknown, max = 120) {
 }
 
 export function galleryReturn(value: unknown) {
-  return typeof value === 'string' && /^\/(?:explore|favorites)?(?:\?[^#]*)?$/.test(value)
-    ? value
-    : '/'
+  if (typeof value !== 'string' || !/^\/(?:explore|favorites)?(?:\?[^#]*)?$/.test(value)) return '/'
+  return value.replace(/^\/explore(?=\?|$)/, '/')
 }
 
 export function isGalleryPath(path: string) {
   return isFilterableGalleryPath(path) || path === '/favorites'
 }
 
-export function isFilterableGalleryPath(path: string): path is '/' | '/explore' {
-  return path === '/' || path === '/explore'
+export function isFilterableGalleryPath(path: string): path is '/' {
+  return path === '/'
 }
 
 export function legacyGalleryPreviewSlug(route: RouteLocationNormalizedLoaded) {

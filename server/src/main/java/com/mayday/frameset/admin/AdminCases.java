@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -15,14 +16,19 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.mayday.frameset.LocalTestMode;
 
 import static com.mayday.frameset.admin.ImportFiles.invalid;
 
 @Service
 class AdminCases {
+    private static final String REVIEW_ACTION = "submit|publish|reject|withdraw|republish";
+    private static final List<String> DIRECT_PUBLISH_STATUSES = List.of("DRAFT", "REJECTED");
     private static final String SOURCE_JOIN = " LEFT JOIN source_dict s ON s.slug = c.source_dict_key ";
     private static final String SOURCE_NAME = "COALESCE(s.name, c.source_name)";
     private static final String CASES_FROM = """
@@ -60,13 +66,17 @@ class AdminCases {
             """.formatted(SOURCE_NAME);
 
     private final JdbcTemplate db;
+    private final NamedParameterJdbcTemplate namedDb;
     private final AdminImports imports;
     private final AdminDictionaries dictionaries;
+    private final LocalTestMode testMode;
 
-    AdminCases(JdbcTemplate db, AdminImports imports, AdminDictionaries dictionaries) {
+    AdminCases(JdbcTemplate db, AdminImports imports, AdminDictionaries dictionaries, LocalTestMode testMode) {
         this.db = db;
+        this.namedDb = new NamedParameterJdbcTemplate(db);
         this.imports = imports;
         this.dictionaries = dictionaries;
+        this.testMode = testMode;
     }
 
     Listing list(String status, Long before) {
@@ -109,7 +119,7 @@ class AdminCases {
                 GROUP BY c.source_dict_key, %s, s.sort_order
                 ORDER BY COALESCE(s.sort_order, 0), COUNT(*) DESC, name, c.source_dict_key
                 """.formatted(SOURCE_NAME, SOURCE_JOIN, SOURCE_NAME, SOURCE_NAME), new DataClassRowMapper<>(SourceCount.class));
-        return new Filters(categories(""), statuses, sources);
+        return new Filters(categories(""), statuses, sources, testMode.enabled());
     }
 
     List<Dictionary> categories(String current) {
@@ -122,7 +132,7 @@ class AdminCases {
     @Transactional(readOnly = true)
     Detail detail(long id) {
         var entry = db.query("""
-                SELECT c.id, c.slug, c.title, %s AS source_name, c.source_url, c.author_name,
+                SELECT c.id, c.slug, c.title, %s AS source_name, c.source_dict_key, c.source_url, c.author_name,
                        c.original_prompt, c.original_language, c.chinese_prompt, c.status, c.demo,
                        c.rights_license, c.rights_evidence_url, cat.slug AS category,
                        md.slug AS model_key, md.name AS model_name
@@ -142,7 +152,7 @@ class AdminCases {
         var pictures = storedImages(id).stream().map(image -> new Picture(image.position(), image.altText(),
                 image.width(), image.height(), "/api/admin/cases/" + id + "/media/" + image.position(),
                 image.originalPrompt(), image.originalLanguage(), image.chinesePrompt())).toList();
-        return new Detail(entry, tags, pictures, history);
+        return new Detail(entry, tags, pictures, history, testMode.enabled());
     }
 
     StoredImage image(long id, int position) {
@@ -151,12 +161,63 @@ class AdminCases {
     }
 
     @Transactional
-    void edit(long id, Edit edit) {
-        var current = lock(id);
-        if (current.status().equals("PUBLISHED")) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "请先下架作品再编辑");
+    Created create(ImportFiles.Batch input) {
+        var manifest = input.manifest();
+        if (manifest.cases().size() != 1) throw invalid("手动新增一次只保存一件作品");
+        var item = manifest.cases().getFirst();
+        if (!item.externalId().matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            throw invalid("新增案例编号格式有误");
         }
-        if (edit.prompt().original().isBlank() || edit.images().stream()
+        if (item.prompt().original().isBlank()) throw invalid("请填写提示词原文");
+        AdminImports.validatePublicUrl(item.sourceUrl());
+        if (item.rights().evidenceUrl() != null) AdminImports.validatePublicUrl(item.rights().evidenceUrl());
+
+        var source = manifest.source();
+        var sourceName = dictionaries.registerSource(source);
+        long categoryId = dictionaries.categoryForEdit(item.category(), 0);
+        Long modelId = item.model() == null ? null : imports.modelId(item.model());
+        String slug = "manual-" + item.externalId();
+        String externalId = "manual:" + item.externalId();
+        db.update("""
+                INSERT INTO prompt_case
+                  (slug, title, category_id, model_id, source_name, source_url, source_key, external_id,
+                   author_name, original_prompt, original_language, chinese_prompt, rights_license, rights_evidence_url)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE id = id
+                """, slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(), source.key(), externalId,
+                item.author(), item.prompt().original(), item.prompt().language(), item.prompt().chinese(),
+                item.rights().license(), item.rights().evidenceUrl());
+        var created = db.query("""
+                SELECT id FROM prompt_case WHERE slug = ? AND source_key = ? AND external_id = ? FOR UPDATE
+                """, new DataClassRowMapper<>(Created.class), slug, source.key(), externalId)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "案例编号已被使用"));
+        if (db.queryForObject("SELECT COUNT(*) FROM prompt_media WHERE case_id = ?", Integer.class, created.id()) == 0) {
+            imports.replaceTags(created.id(), item.tags());
+            imports.saveImages(created.id(), input, item.images());
+        }
+        return created;
+    }
+
+    @Transactional
+    Deletion delete(List<Long> ids) {
+        var selected = Map.of("ids", ids.stream().distinct().sorted().toList());
+        var existing = namedDb.queryForList("""
+                SELECT id FROM prompt_case WHERE id IN (:ids) ORDER BY id FOR UPDATE
+                """, selected, Long.class);
+        if (existing.isEmpty()) return new Deletion(0);
+        var targets = Map.of("ids", existing);
+        namedDb.update("DELETE FROM feedback WHERE case_id IN (:ids)", targets);
+        return new Deletion(namedDb.update("DELETE FROM prompt_case WHERE id IN (:ids)", targets));
+    }
+
+    @Transactional
+    void edit(long id, Edit edit) {
+        var current = db.query("""
+                SELECT category_id, status, rights_license, rights_evidence_url, original_prompt,
+                       source_dict_key, source_override_key FROM prompt_case
+                WHERE id = ? FOR UPDATE
+                """, new DataClassRowMapper<>(EditTarget.class), id).stream().findFirst().orElseThrow(AdminCases::missing);
+        if ((!current.originalPrompt().isBlank() && edit.prompt().original().isBlank()) || edit.images().stream()
                 .anyMatch(image -> image.prompt() != null && image.prompt().original().isBlank())) {
             throw invalid("请填写提示词原文");
         }
@@ -165,13 +226,21 @@ class AdminCases {
         if (current.status().equals("PENDING_REVIEW") && !edit.rights().complete()) {
             throw invalid("待审核案例须填写展示授权");
         }
+        if (current.status().equals("PUBLISHED") && current.rightsLicense() != null && current.rightsEvidenceUrl() != null
+                && !edit.rights().complete()) {
+            throw invalid("已发布案例须保留完整展示授权");
+        }
         long categoryId = dictionaries.categoryForEdit(edit.category(), current.categoryId());
+        String sourceOverride = current.sourceOverrideKey();
+        if (edit.sourceKey() != null && !edit.sourceKey().equals(current.sourceDictKey())) {
+            sourceOverride = dictionaries.sourceForEdit(edit.sourceKey());
+        }
         Long model = edit.model() == null ? null : imports.modelId(edit.model());
         db.update("""
-                UPDATE prompt_case SET title = ?, category_id = ?, model_id = ?, source_url = ?, author_name = ?,
+                UPDATE prompt_case SET title = ?, category_id = ?, model_id = ?, source_override_key = ?, source_url = ?, author_name = ?,
                        original_prompt = ?, original_language = ?, chinese_prompt = ?, rights_license = ?,
                        rights_evidence_url = ? WHERE id = ?
-                """, edit.title(), categoryId, model, edit.sourceUrl(), edit.author(),
+                """, edit.title(), categoryId, model, sourceOverride, edit.sourceUrl(), edit.author(),
                 edit.prompt().original(), edit.prompt().language(), edit.prompt().chinese(),
                 edit.rights().license(), edit.rights().evidenceUrl(), id);
         imports.replaceTags(id, edit.tags());
@@ -179,51 +248,67 @@ class AdminCases {
     }
 
     @Transactional
-    void transition(long id, Decision decision, String username) {
-        var current = lock(id);
-        String status = switch (decision.action()) {
-            case "submit" -> {
-                require(List.of("DRAFT", "REJECTED", "UNPUBLISHED").contains(current.status()));
-                requirePublicationData(id, current);
-                yield "PENDING_REVIEW";
-            }
-            case "publish" -> {
-                require(current.status().equals("PENDING_REVIEW"));
-                requirePublicationData(id, current);
-                yield "PUBLISHED";
-            }
+    ReviewResult transition(List<Long> ids, Decision decision, String username) {
+        var uniqueIds = ids.stream().distinct().sorted().toList();
+        var params = new MapSqlParameterSource("ids", uniqueIds);
+        var rows = namedDb.query("""
+                SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url,
+                       EXISTS (SELECT 1 FROM prompt_media m WHERE m.case_id = c.id) AS has_media
+                FROM prompt_case c WHERE c.id IN (:ids) ORDER BY c.id FOR UPDATE
+                """, params, new DataClassRowMapper<>(ReviewTarget.class));
+        if (rows.size() != uniqueIds.size()) {
+            if (uniqueIds.size() == 1) throw missing();
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "所选案例已变化，请刷新后再操作");
+        }
+        String action = decision.action();
+        boolean localPublish = testMode.enabled() && action.equals("publish");
+        String status = switch (action) {
+            case "submit" -> "PENDING_REVIEW";
+            case "publish", "republish" -> "PUBLISHED";
             case "reject" -> {
-                require(current.status().equals("PENDING_REVIEW"));
                 if (decision.note() == null || decision.note().isBlank()) throw invalid("请填写驳回原因");
                 yield "REJECTED";
             }
-            case "withdraw" -> {
-                require(current.status().equals("PUBLISHED"));
-                yield "UNPUBLISHED";
-            }
+            case "withdraw" -> "UNPUBLISHED";
             default -> throw invalid("未知审核操作");
         };
-        db.update("""
-                UPDATE prompt_case SET status = ?,
-                       published_at = CASE WHEN ? = 'PUBLISHED' THEN CURRENT_TIMESTAMP(6) ELSE published_at END
-                WHERE id = ?
-                """, status, status, id);
-        db.update("INSERT INTO review_record (case_id, action, note, reviewed_by) VALUES (?, ?, ?, ?)",
-                id, decision.action(), decision.note(), username);
-    }
-
-    private void requirePublicationData(long id, Locked row) {
-        if (row.rightsLicense() == null || row.rightsEvidenceUrl() == null || row.sourceUrl() == null
-                || db.queryForObject("SELECT COUNT(*) FROM prompt_media WHERE case_id = ?", Long.class, id) == 0) {
-            throw invalid("送审或发布前须补齐来源、展示授权和图片");
+        for (var row : rows) {
+            boolean directPublish = localPublish && DIRECT_PUBLISH_STATUSES.contains(row.status());
+            require(switch (action) {
+                case "submit" -> !testMode.enabled() && List.of("DRAFT", "REJECTED", "UNPUBLISHED").contains(row.status());
+                case "publish" -> directPublish || row.status().equals("PENDING_REVIEW");
+                case "reject" -> row.status().equals("PENDING_REVIEW");
+                case "withdraw" -> row.status().equals("PUBLISHED");
+                case "republish" -> row.status().equals("UNPUBLISHED");
+                default -> false;
+            });
+            if (action.equals("submit") || status.equals("PUBLISHED")) {
+                boolean allowLocalRepublish = action.equals("republish") && testMode.enabled();
+                requirePublicationData(row, directPublish || allowLocalRepublish);
+            }
         }
+        params.addValue("status", status).addValue("action", action)
+                .addValue("localPublish", localPublish).addValue("directPublishStatuses", DIRECT_PUBLISH_STATUSES)
+                .addValue("note", decision.note() == null ? null : decision.note().strip()).addValue("username", username);
+        int updated = namedDb.update("""
+                UPDATE prompt_case
+                SET test_only = CASE WHEN :localPublish AND status IN (:directPublishStatuses) THEN TRUE ELSE test_only END,
+                       status = :status,
+                       published_at = CASE WHEN :status = 'PUBLISHED' THEN CURRENT_TIMESTAMP(6) ELSE published_at END
+                WHERE id IN (:ids)
+                """, params);
+        namedDb.update("""
+                INSERT INTO review_record (case_id, action, note, reviewed_by)
+                SELECT id, :action, :note, :username FROM prompt_case WHERE id IN (:ids) ORDER BY id
+                """, params);
+        return new ReviewResult(updated);
     }
 
-    private Locked lock(long id) {
-        return db.query("""
-                SELECT category_id, status, rights_license, rights_evidence_url, source_url FROM prompt_case
-                WHERE id = ? FOR UPDATE
-                """, new DataClassRowMapper<>(Locked.class), id).stream().findFirst().orElseThrow(AdminCases::missing);
+    private void requirePublicationData(ReviewTarget row, boolean localPublication) {
+        if (row.sourceUrl() == null || !row.hasMedia()
+                || (!localPublication && (row.rightsLicense() == null || row.rightsEvidenceUrl() == null))) {
+            throw invalid(localPublication ? "上架前须补齐来源和图片" : "送审或发布前须补齐来源、展示授权和图片");
+        }
     }
 
     private List<StoredImage> storedImages(long id) {
@@ -274,21 +359,27 @@ class AdminCases {
                    String modelName, String originalPrompt, LocalDateTime collectedAt, String sourceType, Integer mediaPosition) {}
     record StatusCount(String status, long count) {}
     record SourceCount(String key, String name, long count) {}
-    record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources) {}
-    record Entry(long id, String slug, String title, String sourceName, String sourceUrl, String authorName,
+    record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources, boolean localTestMode) {}
+    record Entry(long id, String slug, String title, String sourceName, String sourceDictKey, String sourceUrl, String authorName,
                  String originalPrompt, String originalLanguage, String chinesePrompt, String status, boolean demo,
                  String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName) {}
     record Dictionary(String key, String name) {}
+    record Created(long id) {}
+    record Deletion(int deleted) {}
+    record DeleteSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids) {}
     record Picture(int position, String alt, int width, int height, String url,
                    String originalPrompt, String originalLanguage, String chinesePrompt) {}
     record Review(String action, String note, String reviewedBy, LocalDateTime createdAt) {}
-    record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history) {}
+    record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history, boolean localTestMode) {}
     record StoredImage(int position, String storageKey, String mimeType, String remoteUrl, int width, int height, String altText,
                        String originalPrompt, String originalLanguage, String chinesePrompt, boolean demo) {}
-    record Locked(long categoryId, String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl) {}
+    record EditTarget(long categoryId, String status, String rightsLicense, String rightsEvidenceUrl, String originalPrompt,
+                      String sourceDictKey, String sourceOverrideKey) {}
+    record ReviewTarget(String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl, boolean hasMedia) {}
     record ImageEdit(@Min(1) int position, @NotBlank @Size(max = 180) String alt,
                      @Valid ImportManifest.Prompt prompt) {}
     record Edit(@NotBlank @Size(max = 180) String title,
+                @Size(max = 80) String sourceKey,
                 @NotBlank @Size(max = 2048) String sourceUrl,
                 @Size(max = 180) String author,
                 @NotBlank @Size(max = 80) String category,
@@ -297,6 +388,9 @@ class AdminCases {
                 @Valid @NotNull ImportManifest.Prompt prompt,
                 @NotNull @Size(max = 16) List<ImportManifest.@NotNull @Valid Entry> tags,
                 @NotNull @Size(min = 1, max = 8) List<@NotNull @Valid ImageEdit> images) {}
-    record Decision(@NotBlank @Pattern(regexp = "submit|publish|reject|withdraw") String action,
+    record Decision(@NotBlank @Pattern(regexp = REVIEW_ACTION) String action,
                     @Size(max = 1000) String note) {}
+    record ReviewSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids,
+                           @NotNull @Valid Decision decision) {}
+    record ReviewResult(int updated) {}
 }

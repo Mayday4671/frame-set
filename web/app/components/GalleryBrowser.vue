@@ -4,9 +4,8 @@ import { useIntersectionObserver, useMounted } from '@vueuse/core'
 import type { CatalogCard, CatalogPage, Facets } from '~/types/catalog'
 
 const route = useRoute()
-const filterPath = computed(() => route.path === '/explore' ? '/explore' : '/')
 const { get, update } = useGalleryFilters()
-const filters = computed(() => get(filterPath.value, route.query))
+const filters = computed(() => get(route.query))
 const requestFilters = computed(() => {
   const { models, tags, ...rest } = filters.value
   return { ...rest, model: models, tag: tags }
@@ -84,7 +83,7 @@ watch(filterKey, stopLoading)
 onBeforeUnmount(stopLoading)
 
 function clearFilters() {
-  update(filterPath.value, { q: '', category: '', models: [], tags: [] }, route.query)
+  update({ q: '', category: '', models: [], tags: [] }, route.query)
 }
 
 function hideLeavingResults(element: Element) {
@@ -129,8 +128,8 @@ async function reload() {
 </script>
 
 <template>
-  <h1 class="sr-only">{{ route.path === '/explore' ? '探索图库' : '发现作品' }}</h1>
-  <GalleryToolbar v-slot="{ expand }" :tags-expanded="tagsExpanded">
+  <h1 class="sr-only">图库总览</h1>
+  <GalleryToolbar v-slot="{ expand }" :tags-expanded="tagsExpanded" :preview-open="!!previewSlug">
     <div class="gallery-toolbar-top">
       <div class="gallery-toolbar-search">
         <NuxtLink to="/" class="mobile-brand" aria-label="帧集首页"><Aperture :size="22" aria-hidden="true" /></NuxtLink>
@@ -138,16 +137,16 @@ async function reload() {
       </div>
       <UiSegmentedControl :model-value="filters.sort" :options="sortOptions" label="排序"
                           class="gallery-sort" appearance="sort"
-                          @update:model-value="update(filterPath, { sort: $event === 'popular' ? 'popular' : 'latest' }, route.query)" />
+                          @update:model-value="update({ sort: $event === 'popular' ? 'popular' : 'latest' }, route.query)" />
     </div>
     <div class="gallery-facet-panel">
       <span class="gallery-facet-label" aria-hidden="true">分类</span>
       <UiSegmentedControl :model-value="filters.category || 'all'" :options="categoryOptions"
                           label="按分类筛选" class="category-row" appearance="category"
-                          @update:model-value="update(filterPath, { category: $event === 'all' ? '' : $event }, route.query)" />
+                          @update:model-value="update({ category: $event === 'all' ? '' : $event }, route.query)" />
       <span class="gallery-facet-label" aria-hidden="true">模型</span>
       <GalleryFacetFilters :model-value="filters.models" :options="modelOptions" label="按模型筛选" show-all
-                           @update:model-value="update(filterPath, { models: $event }, route.query)" />
+                           @update:model-value="update({ models: $event }, route.query)" />
       <span class="gallery-facet-label" aria-hidden="true">标签</span>
       <div class="gallery-tags">
         <UiButton v-if="hasMoreTags || tagsExpanded" type="button" variant="ghost" size="sm"
@@ -157,7 +156,7 @@ async function reload() {
           <ChevronDown class="size-3.5 motion-safe:transition-transform" :class="{ 'rotate-180': tagsExpanded }" aria-hidden="true" />
         </UiButton>
         <GalleryFacetFilters :id="tagGroupId" :model-value="filters.tags" :options="visibleTagOptions" label="按标签筛选" removable
-                             @update:model-value="update(filterPath, { tags: $event }, route.query)" />
+                             @update:model-value="update({ tags: $event }, route.query)" />
       </div>
       <div v-if="hasFilters" class="gallery-filter-summary" :aria-busy="!currentPage && !error">
         <span v-if="displayedResults?.filtered && !error" role="status">

@@ -1,0 +1,127 @@
+import type { ImageApiProfile, ImageTransfer } from '#shared/utils/imageProviders'
+import type { ReferenceLibrary } from '~/types/reference'
+
+interface ReferenceInput { library: ReferenceLibrary; url: string }
+type GenerationConnection = ImageApiTransport & ImageApiProfile & { transfer: ImageTransfer }
+type StandardImageResponse = { data?: { url?: string; b64_json?: string }[] }
+type PixAiTask = { id: string; status: string; outputs?: { mediaUrls?: string[] } }
+
+const json = JSON.stringify
+
+async function pause(signal: AbortSignal) {
+  await new Promise<void>(resolve => setTimeout(resolve, 1600))
+  signal.throwIfAborted()
+}
+
+function fileExtension(blob: Blob) {
+  return blob.type === 'image/jpeg' ? 'jpg' : blob.type.slice(6)
+}
+
+export function parseComfyWorkflow(source: string): Record<string, { class_type: string; inputs: Record<string, unknown> }> {
+  try {
+    const graph = JSON.parse(source)
+    if (graph && typeof graph === 'object' && !Array.isArray(graph)
+      && Object.values(graph).length > 0
+      && Object.values(graph).every(node => node && typeof node === 'object' && 'class_type' in node && 'inputs' in node)) {
+      return graph
+    }
+  } catch {
+    // The settings page and the studio use the same workflow error.
+  }
+  throw new Error('请导入 ComfyUI 导出的 API 格式工作流。')
+}
+
+async function generateComfy(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
+  let graph = json(parseComfyWorkflow(config.workflow ?? ''))
+  const replacements = references.map(({ library, url }) => ({ token: json('{{' + library + '_image}}'), url, library }))
+  if (!graph.includes(json('{{prompt}}')) || replacements.some(ref => !graph.includes(ref.token))) {
+    throw new Error('工作流需要 {{prompt}} 和已选图对应的 {{pose_image}}、{{costume_image}} 或 {{portrait_image}} 占位符。')
+  }
+  const files = await Promise.all(replacements.map(async ref => {
+    const blob = await referenceImageBlob(ref.url, config.signal)
+    const body = new FormData()
+    body.set('image', blob, 'frameset-' + crypto.randomUUID() + '.' + fileExtension(blob))
+    const file = await requestImageApi<{ name: string; subfolder?: string }>(config, config.endpoint + '/upload/image', body)
+    return { token: ref.token, filename: [file.subfolder, file.name].filter(Boolean).join('/') }
+  }))
+  for (const file of files) graph = graph.replaceAll(file.token, () => json(file.filename))
+  graph = graph.replaceAll(json('{{prompt}}'), () => json(prompt))
+  const task = await requestImageApi<{ prompt_id?: string }>(config, config.endpoint + '/prompt', json({ prompt: JSON.parse(graph) }))
+  if (!task.prompt_id) throw new Error('ComfyUI 没有返回任务编号。')
+  while (true) {
+    await pause(config.signal)
+    type History = { status?: { status_str?: string }; outputs?: Record<string, { images?: { filename: string; subfolder?: string; type?: string }[] }> }
+    const history = await requestImageApi<Record<string, History>>(config, config.endpoint + '/history/' + encodeURIComponent(task.prompt_id))
+    const item = history[task.prompt_id]
+    if (!item) continue
+    if (item.status?.status_str === 'error') throw new Error('ComfyUI 工作流执行失败，请查看本地运行日志。')
+    const image = Object.values(item.outputs ?? {}).flatMap(output => output.images ?? [])[0]
+    if (!image) throw new Error('工作流已结束，请检查是否包含保存图片节点。')
+    const query = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder ?? '', type: image.type ?? 'output' })
+    return imageEditResult({ data: [{ url: config.endpoint + '/view?' + query }] })
+  }
+}
+
+async function generatePixAi(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
+  if (config.model !== '2024383379556065549') throw new Error('PixAI 参考图生成请选择支持多图的 Tsubaki.3。')
+  const mediaEndpoint = config.endpoint.replace(/\/v2$/, '/v1') + '/media/upload'
+  const ids = await Promise.all(references.map(async ref => {
+    const blob = await referenceImageBlob(ref.url, config.signal)
+    const media = await requestImageApi<{ id: string }>(config, mediaEndpoint, blob)
+    if (!media.id) throw new Error('PixAI 没有返回参考图编号。')
+    return media.id
+  }))
+  const task = await requestImageApi<PixAiTask>(config, config.endpoint + '/image/create',
+    json({ modelVersionId: config.model, prompt, mode: 'standard', contextImages: ids, batchSize: 1 }))
+  if (!task.id) throw new Error('PixAI 没有返回任务编号。')
+  while (true) {
+    await pause(config.signal)
+    const result = await requestImageApi<PixAiTask>(config, config.endpoint + '/task/' + encodeURIComponent(task.id))
+    if (result.status === 'completed') return imageEditResult({ data: [{ url: result.outputs?.mediaUrls?.[0] }] })
+    if (['failed', 'cancelled', 'canceled'].includes(result.status)) throw new Error('PixAI 未能生成图片，请检查服务商任务状态。')
+  }
+}
+
+export async function generateProviderImage(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
+  const { provider, endpoint, model, transfer, signal } = config
+  if (provider === 'comfy') return await generateComfy(config, prompt, references)
+  if (provider === 'pixai') return await generatePixAi(config, prompt, references)
+  if (provider === 'openai' && transfer === 'file') {
+    const body = new FormData()
+    body.set('model', model)
+    body.set('prompt', prompt)
+    const images = await Promise.all(references.map(ref => referenceImageBlob(ref.url, signal)))
+    for (const image of images) body.append('image[]', image, 'reference.' + fileExtension(image))
+    return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/edits', body))
+  }
+  const images = await Promise.all(references.map(ref => referenceImageInput(ref.url, signal, transfer === 'file' || provider === 'gemini')))
+  if (provider === 'gemini') {
+    const parts = images.map(image => {
+      const [header, data] = image.split(',', 2)
+      return { inlineData: { mimeType: header?.slice(5).split(';')[0], data } }
+    })
+    const result = await requestImageApi<{ candidates?: { content?: { parts?: { thought?: boolean; inlineData?: { data?: string; mimeType?: string } }[] } }[] }>(
+      config, endpoint + '/models/' + encodeURIComponent(model) + ':generateContent',
+      json({ contents: [{ role: 'user', parts: [{ text: prompt }, ...parts] }], generationConfig: { responseModalities: ['IMAGE'] } }),
+    )
+    const image = result.candidates?.flatMap(candidate => candidate.content?.parts ?? [])
+      .find(part => !part.thought && part.inlineData?.data)?.inlineData
+    if (!image?.data) throw new Error('Gemini 没有返回图片。')
+    return imageFromBase64(image.data, image.mimeType)
+  }
+  if (provider === 'qwen') {
+    const content = [...images.map(image => ({ image })), { text: prompt }]
+    const result = await requestImageApi<{ output?: { choices?: { message?: { content?: { image?: string }[] } }[] } }>(
+      config, endpoint + '/services/aigc/multimodal-generation/generation',
+      json({ model, input: { messages: [{ role: 'user', content }] }, parameters: { n: 1 } }),
+    )
+    const url = result.output?.choices?.flatMap(choice => choice.message?.content ?? []).find(part => part.image)?.image
+    return imageEditResult({ data: [{ url }] })
+  }
+  if (provider === 'doubao') {
+    return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/generations',
+      json({ model, prompt, image: images.length === 1 ? images[0] : images, response_format: 'url' })))
+  }
+  return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/edits',
+    json({ model, prompt, images: images.map(image_url => ({ image_url })) })))
+}

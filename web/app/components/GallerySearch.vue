@@ -8,7 +8,7 @@ const { get, update, reset } = useGalleryFilters()
 const previewSlug = useGalleryPreview()
 const searchControl = useTemplateRef<{ focus: () => void }>('searchControl')
 const appleKeyboard = ref(false)
-const activeSearch = computed(() => isFilterableGalleryPath(route.path) ? get(route.path, route.query).q : '')
+const activeSearch = computed(() => isFilterableGalleryPath(route.path) ? get(route.query).q : '')
 const searchText = ref(activeSearch.value)
 watch([activeSearch, () => route.path], ([value]) => { searchText.value = value })
 onMounted(() => { appleKeyboard.value = /Mac|iPhone|iPad/.test(navigator.platform) })
@@ -26,12 +26,12 @@ async function search() {
   const q = queryValue(searchText.value)
   searchText.value = q
   if (isFilterableGalleryPath(route.path)) {
-    update(route.path, { q }, route.query)
+    update({ q }, route.query)
     return
   }
-  reset('/explore')
-  update('/explore', { q })
-  await navigateTo('/explore')
+  reset()
+  update({ q })
+  await navigateTo('/')
 }
 </script>
 

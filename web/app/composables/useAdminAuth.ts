@@ -32,7 +32,7 @@ export function useAdminAuth() {
     }
   }
 
-  async function mutate<T>(path: string, method: 'POST' | 'PUT', body?: URLSearchParams | FormData | object) {
+  async function mutate<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: URLSearchParams | FormData | object) {
     const { headerName, token } = await request<CsrfToken>('/api/admin/auth/csrf', { retry: 0 })
     const result = await request<T>(path, {
       method,
@@ -42,13 +42,17 @@ export function useAdminAuth() {
     })
     if (path.startsWith('/api/admin/auth/')) cache.invalidate()
     else if (path === '/api/admin/imports') {
-      cache.invalidate('/api/admin/imports', '/api/admin/cases', '/api/admin/overview/trend', '/api/admin/dictionaries', '/api/admin/categories')
+      cache.invalidate('/api/admin/imports', '/api/admin/cases', '/api/admin/overview/trend', '/api/admin/dictionaries',
+        '/api/admin/categories', '/api/admin/case-sources', '/api/admin/case-models', '/api/admin/case-tags')
     } else if (path.startsWith('/api/admin/dictionaries/')) {
-      cache.invalidate('/api/admin/dictionaries', '/api/admin/cases', '/api/admin/categories', '/api/admin/imports')
+      cache.invalidate('/api/admin/dictionaries', '/api/admin/cases', '/api/admin/categories', '/api/admin/case-sources',
+        '/api/admin/case-models', '/api/admin/case-tags', '/api/admin/imports')
     } else {
       const section = path.split('/')[3]
-      if (section === 'cases') cache.invalidate('/api/admin/cases', '/api/admin/dictionaries')
-      else if (section === 'users' || section === 'feedback') cache.invalidate(`/api/admin/${section}`)
+      if (section === 'cases') cache.invalidate('/api/admin/cases', '/api/admin/dictionaries', '/api/admin/case-sources',
+        '/api/admin/case-models', '/api/admin/case-tags',
+        '/api/admin/overview', '/api/admin/feedback')
+      else if (section === 'users' || section === 'feedback' || section === 'references') cache.invalidate(`/api/admin/${section}`)
     }
     return result
   }

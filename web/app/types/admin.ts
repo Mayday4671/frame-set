@@ -9,7 +9,23 @@ export interface AdminPrompt {
   chinese: string | null
 }
 
+export interface AdminCaseFields {
+  title: string
+  author: string
+  sourceUrl: string
+  category: string
+  model: AdminOption
+  rights: { license: string; evidenceUrl: string }
+  prompt: AdminPrompt
+  tags: AdminOption[]
+}
+
+export interface AdminCaseDeletion {
+  deleted: number
+}
+
 export type CaseStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'UNPUBLISHED'
+export type CaseReviewAction = 'submit' | 'publish' | 'reject' | 'withdraw' | 'republish'
 
 export interface AdminCaseSummary {
   id: number
@@ -39,7 +55,9 @@ export interface AdminPage<T> {
 }
 
 export interface AdminCaseDetail {
+  localTestMode: boolean
   entry: AdminCaseSummary & {
+    sourceDictKey: string
     sourceUrl: string | null
     authorName: string | null
     originalPrompt: string

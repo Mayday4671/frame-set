@@ -1,0 +1,85 @@
+type CardPosition = { insetInlineStart: string; top: string }
+
+export function useGalleryMasonry(container: Readonly<Ref<HTMLElement | null>>, entries: () => readonly unknown[]) {
+  const placement = shallowRef<{ height: number; cards: Map<string, CardPosition> }>()
+  const selector = ':scope > [data-gallery-card]'
+  const observed = new Set<HTMLElement>()
+  let observedGrid: HTMLElement | null = null
+  let observer: ResizeObserver | undefined
+  let frame = 0
+
+  function arrange() {
+    const grid = container.value
+    if (!grid?.clientWidth) return
+    const style = getComputedStyle(grid)
+    const count = Number(style.getPropertyValue('--gallery-columns'))
+    const gap = Number.parseFloat(style.getPropertyValue('--gallery-gap'))
+    if (!count || !Number.isFinite(gap)) return
+
+    const step = (grid.getBoundingClientRect().width + gap) / count
+    const heights = Array<number>(count).fill(0)
+    const cards = new Map<string, CardPosition>()
+    for (const card of grid.querySelectorAll<HTMLElement>(selector)) {
+      const column = heights.indexOf(Math.min(...heights))
+      const top = heights[column]!
+      cards.set(card.dataset.galleryCard!, { insetInlineStart: `${step * column}px`, top: `${top}px` })
+      heights[column] = top + Math.ceil(card.getBoundingClientRect().height) + gap
+    }
+
+    const height = Math.max(0, Math.max(...heights) - gap)
+    const previous = placement.value
+    if (height !== previous?.height || cards.size !== previous.cards.size || [...cards].some(([key, position]) => {
+      const old = previous.cards.get(key)
+      return old?.top !== position.top || old.insetInlineStart !== position.insetInlineStart
+    })) {
+      placement.value = { height, cards }
+    }
+  }
+
+  function scheduleLayout() {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      arrange()
+    })
+  }
+
+  function observeCards() {
+    if (!observer) return
+    const grid = container.value
+    if (grid !== observedGrid) {
+      observer.disconnect()
+      observed.clear()
+      observedGrid = grid
+      placement.value = undefined
+      if (grid) observer.observe(grid)
+    }
+    if (!grid) return
+
+    const cards = new Set(grid.querySelectorAll<HTMLElement>(selector))
+    for (const card of observed) {
+      if (cards.has(card)) continue
+      observer.unobserve(card)
+      observed.delete(card)
+    }
+    for (const card of cards) {
+      if (observed.has(card)) continue
+      observer.observe(card)
+      observed.add(card)
+    }
+    scheduleLayout()
+  }
+
+  onMounted(() => {
+    if (!('ResizeObserver' in window)) return
+    observer = new ResizeObserver(scheduleLayout)
+    observeCards()
+  })
+  watch([container, entries], observeCards, { flush: 'post' })
+  onBeforeUnmount(() => {
+    observer?.disconnect()
+    if (frame) cancelAnimationFrame(frame)
+  })
+
+  return placement
+}

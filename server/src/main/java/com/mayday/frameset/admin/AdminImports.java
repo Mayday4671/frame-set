@@ -127,8 +127,17 @@ class AdminImports {
         if (!java.util.Objects.equals(row.importBatchId(), batch)) return false;
 
         replaceTags(row.id(), item.tags());
+        saveImages(row.id(), input, item.images());
+        if (testMode.enabled()) {
+            db.update("INSERT INTO review_record (case_id, action, note, reviewed_by) VALUES (?, 'publish', ?, ?)",
+                    row.id(), "本地测试导入自动通过", username);
+        }
+        return true;
+    }
+
+    void saveImages(long caseId, ImportFiles.Batch input, List<ImportManifest.Image> images) {
         int position = 0;
-        for (var image : item.images()) {
+        for (var image : images) {
             var asset = image.file() == null ? null : input.assets().get(image.file());
             if (asset != null) {
                 try (var stream = asset.file().getInputStream()) {
@@ -143,16 +152,11 @@ class AdminImports {
                       (case_id, position, storage_key, mime_type, remote_url, width, height, alt_text,
                        original_prompt, original_language, chinese_prompt)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, row.id(), ++position, asset == null ? null : asset.storageKey(), asset == null ? null : asset.type(),
+                    """, caseId, ++position, asset == null ? null : asset.storageKey(), asset == null ? null : asset.type(),
                     image.url(), image.width(), image.height(),
                     image.alt(), prompt == null ? null : prompt.original(), prompt == null ? null : prompt.language(),
                     prompt == null ? null : prompt.chinese());
         }
-        if (testMode.enabled()) {
-            db.update("INSERT INTO review_record (case_id, action, note, reviewed_by) VALUES (?, 'publish', ?, ?)",
-                    row.id(), "本地测试导入自动通过", username);
-        }
-        return true;
     }
 
     private static Map<String, String> categoryNames(ImportManifest manifest) {

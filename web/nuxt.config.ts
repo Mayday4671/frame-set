@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-02',
-  css: ['~/assets/css/main.css', '~/assets/css/admin-workspace.css'],
+  css: ['~/assets/css/main.css', '~/assets/css/admin-workspace.css', '~/assets/css/reference-gallery.css'],
   vite: { plugins: [tailwindcss()] },
   runtimeConfig: {
     catalogApiBase: 'http://127.0.0.1:8080',

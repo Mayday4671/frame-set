@@ -1,5 +1,6 @@
 <script setup lang="ts">
-useSeoMeta({ title: '探索图库' })
+const { query, hash } = useRoute()
+await navigateTo({ path: '/', query, hash }, { replace: true, redirectCode: 301 })
 </script>
 
-<template><GalleryBrowser /></template>
+<template><div /></template>

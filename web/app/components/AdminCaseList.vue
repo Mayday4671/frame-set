@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { LayoutGrid, List, Search, UploadCloud } from '@lucide/vue'
-import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/types/admin'
+import { LayoutGrid, List, Minus, Pencil, Plus, Search, Trash2, UploadCloud } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
+import type { AdminCaseDeletion, AdminCaseSummary, AdminOption, AdminPage, CaseReviewAction, CaseStatus } from '~/types/admin'
+
+type ListAction = CaseReviewAction | 'delete'
 
 interface CaseFilters {
+  localTestMode: boolean
   categories: AdminOption[]
   statuses: { status: CaseStatus; count: number }[]
   sources: { key: string; name: string; count: number }[]
@@ -69,8 +73,15 @@ const { data, error, status: loadStatus, refresh } = useAdminRead<AdminPage<Admi
 })
 const { data: filters, error: filterError, refresh: refreshFilters } = useAdminRead<CaseFilters>('/api/admin/cases/filters')
 const { prefetch } = useAdminReadCache()
+const { mutate } = useAdminAuth()
+const { add: notify } = useToastManager()
 
-defineExpose({ refresh: () => Promise.all([refresh(), refreshFilters()]) })
+async function refreshList() {
+  await Promise.all([refresh(), refreshFilters()])
+  if (data.value && data.value.page !== page.value) await changePage(data.value.page)
+}
+
+defineExpose({ refresh: refreshList })
 
 const categories = computed(() => [
   { key: '', name: '全部分类' },
@@ -84,11 +95,11 @@ const statusTotals = computed(() => Object.fromEntries(filters.value?.statuses.m
 const totalCases = computed(() => filters.value?.statuses.reduce((sum, entry) => sum + entry.count, 0))
 const hasFilters = computed(() => Boolean(status.value || category.value || source.value || sourceKey.value || q.value))
 
-function caseLink(id: number) {
+function caseLink(id: number, edit = false) {
   const currentPage = data.value?.page ?? page.value
   return {
     path: '/admin/cases/' + id,
-    query: { ...route.query, page: currentPage === 1 ? undefined : String(currentPage) },
+    query: { ...route.query, page: currentPage === 1 ? undefined : String(currentPage), edit: edit ? '1' : undefined },
   }
 }
 
@@ -97,6 +108,95 @@ function preloadCase(id: number) {
 }
 
 const failedCovers = reactive(new Set<number>())
+const checkedIds = ref(new Set<number>())
+const actionOpen = ref(false)
+const pendingAction = ref<ListAction>('delete')
+const actionTargets = ref<AdminCaseSummary[]>([])
+const actionBusy = ref(false)
+const actionError = ref('')
+const actionNote = ref('')
+const rows = computed(() => data.value?.items ?? [])
+const localTestMode = computed(() => filters.value?.localTestMode === true)
+const actionsFor = (status: CaseStatus) => filters.value ? caseReviewActions(status, localTestMode.value) : []
+const selectedRows = computed(() => rows.value.filter(row => checkedIds.value.has(row.id)))
+const allChecked = computed(() => selectedRows.value.length === 0 ? false
+  : selectedRows.value.length === rows.value.length ? true : 'indeterminate')
+const selectedReviewActions = computed(() => caseReviewOrder.map(action => ({
+  action,
+  targets: selectedRows.value.filter(row => actionsFor(row.status).includes(action)),
+})).filter(item => item.targets.length))
+const actionLabel = computed(() => pendingAction.value === 'delete' ? '删除' : caseActionLabel(pendingAction.value, localTestMode.value))
+const actionTitle = computed(() => actionTargets.value.length === 1
+  ? `${actionLabel.value}案例` : `${actionLabel.value} ${actionTargets.value.length} 件案例`)
+const actionDescription = computed(() => ({
+  delete: '删除后，关联的收藏、反馈和审核记录会一并移除。',
+  submit: '所选案例将进入待审核。',
+  publish: localTestMode.value ? '所选作品将在本地测试图库展示。' : '审核通过后，所选作品将在公开图库展示。',
+  reject: '驳回原因会记入每件案例的审核记录。',
+  republish: '所选作品将重新在公开图库展示。',
+  withdraw: '所选作品将从公开图库下架。',
+})[pendingAction.value])
+
+function actionVariant(action: ListAction) {
+  return action === 'delete' || action === 'withdraw' || action === 'reject' ? 'destructive-outline' : 'outline'
+}
+
+watch([status, category, source, sourceKey, q, page, pageSize], () => { checkedIds.value = new Set() })
+
+function checkRow(id: number, checked: boolean | 'indeterminate') {
+  if (actionBusy.value || loadStatus.value === 'pending') return
+  if (checked === true) checkedIds.value.add(id)
+  else checkedIds.value.delete(id)
+}
+
+function checkPage(checked: boolean | 'indeterminate') {
+  if (actionBusy.value || loadStatus.value === 'pending') return
+  checkedIds.value = new Set(checked === true ? rows.value.map(row => row.id) : [])
+}
+
+function confirmAction(action: ListAction, targets: AdminCaseSummary[]) {
+  if (actionBusy.value || !targets.length || loadStatus.value === 'pending') return
+  pendingAction.value = action
+  actionTargets.value = targets.slice()
+  actionError.value = ''
+  actionNote.value = ''
+  actionOpen.value = true
+}
+
+function setActionOpen(open: boolean) {
+  if (!actionBusy.value) actionOpen.value = open
+}
+
+async function performAction() {
+  const ids = actionTargets.value.map(item => item.id)
+  const action = pendingAction.value
+  const note = actionNote.value.trim() || null
+  if (actionBusy.value || !ids.length || (action === 'reject' && !note)) return
+  actionBusy.value = true
+  actionError.value = ''
+  try {
+    let count = ids.length
+    if (action === 'delete') {
+      const result = ids.length === 1
+        ? await mutate<AdminCaseDeletion>(`/api/admin/cases/${ids[0]}`, 'DELETE')
+        : await mutate<AdminCaseDeletion>('/api/admin/cases/bulk-delete', 'POST', { ids })
+      count = result.deleted
+    } else if (ids.length === 1) {
+      await mutate(`/api/admin/cases/${ids[0]}/review`, 'POST', { action, note })
+    } else {
+      const result = await mutate<{ updated: number }>('/api/admin/cases/bulk-review', 'POST', { ids, decision: { action, note } })
+      count = result.updated
+    }
+    for (const id of ids) checkedIds.value.delete(id)
+    actionOpen.value = false
+    notify({ status: 'success', title: count ? `已${actionLabel.value} ${count} 件案例` : '所选案例已删除' })
+    await Promise.all([refreshList(), refreshNuxtData('admin-shell-counts')])
+  } catch (error) {
+    actionError.value = adminErrorMessage(error, '操作未完成，请刷新列表后重试。')
+  } finally {
+    actionBusy.value = false
+  }
+}
 
 function coverUrl(item: AdminCaseSummary) {
   return '/api/admin/cases/' + item.id + '/media/' + (item.mediaPosition ?? 1)
@@ -141,7 +241,10 @@ function changePageSize(value: number) {
               <LayoutGrid aria-hidden="true" />
             </button>
           </div>
-          <UiButton to="/admin/imports" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
+          <UiButton to="/admin/imports" variant="outline" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
+          <UiButton :to="{ path: '/admin/cases/new', query: route.query }" size="sm" aria-haspopup="dialog">
+            <Plus aria-hidden="true" /> 新增案例
+          </UiButton>
         </div>
       </div>
       <div class="case-secondary-filters">
@@ -171,11 +274,35 @@ function changePageSize(value: number) {
       <AdminEmptyState v-if="error" title="案例加载失败" role="alert">
         <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
-      <AdminLoading v-else-if="!data" label="正在加载案例" :variant="view === 'grid' ? 'grid' : 'table'" :columns="7" />
+      <AdminLoading v-else-if="!data" label="正在加载案例" :variant="view === 'grid' ? 'grid' : 'table'" :columns="8" />
       <template v-else-if="data?.items.length">
+        <div v-if="view === 'grid' || selectedRows.length" class="case-selection-bar">
+          <ShadcnLabel v-if="view === 'grid'" class="flex items-center gap-2">
+            <ShadcnCheckbox :model-value="allChecked" :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkPage">
+              <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
+            </ShadcnCheckbox>
+            全选本页
+          </ShadcnLabel>
+          <template v-if="selectedRows.length">
+            <span role="status">已选 {{ selectedRows.length }} 件</span>
+            <UiButton v-for="item in selectedReviewActions" :key="item.action" type="button" :variant="actionVariant(item.action)" size="sm"
+                      :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction(item.action, item.targets)">
+              {{ caseActionLabel(item.action, localTestMode) }} {{ item.targets.length }} 件
+            </UiButton>
+            <UiButton type="button" variant="destructive-outline" size="sm" :disabled="actionBusy || loadStatus === 'pending'"
+                      @click="confirmAction('delete', selectedRows)"><Trash2 aria-hidden="true" /> 删除所选</UiButton>
+            <UiButton type="button" variant="ghost" size="sm" :disabled="actionBusy" @click="checkPage(false)">取消选择</UiButton>
+          </template>
+        </div>
         <UiTable v-if="view === 'table'" label="案例列表" class="case-table">
           <template #header>
             <ShadcnTableRow>
+              <ShadcnTableHead scope="col" class="case-check-cell">
+                <ShadcnCheckbox :model-value="allChecked" aria-label="全选本页" :disabled="actionBusy || loadStatus === 'pending'"
+                                @update:model-value="checkPage">
+                  <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
+                </ShadcnCheckbox>
+              </ShadcnTableHead>
               <ShadcnTableHead scope="col">作品</ShadcnTableHead>
               <ShadcnTableHead scope="col">分类</ShadcnTableHead>
               <ShadcnTableHead scope="col">模型</ShadcnTableHead>
@@ -185,7 +312,11 @@ function changePageSize(value: number) {
               <ShadcnTableHead scope="col" class="text-right">操作</ShadcnTableHead>
             </ShadcnTableRow>
           </template>
-          <ShadcnTableRow v-for="item in data.items" :key="item.id">
+          <ShadcnTableRow v-for="item in data.items" :key="item.id" :data-state="checkedIds.has(item.id) ? 'selected' : undefined">
+            <ShadcnTableCell class="case-check-cell">
+              <ShadcnCheckbox :model-value="checkedIds.has(item.id)" :aria-label="`选择 ${item.title}`"
+                              :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkRow(item.id, $event)" />
+            </ShadcnTableCell>
             <ShadcnTableCell class="case-work-cell">
               <div class="case-work">
                 <span class="case-thumb">
@@ -219,17 +350,32 @@ function changePageSize(value: number) {
               <span v-else>—</span>
             </ShadcnTableCell>
             <ShadcnTableCell class="text-right">
-              <NuxtLink :to="caseLink(item.id)" class="case-action" aria-haspopup="dialog"
-                        @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)"
-                        :aria-label="`${item.status === 'PUBLISHED' ? '查看' : '编辑'} ${item.title}`">
-                {{ item.status === 'PUBLISHED' ? '查看' : '编辑' }}
-              </NuxtLink>
+              <div class="case-row-actions">
+                <UiButton :to="caseLink(item.id, true)" variant="outline" size="sm" class="h-7 gap-1 px-2"
+                          aria-haspopup="dialog" :aria-label="`编辑 ${item.title}`"
+                          @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)">
+                  <Pencil class="size-3" aria-hidden="true" /> 编辑
+                </UiButton>
+                <UiButton v-for="action in actionsFor(item.status)" :key="action" type="button"
+                          :variant="actionVariant(action)" size="sm" class="h-7 px-2"
+                          :aria-label="`${caseActionLabel(action, localTestMode)} ${item.title}`" :disabled="actionBusy || loadStatus === 'pending'"
+                          @click="confirmAction(action, [item])">
+                  {{ caseActionLabel(action, localTestMode) }}
+                </UiButton>
+                <UiButton type="button" variant="destructive-outline" size="icon" class="size-7" :aria-label="`删除 ${item.title}`"
+                          :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction('delete', [item])">
+                  <Trash2 aria-hidden="true" />
+                </UiButton>
+              </div>
             </ShadcnTableCell>
           </ShadcnTableRow>
         </UiTable>
         <ul v-else class="case-gallery" aria-label="案例画廊">
           <li v-for="item in data.items" :key="item.id">
+            <ShadcnCheckbox class="case-gallery-check" :model-value="checkedIds.has(item.id)" :aria-label="`选择 ${item.title}`"
+                            :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkRow(item.id, $event)" />
             <NuxtLink :to="caseLink(item.id)" class="case-gallery-card" aria-haspopup="dialog"
+                      :data-selected="checkedIds.has(item.id)"
                       @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)">
               <div class="case-gallery-cover">
                 <img v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
@@ -259,6 +405,22 @@ function changePageSize(value: number) {
                     :busy="loadStatus === 'pending'" @page="changePage" @page-size="changePageSize" />
     </UiCard>
   </div>
+  <UiDialog :open="actionOpen" :title="actionTitle" :description="actionDescription"
+            :close-on-esc="!actionBusy" :close-on-outside="!actionBusy" @update:open="setActionOpen">
+    <p v-if="actionTargets.length === 1" class="mt-4 break-words text-sm">{{ actionTargets[0]?.title }}</p>
+    <ShadcnLabel v-if="pendingAction === 'reject'" class="mt-4 grid gap-2">驳回原因
+      <UiTextarea :model-value="actionNote" :disabled="actionBusy" maxlength="1000" rows="3" required
+                  @update:model-value="actionNote = $event ?? ''" />
+    </ShadcnLabel>
+    <p v-if="actionError" class="mt-3 text-sm text-destructive" role="alert">{{ actionError }}</p>
+    <template #footer>
+      <UiButton type="button" variant="outline" :disabled="actionBusy" @click="setActionOpen(false)">取消</UiButton>
+      <UiButton type="button" :variant="actionVariant(pendingAction) === 'destructive-outline' ? 'destructive' : 'default'"
+                :disabled="actionBusy || (pendingAction === 'reject' && !actionNote.trim())" @click="performAction">
+        {{ actionBusy ? '正在处理…' : `确认${actionLabel}` }}
+      </UiButton>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
@@ -290,10 +452,13 @@ function changePageSize(value: number) {
 
 .case-toolbar-controls {
   min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .case-search {
-  width: min(256px, 100%);
+  width: 256px;
+  max-width: 100%;
 }
 
 .case-views {
@@ -362,7 +527,6 @@ function changePageSize(value: number) {
 }
 
 .case-filter-error button,
-.case-action:hover,
 .case-work-title:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -378,7 +542,7 @@ function changePageSize(value: number) {
 }
 
 .case-panel :deep(.case-table) {
-  min-width: 820px;
+  min-width: 1020px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -401,13 +565,26 @@ function changePageSize(value: number) {
   border-bottom: 0;
 }
 
-.case-panel :deep(.case-table th:nth-child(1)) { width: 36%; }
-.case-panel :deep(.case-table th:nth-child(2)) { width: 8%; }
-.case-panel :deep(.case-table th:nth-child(3)) { width: 11%; }
-.case-panel :deep(.case-table th:nth-child(4)) { width: 14%; }
-.case-panel :deep(.case-table th:nth-child(5)) { width: 9%; }
-.case-panel :deep(.case-table th:nth-child(6)) { width: 15%; }
-.case-panel :deep(.case-table th:nth-child(7)) { width: 7%; }
+.case-panel :deep(.case-table th:nth-child(1)) { width: 42px; }
+.case-panel :deep(.case-table th:nth-child(3)) { width: 8%; }
+.case-panel :deep(.case-table th:nth-child(4)) { width: 9%; }
+.case-panel :deep(.case-table th:nth-child(5)) { width: 11%; }
+.case-panel :deep(.case-table th:nth-child(6)) { width: 8%; }
+.case-panel :deep(.case-table th:nth-child(7)) { width: 12%; }
+.case-panel :deep(.case-table th:nth-child(8)) { width: 250px; }
+
+.case-panel :deep(.case-check-cell) { text-align: center; }
+.case-panel :deep(.case-check-cell button) { vertical-align: middle; }
+.case-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.case-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
 
 .case-work {
   display: flex;
@@ -476,19 +653,13 @@ function changePageSize(value: number) {
 }
 
 .case-model,
-.case-date,
-.case-action {
+.case-date {
   font-size: 12px;
 }
 
 .case-date {
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.case-action {
-  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -514,7 +685,18 @@ function changePageSize(value: number) {
 }
 
 .case-gallery li {
+  position: relative;
   min-width: 0;
+}
+
+.case-gallery-check {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  background: var(--card);
 }
 
 .case-gallery-card {
@@ -528,6 +710,8 @@ function changePageSize(value: number) {
 .case-gallery-card:hover {
   border-color: var(--muted-foreground);
 }
+
+.case-gallery-card[data-selected='true'] { border-color: var(--primary); }
 
 .case-gallery-card:focus-visible {
   outline-offset: 2px;
@@ -543,7 +727,7 @@ function changePageSize(value: number) {
   position: absolute;
   top: 8px;
   left: 8px;
-  max-width: calc(100% - 16px);
+  max-width: calc(100% - 46px);
   background: var(--card);
 }
 

@@ -58,6 +58,10 @@ FRAMESET_GOOGLE_REDIRECT_URI=http://127.0.0.1:3100/api/account/oauth2/callback/g
 
 `demo` 仅用于独立的本地数据库，支持测试导入。正式环境使用独立数据库，通过 `FRAMESET_DATABASE_URL`、`FRAMESET_DATABASE_USER`、`FRAMESET_DATABASE_PASSWORD` 和 `FRAMESET_MEDIA_ROOT` 配置后端，通过 `NUXT_CATALOG_API_BASE` 配置 Nuxt 的 API 上游。
 
+## 参考图库
+
+前台「参考图库」包含动作姿势、服装穿搭和人像发型，并提供角色配方。后台「参考图库」管理参考素材和发布状态。数据交付和批量导入请参照[参考图库导入格式](docs/reference-import-format.md)。
+
 ## 项目入口
 
 - `web` 放置 Nuxt 公开站点和同源 API 转发。

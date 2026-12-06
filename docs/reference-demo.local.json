@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "publish": true,
+  "items": [
+    {
+      "library": "pose",
+      "externalId": "POSE-001",
+      "title": "坐姿 · 单膝抬起",
+      "description": "同一姿势的斜侧、侧面和相对深度示意。",
+      "prompt": "素体白模坐在低台上，单膝抬起，一手支撑，保持全身入镜。",
+      "source": {
+        "key": "frameset-demo",
+        "name": "帧集演示",
+        "url": "http://127.0.0.1:3100/references/pose"
+      },
+      "sensitive": false,
+      "facets": [
+        {
+          "group": "body",
+          "key": "full-body",
+          "label": "全身单人"
+        },
+        {
+          "group": "action",
+          "key": "seated",
+          "label": "坐姿"
+        }
+      ],
+      "images": [
+        {
+          "url": "http://127.0.0.1:3100/reference-examples/pose.webp",
+          "variant": "mannequin",
+          "view": "three-quarter",
+          "alt": "坐姿白模斜侧视角",
+          "width": 1122,
+          "height": 1402
+        },
+        {
+          "url": "http://127.0.0.1:3100/reference-examples/pose-side.webp",
+          "variant": "mannequin",
+          "view": "side",
+          "width": 1122,
+          "height": 1402,
+          "alt": "坐姿白模侧面视角"
+        },
+        {
+          "url": "http://127.0.0.1:3100/reference-examples/pose-depth.webp",
+          "variant": "depth",
+          "view": "three-quarter",
+          "width": 1122,
+          "height": 1402,
+          "alt": "斜侧坐姿相对深度示意图"
+        }
+      ],
+      "author": "帧集演示"
+    },
+    {
+      "library": "costume",
+      "externalId": "LOOK-001",
+      "title": "橄榄工装夹克与阔腿裤",
+      "prompt": "橄榄绿工装夹克，白色圆领 T 恤，深灰阔腿裤与奶油白运动鞋。",
+      "source": {
+        "key": "frameset-demo",
+        "name": "帧集演示",
+        "url": "http://127.0.0.1:3100/references/costume"
+      },
+      "facets": [
+        {
+          "group": "style",
+          "key": "realistic",
+          "label": "写实"
+        },
+        {
+          "group": "category",
+          "key": "autumn",
+          "label": "秋季穿搭"
+        },
+        {
+          "group": "garment",
+          "key": "jacket",
+          "label": "夹克"
+        },
+        {
+          "group": "color",
+          "key": "olive",
+          "label": "橄榄绿"
+        }
+      ],
+      "images": [
+        {
+          "url": "http://127.0.0.1:3100/reference-examples/costume.webp",
+          "variant": "reference",
+          "width": 1122,
+          "height": 1402,
+          "alt": "橄榄绿工装夹克搭深灰阔腿裤"
+        }
+      ],
+      "author": "帧集演示"
+    },
+    {
+      "library": "portrait",
+      "externalId": "HAIR-001",
+      "title": "自然短波波头",
+      "description": "自然光人像，发尾在下颌附近。",
+      "source": {
+        "key": "frameset-demo",
+        "name": "帧集演示",
+        "url": "http://127.0.0.1:3100/references/portrait"
+      },
+      "popularityRank": 1,
+      "facets": [
+        {
+          "group": "type",
+          "key": "front",
+          "label": "正脸参考"
+        },
+        {
+          "group": "hair-length",
+          "key": "short",
+          "label": "短发"
+        },
+        {
+          "group": "hairstyle",
+          "key": "bob",
+          "label": "波波头"
+        }
+      ],
+      "images": [
+        {
+          "url": "http://127.0.0.1:3100/reference-examples/portrait.webp",
+          "variant": "reference",
+          "view": "front",
+          "width": 1122,
+          "height": 1402,
+          "alt": "自然短波波头正脸"
+        }
+      ],
+      "author": "帧集演示"
+    }
+  ]
+}

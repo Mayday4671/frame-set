@@ -1,37 +1,97 @@
 <script setup lang="ts">
-import { Aperture, Bookmark, Compass, Images, Info, UserRound } from '@lucide/vue'
+import { Aperture, Bookmark, BookOpen, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
 import { NuxtLink } from '#components'
+import { useToastManager } from 'reka-ui'
+import type { Component } from 'vue'
+import type { ReferenceLibrary } from '~/types/reference'
+
+interface NavigationLink {
+  label: string
+  shortLabel?: string
+  to: string
+  icon: Component
+  library?: ReferenceLibrary
+}
 
 const route = useRoute()
 const { user } = useUserAuth()
 const { show: showAccount } = useAccountDialog()
 const { problem, busy, sync } = useFavorites()
 onMounted(sync)
-const navigation = [
-  { label: '发现作品', to: '/', icon: Compass },
-  { label: '探索图库', to: '/explore', icon: Images },
-  { label: '我的收藏', to: '/favorites', icon: Bookmark },
-  { label: '关于', to: '/about', icon: Info },
+const { add: notify } = useToastManager()
+const preferences = { maxAge: 31_536_000, sameSite: 'lax' } as const
+const sidebarCollapsed = useCookie<boolean>('frameset-site-sidebar', { ...preferences, default: () => false })
+const theme = useCookie<'light' | 'dark'>('frameset-site-theme', { ...preferences, default: () => 'light' })
+useHead(() => ({ htmlAttrs: { 'data-site-theme': theme.value } }))
+const primaryLinks = [
+  { label: '图库总览', to: '/', icon: LayoutGrid },
+  { ...referenceStudioLink, shortLabel: '合成台', icon: Sparkles },
 ]
+const accountLinks = [
+  { label: '我的收藏', to: '/favorites', icon: Bookmark },
+]
+const settingsLinks = [
+  { label: 'API 接口配置', shortLabel: 'API 配置', to: '/api-settings', icon: KeyRound },
+  { label: '使用说明与免责声明', shortLabel: '使用说明', to: '/about', icon: BookOpen },
+]
+const libraryIcons = { pose: PersonStanding, costume: Shirt, portrait: UserRound }
+const navigation: { title?: string; links: NavigationLink[] }[] = [
+  { title: '工作台', links: primaryLinks },
+  { title: '三大参考图库', links: referenceLibraries.map(library => ({
+    label: library.navLabel, to: '/references/' + library.key, icon: libraryIcons[library.key], library: library.key,
+  })) },
+  { links: accountLinks },
+  { title: '配置与说明', links: settingsLinks },
+]
+const mobileNavigation: NavigationLink[] = [
+  ...primaryLinks, { label: '参考图库', to: '/references', icon: Layers3 }, ...accountLinks, ...settingsLinks,
+]
+const { safe, setSafe, randomizing, randomize } = useReferenceRecipe()
+const generating = useState('reference-studio-generating', () => false)
+const { data: libraryCounts } = useLazyFetch<{ library: ReferenceLibrary; itemCount: number }[]>('/api/v1/references/counts', {
+  server: false,
+  query: { safe },
+})
+const counts = computed(() => Object.fromEntries(libraryCounts.value?.map(row => [row.library, row.itemCount]) ?? []))
+const formatCount = new Intl.NumberFormat('zh-CN')
 
 const galleryPage = computed(() => isFilterableGalleryPath(route.path))
+const referencePage = computed(() => route.path === '/references' || route.path.startsWith('/references/'))
+const referenceLibraryPage = computed(() => referenceLibraries.some(library => route.path === '/references/' + library.key))
+const settingsPage = computed(() => settingsLinks.some(entry => route.path === entry.to))
+const studioPage = computed(() => route.path === referenceStudioLink.to)
+const currentPage = computed(() => {
+  if (galleryPage.value) return primaryLinks[0]!.label
+  if (route.path.startsWith('/p/')) return '作品详情'
+  return navigation.flatMap(group => group.links).find(entry => entry.to === route.path)?.label ?? '帧集'
+})
+
+async function pickRandom() {
+  if (randomizing.value || generating.value) return
+  if (!await randomize()) notify({ status: 'error', title: '暂时没有可选参考素材' })
+}
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'site-sidebar-collapsed': sidebarCollapsed }">
     <a class="skip-link" href="#main-content">跳转至内容</a>
-    <aside class="site-sidebar">
+    <aside id="site-sidebar" class="site-sidebar">
       <NuxtLink to="/" class="brand">
         <span class="brand-mark"><Aperture :size="19" aria-hidden="true" /></span>
         <span>帧集 <small>FRAME SET</small></span>
       </NuxtLink>
       <nav aria-label="主导航" class="site-nav">
-        <InspiraRippleButton v-for="entry in navigation" :key="entry.to" :as="NuxtLink" :to="entry.to" class="nav-link"
-                             ripple-color="#9389f6" unstyled>
-          <component :is="entry.icon" :size="17" aria-hidden="true" />
-          {{ entry.label }}
-          <InspiraGlowBorder class="nav-link-glow" :border-radius="8" :border-width="1.5" :duration="2.6" randomize />
-        </InspiraRippleButton>
+        <div v-for="group in navigation" :key="group.links[0]?.to" class="site-nav-group"
+             :role="group.title ? 'group' : undefined" :aria-label="group.title">
+          <span v-if="group.title" class="site-nav-label" aria-hidden="true">{{ group.title }}</span>
+          <InspiraRippleButton v-for="entry in group.links" :key="entry.to" :as="NuxtLink" :to="entry.to" class="nav-link"
+                               ripple-color="#9389f6" unstyled>
+            <component :is="entry.icon" :size="17" aria-hidden="true" />
+            <span>{{ entry.label }}</span>
+            <span v-if="entry.library && libraryCounts" class="site-nav-count">{{ formatCount.format(counts[entry.library] ?? 0) }}</span>
+            <InspiraGlowBorder class="nav-link-glow" :border-radius="8" :border-width="1.5" :duration="2.6" randomize />
+          </InspiraRippleButton>
+        </div>
       </nav>
       <footer class="site-account">
         <UiButton v-if="user" type="button" variant="outline" class="h-11 w-full min-w-0 justify-start bg-card px-2"
@@ -45,13 +105,39 @@ const galleryPage = computed(() => isFilterableGalleryPath(route.path))
       </footer>
     </aside>
     <div class="site-body">
-      <header v-if="!galleryPage" class="site-header">
+      <header class="site-header">
+        <UiButton type="button" variant="ghost" size="icon" class="site-sidebar-toggle hidden size-8 text-muted-foreground min-[821px]:inline-flex"
+                  aria-controls="site-sidebar" :aria-expanded="!sidebarCollapsed"
+                  :aria-label="sidebarCollapsed ? '展开菜单' : '收起菜单'" @click="sidebarCollapsed = !sidebarCollapsed">
+          <PanelLeft aria-hidden="true" />
+        </UiButton>
         <NuxtLink to="/" class="mobile-brand" aria-label="帧集首页">
           <Aperture :size="22" aria-hidden="true" />
         </NuxtLink>
-        <GallerySearch />
+        <span class="site-header-title" :title="currentPage">{{ currentPage }}</span>
+        <div class="site-header-actions" role="group" aria-label="工作台操作">
+          <UiButton type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
+                    :class="{ 'border-destructive/30 bg-destructive/5 text-destructive dark:text-red-300': !safe }"
+                    :aria-pressed="safe" aria-label="安全模式"
+                    :title="safe ? '安全模式' : '18+ 完整模式'" :disabled="generating" @click="setSafe(!safe)">
+            <Shield v-if="safe" aria-hidden="true" /><ShieldOff v-else aria-hidden="true" />
+            <span class="site-action-label">{{ safe ? '安全模式' : '18+ 完整模式' }}</span>
+          </UiButton>
+          <UiButton type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2" aria-label="随机搭配" title="随机搭配"
+                    :disabled="randomizing || generating" :aria-busy="randomizing" @click="pickRandom">
+            <Shuffle aria-hidden="true" /><span class="site-action-label">随机搭配</span>
+          </UiButton>
+          <UiButton v-if="!studioPage" :to="referenceStudioLink.to" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
+                    :aria-label="referenceStudioLink.label" :title="referenceStudioLink.label">
+            <Sparkles aria-hidden="true" /><span class="site-action-label">AI 合成台</span>
+          </UiButton>
+          <UiThemeToggle v-model="theme" class="size-8" />
+        </div>
       </header>
-      <main id="main-content" class="site-content" :class="{ 'site-content-gallery': galleryPage }" tabindex="-1">
+      <main id="main-content" class="site-content"
+            :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage }"
+            tabindex="-1">
+        <GallerySearch v-if="!galleryPage && !referencePage && !settingsPage" class="mb-4" />
         <div v-if="problem && route.path !== '/favorites'" class="inline-status" role="alert">
           {{ problem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
         </div>
@@ -59,9 +145,11 @@ const galleryPage = computed(() => isFilterableGalleryPath(route.path))
       </main>
     </div>
     <nav class="mobile-nav" aria-label="主导航">
-      <NuxtLink v-for="entry in navigation" :key="entry.to" :to="entry.to">
+      <NuxtLink v-for="entry in mobileNavigation" :key="entry.to" :to="entry.to"
+                :class="{ 'mobile-reference-active': entry.to === '/references' && (referenceLibraryPage || route.path === '/references') }"
+                :aria-label="entry.shortLabel ? entry.label : undefined">
         <component :is="entry.icon" :size="20" aria-hidden="true" />
-        {{ entry.label }}
+        <span>{{ entry.shortLabel ?? entry.label }}</span>
       </NuxtLink>
     </nav>
     <ClientOnly>

@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "publish": false,
+  "items": [
+    {
+      "library": "pose",
+      "externalId": "POSE-001",
+      "title": "坐姿 · 单膝支撑",
+      "description": "坐在低台上，一侧手臂支撑身体。",
+      "prompt": "低台坐姿，单膝抬起，一手向后支撑。",
+      "source": {
+        "key": "example-archive",
+        "name": "示例档案",
+        "url": "https://example.com/poses/001"
+      },
+      "sensitive": false,
+      "facets": [
+        {
+          "group": "body",
+          "key": "full-body",
+          "label": "全身单人"
+        },
+        {
+          "group": "action",
+          "key": "seated",
+          "label": "坐姿"
+        }
+      ],
+      "images": [
+        {
+          "url": "https://media.example.com/poses/001-front.jpg",
+          "variant": "mannequin",
+          "view": "front",
+          "alt": "坐姿白模正面"
+        },
+        {
+          "url": "https://media.example.com/poses/001-side.jpg",
+          "variant": "mannequin",
+          "view": "side"
+        },
+        {
+          "url": "https://media.example.com/poses/001-depth.jpg",
+          "variant": "depth",
+          "view": "front"
+        }
+      ]
+    },
+    {
+      "library": "costume",
+      "externalId": "LOOK-001",
+      "title": "橄榄工装夹克与阔腿裤",
+      "prompt": "橄榄绿工装夹克，白色圆领 T 恤，深灰阔腿裤与奶油白运动鞋。",
+      "source": {
+        "key": "example-archive",
+        "name": "示例档案",
+        "url": "https://example.com/looks/001"
+      },
+      "facets": [
+        {
+          "group": "style",
+          "key": "realistic",
+          "label": "写实"
+        },
+        {
+          "group": "category",
+          "key": "autumn",
+          "label": "秋季穿搭"
+        },
+        {
+          "group": "garment",
+          "key": "jacket",
+          "label": "夹克"
+        },
+        {
+          "group": "color",
+          "key": "olive",
+          "label": "橄榄绿"
+        }
+      ],
+      "images": [
+        {
+          "url": "https://media.example.com/looks/001.jpg",
+          "variant": "reference"
+        }
+      ]
+    },
+    {
+      "library": "portrait",
+      "externalId": "HAIR-001",
+      "title": "自然短波波头",
+      "description": "自然光人像，发尾在下颌附近。",
+      "source": {
+        "key": "example-archive",
+        "name": "示例档案",
+        "url": "https://example.com/portraits/001"
+      },
+      "popularityRank": 1,
+      "facets": [
+        {
+          "group": "type",
+          "key": "front",
+          "label": "正脸参考"
+        },
+        {
+          "group": "hair-length",
+          "key": "short",
+          "label": "短发"
+        },
+        {
+          "group": "hairstyle",
+          "key": "bob",
+          "label": "波波头"
+        }
+      ],
+      "images": [
+        {
+          "url": "https://media.example.com/portraits/001.jpg",
+          "variant": "reference",
+          "view": "front",
+          "width": 800,
+          "height": 1000
+        }
+      ]
+    }
+  ]
+}

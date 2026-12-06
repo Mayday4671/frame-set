@@ -24,12 +24,15 @@ class AdminCatalogController {
     private final ImportFiles files;
     private final AdminImports imports;
     private final AdminCases cases;
+    private final AdminDictionaries dictionaries;
     private final MediaStorage media;
 
-    AdminCatalogController(ImportFiles files, AdminImports imports, AdminCases cases, MediaStorage media) {
+    AdminCatalogController(ImportFiles files, AdminImports imports, AdminCases cases,
+                           AdminDictionaries dictionaries, MediaStorage media) {
         this.files = files;
         this.imports = imports;
         this.cases = cases;
+        this.dictionaries = dictionaries;
         this.media = media;
     }
 
@@ -84,6 +87,23 @@ class AdminCatalogController {
         return cases.detail(id);
     }
 
+    @PostMapping(value = "/cases", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    AdminCases.Created createCase(@RequestPart("manifest") MultipartFile manifest,
+                                 @RequestPart(value = "images", required = false) List<MultipartFile> images) {
+        return cases.create(files.read(manifest, images));
+    }
+
+    @DeleteMapping("/cases/{id}")
+    AdminCases.Deletion deleteCase(@PathVariable @Min(1) long id) {
+        return cases.delete(List.of(id));
+    }
+
+    @PostMapping("/cases/bulk-delete")
+    AdminCases.Deletion deleteCases(@RequestBody @Valid AdminCases.DeleteSelection input) {
+        return cases.delete(input.ids());
+    }
+
     @PutMapping("/cases/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void edit(@PathVariable @Min(1) long id, @RequestBody @Valid AdminCases.Edit input) {
@@ -93,7 +113,12 @@ class AdminCatalogController {
     @PostMapping("/cases/{id}/review")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void review(@PathVariable @Min(1) long id, @RequestBody @Valid AdminCases.Decision input, Principal user) {
-        cases.transition(id, input, user.getName());
+        cases.transition(List.of(id), input, user.getName());
+    }
+
+    @PostMapping("/cases/bulk-review")
+    AdminCases.ReviewResult reviewCases(@RequestBody @Valid AdminCases.ReviewSelection input, Principal user) {
+        return cases.transition(input.ids(), input.decision(), user.getName());
     }
 
     @GetMapping("/cases/{id}/media/{position}")
@@ -105,5 +130,20 @@ class AdminCatalogController {
     @GetMapping("/categories")
     List<AdminCases.Dictionary> categories(@RequestParam(defaultValue = "") @Size(max = 80) String current) {
         return cases.categories(current);
+    }
+
+    @GetMapping("/case-sources")
+    List<AdminCases.Dictionary> caseSources() {
+        return dictionaries.caseSources();
+    }
+
+    @GetMapping("/case-models")
+    List<AdminCases.Dictionary> caseModels(@RequestParam(defaultValue = "") @Size(max = 80) String current) {
+        return dictionaries.caseModels(current);
+    }
+
+    @GetMapping("/case-tags")
+    List<AdminCases.Dictionary> caseTags(@RequestParam(defaultValue = "") @Size(max = 100) String q) {
+        return dictionaries.searchCaseTags(q);
     }
 }

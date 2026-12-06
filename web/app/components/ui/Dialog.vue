@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { StyleValue } from 'vue'
 import { cn } from '~/lib/utils'
 
 const open = defineModel<boolean>('open', { default: false })
 withDefaults(defineProps<{
-  title: string; description?: string; wide?: boolean; bodyKey?: string; panelClass?: string; centeredTitle?: boolean
-  closeOnOutside?: boolean; closeOnEsc?: boolean
+  title: string; description?: string; wide?: boolean; bodyKey?: string; panelClass?: string; centeredTitle?: boolean; overlayClass?: string
+  closeOnOutside?: boolean; closeOnEsc?: boolean; panelStyle?: StyleValue
 }>(), { closeOnOutside: true, closeOnEsc: true })
 const titleId = useId()
 const descriptionId = useId()
@@ -18,7 +19,9 @@ const descriptionId = useId()
           ? 'wide-dialog max-h-[calc(100dvh-48px)] w-[min(1060px,calc(100%-48px))] max-[650px]:h-dvh max-[650px]:max-h-none max-[650px]:w-full max-[650px]:rounded-none max-[650px]:border-0'
           : 'max-h-[90dvh] w-[calc(100%-32px)] max-w-md', panelClass)"
         content-class="min-h-0"
+        :style="panelStyle"
         close-label="关闭"
+        :overlay-class="overlayClass"
         :close-on-outside="closeOnOutside"
         :aria-labelledby="titleId"
         :aria-describedby="description ? descriptionId : undefined"

@@ -1,0 +1,53 @@
+# 帧集参考图库导入格式 v1
+
+交付 UTF-8 JSON 文件。每个文件放 1–200 条记录，姿势、服装、人像可以混装。请使用 [JSON Schema](reference-import.schema.json) 校验，并参考 [三类素材示例](reference-import.sample.json)。
+
+```json
+{
+  "version": 1,
+  "publish": false,
+  "items": [
+    {
+      "library": "pose",
+      "externalId": "POSE-001",
+      "title": "坐姿 · 单膝支撑",
+      "source": {
+        "key": "example-archive",
+        "name": "示例档案",
+        "url": "https://example.com/poses/001"
+      },
+      "images": [
+        {
+          "url": "https://media.example.com/poses/001-front.jpg",
+          "variant": "mannequin",
+          "view": "front"
+        }
+      ]
+    }
+  ]
+}
+```
+
+## 采集与清洗
+
+- `library` 固定为 `pose`（动作姿势）、`costume`（服装穿搭）或 `portrait`（人像发型）。
+- 同一个站点固定使用一个 `source.key`。用稳定的原站编号作为 `externalId`。导入以 `library + source.key + externalId` 更新已有记录，并保留原记录 ID。
+- `title` 用于卡片显示。可提供 `description`、`prompt`、`author`、`license`、`sensitive` 和 `popularityRank`。仅在来源明确时填写授权及热榜名次。敏感素材须标记 `sensitive: true`。
+- `source.url` 填素材对应原页面的 HTTP(S) 地址。`images[].url` 填浏览器可直接打开的图片地址。可提供 `thumbnailUrl`、`alt`、`width`、`height`。宽高要同时填写。
+- 同一姿势的多角度和白模、深度图放在同一条记录的 `images` 下。数组顺序控制展示顺序。图片类型 `variant` 可填 `reference`、`mannequin`、`depth`，角度 `view` 可填 `front`、`top`、`low`、`side`、`three-quarter`、`back`。未知角度可省略。
+- 筛选项写入 `facets` 数组。每项包含 `group`、`key`、`label`，例如 `{"group":"hair-length","key":"short","label":"短发"}`。同库、同组、同编码使用统一名称。来源和热榜名次由独立字段提供。
+- [参考站分类字典 CSV](reference-dictionary.csv) 列出了预置名称和对应编码。已有选项按字典编码匹配，重复导入会保留管理员维护的名称。CSV 中服装的 `source` 行对应导入文件里的 `source.key` 和 `source.name`。
+
+| 图库 | `facets[].group` |
+| --- | --- |
+| `pose` | `body`（全身、上半身等）、`action`（站姿、坐姿等） |
+| `costume` | `style`（写实、动漫）、`category`（季节和场景分类）、`garment`（单品）、`color`（颜色） |
+| `portrait` | `type`（正脸参考、造型氛围）、`hair-length`（发长）、`hairstyle`（发型） |
+
+## 导入方式
+
+登录后台，在「参考图库」上传 JSON。也可调用带管理员会话和 CSRF 校验的 `POST /api/admin/references/import`，请求类型为 `application/json`。
+
+`publish` 缺省为 `false`，新记录入草稿，已存在记录保留发布状态。`publish: true` 会发布整批记录。重导会完整替换该记录的元数据、图片和筛选项。批内身份重复或存在无效项时整批回滚。成功响应包含 `processed` 和 `published`（本次按文件要求发布的数量）。
+
+[本地演示数据](reference-demo.local.json)使用项目自带的图片，图片地址以本机 `http://127.0.0.1:3100` 为准。

@@ -24,13 +24,13 @@ const sourceUrl = computed(() => {
 
 function filterByTag(tag: string) {
   if (isFilterableGalleryPath(route.path)) {
-    update(route.path, { tags: [tag] }, route.query)
+    update({ tags: [tag] }, route.query)
     previewSlug.value = null
     return
   }
-  reset('/explore')
-  update('/explore', { tags: [tag] })
-  return navigateTo('/explore')
+  reset()
+  update({ tags: [tag] })
+  return navigateTo('/')
 }
 
 </script>

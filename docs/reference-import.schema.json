@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frame Set Reference Import v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "items"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "publish": {
+      "type": "boolean",
+      "default": false
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "maxLength": 2048
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "url"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "url": {
+          "$ref": "#/$defs/url"
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "variant"
+      ],
+      "dependentRequired": {
+        "width": [
+          "height"
+        ],
+        "height": [
+          "width"
+        ]
+      },
+      "properties": {
+        "url": {
+          "$ref": "#/$defs/url"
+        },
+        "thumbnailUrl": {
+          "$ref": "#/$defs/url"
+        },
+        "variant": {
+          "enum": [
+            "reference",
+            "mannequin",
+            "depth"
+          ]
+        },
+        "view": {
+          "enum": [
+            "front",
+            "top",
+            "low",
+            "side",
+            "three-quarter",
+            "back"
+          ]
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000
+        }
+      }
+    },
+    "facet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "key",
+        "label"
+      ],
+      "properties": {
+        "group": {
+          "enum": [
+            "body",
+            "action",
+            "style",
+            "category",
+            "garment",
+            "color",
+            "type",
+            "hair-length",
+            "hairstyle"
+          ]
+        },
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "library",
+        "externalId",
+        "title",
+        "source",
+        "images"
+      ],
+      "properties": {
+        "library": {
+          "enum": [
+            "pose",
+            "costume",
+            "portrait"
+          ]
+        },
+        "externalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "license": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "sensitive": {
+          "type": "boolean",
+          "default": false
+        },
+        "popularityRank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "facets": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "$ref": "#/$defs/facet"
+          }
+        },
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/image"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "library": {
+                "const": "pose"
+              }
+            },
+            "required": [
+              "library"
+            ]
+          },
+          "then": {
+            "properties": {
+              "facets": {
+                "items": {
+                  "properties": {
+                    "group": {
+                      "enum": [
+                        "body",
+                        "action"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "library": {
+                "const": "costume"
+              }
+            },
+            "required": [
+              "library"
+            ]
+          },
+          "then": {
+            "properties": {
+              "facets": {
+                "items": {
+                  "properties": {
+                    "group": {
+                      "enum": [
+                        "style",
+                        "category",
+                        "garment",
+                        "color"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "library": {
+                "const": "portrait"
+              }
+            },
+            "required": [
+              "library"
+            ]
+          },
+          "then": {
+            "properties": {
+              "facets": {
+                "items": {
+                  "properties": {
+                    "group": {
+                      "enum": [
+                        "type",
+                        "hair-length",
+                        "hairstyle"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

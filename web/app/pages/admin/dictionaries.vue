@@ -2,11 +2,13 @@
 import { CirclePause, CirclePlay, Pencil, Plus } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminOption } from '~/types/admin'
+import type { ReferenceDictionaryOption, ReferenceLibrary } from '~/types/reference'
 
 interface DictionaryOption extends AdminOption {
   sortOrder: number
   caseCount: number
   enabled: boolean
+  contentSensitive?: boolean
 }
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
@@ -17,29 +19,53 @@ const tabs = [
   { value: 'models', label: '模型' },
   { value: 'tags', label: '标签' },
   { value: 'sources', label: '来源' },
+  { value: 'references', label: '参考图库' },
 ] as const
-type Section = typeof tabs[number]['value']
-const tab = ref('categories')
+type Section = Exclude<typeof tabs[number]['value'], 'references'>
+const tab = ref(useRoute().query.type === 'references' ? 'references' : 'categories')
 const selectedTab = computed(() => tabs.find(item => item.value === tab.value) ?? tabs[0])
 const section = computed(() => selectedTab.value.value)
+const referenceSection = computed(() => section.value === 'references')
 const label = computed(() => selectedTab.value.label)
 const nameLimit = computed(() => section.value === 'sources' ? 180 : 100)
-const { data, status, error, refresh } = useAdminRead<Record<Section, DictionaryOption[]>>('/api/admin/dictionaries')
+const mainDictionary = useAdminRead<Record<Section, DictionaryOption[]>>('/api/admin/dictionaries')
+const library = ref<ReferenceLibrary>('pose')
+const facetGroup = ref('body')
+const facetGroupOptions = computed(() => [
+  ...referenceFacetGroups[library.value].map(group => ({ value: group.key, label: group.label })),
+  ...(library.value === 'costume' ? [{ value: 'source', label: '来源' }] : []),
+])
+const referencePath = computed(() => '/api/admin/references/dictionary/' + library.value + '/' + facetGroup.value)
+const referenceDictionary = useLazyFetch<ReferenceDictionaryOption[]>(referencePath, { immediate: referenceSection.value, watch: false })
+const dictionaryPath = computed(() => referenceSection.value ? referencePath.value : '/api/admin/dictionaries/' + section.value)
+const data = computed(() => referenceSection.value ? referenceDictionary.data.value : mainDictionary.data.value)
+const status = computed(() => referenceSection.value ? referenceDictionary.status.value : mainDictionary.status.value)
+const error = computed(() => referenceSection.value ? referenceDictionary.error.value : mainDictionary.error.value)
+const refresh = () => referenceSection.value ? referenceDictionary.refresh() : mainDictionary.refresh()
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 
-const options = computed(() => data.value?.[section.value] ?? [])
+const options = computed<DictionaryOption[]>(() => referenceSection.value ? referenceDictionary.data.value ?? []
+  : mainDictionary.data.value?.[section.value as Section] ?? [])
 const page = ref(1)
 const pageSize = ref(10)
 const visible = computed(() => options.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-watch(section, () => { page.value = 1 })
+watch([section, referencePath], () => {
+  page.value = 1
+  if (referenceSection.value) void referenceDictionary.refresh()
+})
+
+function changeLibrary(value: string) {
+  library.value = value as ReferenceLibrary
+  facetGroup.value = referenceFacetGroups[library.value][0].key
+}
 
 const open = ref(false)
 const busy = ref(false)
 const problem = ref('')
 const editingKey = ref('')
 const editorId = useId()
-const draft = reactive({ key: '', name: '', sortOrder: '0' })
+const draft = reactive({ key: '', name: '', sortOrder: '0', contentSensitive: false })
 
 function edit(option?: DictionaryOption) {
   const lastOrder = options.value.at(-1)?.sortOrder ?? 0
@@ -47,14 +73,16 @@ function edit(option?: DictionaryOption) {
   draft.key = editingKey.value
   draft.name = option?.name ?? ''
   draft.sortOrder = String(option?.sortOrder ?? Math.min(lastOrder + 1, 9999))
+  draft.contentSensitive = option?.contentSensitive ?? false
   problem.value = ''
   open.value = true
 }
 
 async function save() {
   if (busy.value) return
-  const path = '/api/admin/dictionaries/' + section.value
-  const values = { name: draft.name.trim(), sortOrder: Number(draft.sortOrder) }
+  const path = dictionaryPath.value
+  const values = { name: draft.name.trim(), sortOrder: Number(draft.sortOrder),
+    ...(referenceSection.value ? { contentSensitive: draft.contentSensitive } : {}) }
   if (!values.name) {
     problem.value = '请填写名称。'
     return
@@ -78,7 +106,7 @@ async function changeStatus(item: DictionaryOption) {
   if (busy.value) return
   const enabled = !item.enabled
   const action = enabled ? '启用' : '停用'
-  const path = `/api/admin/dictionaries/${section.value}/${encodeURIComponent(item.key)}/status`
+  const path = dictionaryPath.value + '/' + encodeURIComponent(item.key) + '/status'
   busy.value = true
   try {
     await mutate(path, 'PUT', { enabled })
@@ -97,7 +125,11 @@ async function changeStatus(item: DictionaryOption) {
     <h1 class="sr-only">字典管理</h1>
     <div class="admin-filterbar justify-between">
       <UiSegmentedControl v-model="tab" label="字典类型" :options="[...tabs]" />
-      <UiButton size="sm" :disabled="busy" @click="edit()"><Plus aria-hidden="true" /> 新增{{ label }}</UiButton>
+      <div v-if="referenceSection" class="admin-actions">
+        <UiSelect :model-value="library" :options="referenceLibraryOptions" label="字典所属图库" size="sm" @update:model-value="changeLibrary" />
+        <UiSelect v-model="facetGroup" :options="facetGroupOptions" label="参考图库字典组" size="sm" />
+      </div>
+      <UiButton size="sm" :disabled="busy" @click="edit()"><Plus aria-hidden="true" /> {{ referenceSection ? '新增字典项' : '新增' + label }}</UiButton>
     </div>
 
     <section class="admin-list-panel rounded-xl border border-border bg-card" :aria-label="label + '列表'"
@@ -118,7 +150,9 @@ async function changeStatus(item: DictionaryOption) {
           </ShadcnTableRow>
         </template>
         <ShadcnTableRow v-for="item in visible" :key="item.key">
-          <ShadcnTableCell class="font-medium">{{ item.name }}</ShadcnTableCell>
+          <ShadcnTableCell class="font-medium">
+            {{ item.name }} <UiBadge v-if="item.contentSensitive" variant="outline" class="ml-1">敏感</UiBadge>
+          </ShadcnTableCell>
           <ShadcnTableCell class="text-muted-foreground">
             <span v-if="item.key.startsWith('legacy:')">历史来源</span>
             <code v-else>{{ item.key }}</code>
@@ -161,6 +195,11 @@ async function changeStatus(item: DictionaryOption) {
         <ShadcnLabel class="admin-field grid">
           排序 <UiInput v-model="draft.sortOrder" type="number" min="0" max="9999" step="1" :disabled="busy" required />
         </ShadcnLabel>
+        <div v-if="referenceSection" class="admin-check">
+          <ShadcnCheckbox :id="editorId + '-sensitive'" :model-value="draft.contentSensitive" :disabled="busy"
+                          @update:model-value="draft.contentSensitive = $event === true" />
+          <ShadcnLabel :for="editorId + '-sensitive'">标记为敏感分类</ShadcnLabel>
+        </div>
         <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
       </form>
       <template #footer>

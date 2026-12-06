@@ -78,6 +78,30 @@ class AdminDictionaries {
         checkUpdated(dictionary, key, matched);
     }
 
+    List<AdminCases.Dictionary> caseSources() {
+        return db.query("""
+                SELECT slug AS `key`, name FROM source_dict
+                WHERE enabled = TRUE AND slug NOT LIKE 'legacy:%'
+                ORDER BY sort_order, name, slug
+                """, new DataClassRowMapper<>(AdminCases.Dictionary.class));
+    }
+
+    List<AdminCases.Dictionary> caseModels(String current) {
+        return db.query("""
+                SELECT slug AS `key`, name FROM model_dict
+                WHERE enabled = TRUE OR slug = ? ORDER BY sort_order, name, id
+                """, new DataClassRowMapper<>(AdminCases.Dictionary.class), current);
+    }
+
+    List<AdminCases.Dictionary> searchCaseTags(String search) {
+        String query = search.strip();
+        return db.query("""
+                SELECT slug AS `key`, name FROM tag
+                WHERE enabled = TRUE AND (LOCATE(?, name) > 0 OR LOCATE(?, slug) > 0)
+                ORDER BY (LOCATE(?, name) = 1 OR LOCATE(?, slug) = 1) DESC, sort_order, name, id LIMIT 24
+                """, new DataClassRowMapper<>(AdminCases.Dictionary.class), query, query, query, query);
+    }
+
     private void checkUpdated(Dictionary dictionary, String key, int matched) {
         if (matched == 0 && db.queryForList("SELECT slug FROM " + dictionary.table + " WHERE slug = ?", String.class, key).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "字典项不存在");
@@ -118,6 +142,14 @@ class AdminDictionaries {
         var category = category(key, true).orElseThrow(() -> invalid("未知分类：" + key));
         if (category.id() != currentCategoryId) checkCategoryEnabled(key, category);
         return category.id();
+    }
+
+    String sourceForEdit(String key) {
+        return db.queryForList("""
+                SELECT slug FROM source_dict
+                WHERE slug = ? AND enabled = TRUE AND slug NOT LIKE 'legacy:%'
+                LOCK IN SHARE MODE
+                """, String.class, key).stream().findFirst().orElseThrow(() -> invalid("该来源不可选：" + key));
     }
 
     private Optional<Category> category(String key, boolean lock) {

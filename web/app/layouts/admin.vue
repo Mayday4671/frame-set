@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, BookOpen, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, UploadCloud, UsersRound } from '@lucide/vue'
+import { Aperture, BookOpen, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, UploadCloud, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
@@ -17,6 +17,7 @@ useHead(() => ({ htmlAttrs: { 'data-admin-theme': theme.value } }))
 const links = [
   { to: '/admin', label: '工作台', icon: LayoutDashboard },
   { to: '/admin/cases', label: '案例管理', icon: Images },
+  { to: '/admin/references', label: '参考图库', icon: Layers3 },
   { to: '/admin/imports', label: '素材导入', icon: UploadCloud },
   { to: '/admin/dictionaries', label: '字典管理', icon: BookOpen },
   { to: '/admin/feedback', label: '问题反馈', icon: MessageSquareText },
@@ -54,7 +55,7 @@ async function signOut() {
                            :color="theme === 'dark' ? '#d2d2d2' : '#353535'" />
     <header class="admin-login-actions">
       <div class="admin-login-brand"><Aperture aria-hidden="true" /><span>帧集</span></div>
-      <AdminThemeToggle v-model="theme"
+      <UiThemeToggle v-model="theme"
                         class="size-11 rounded-full border-[var(--login-line)] bg-[var(--login-chip)] text-[var(--login-muted)] transition-[border-color,box-shadow] hover:border-[var(--login-focus)] hover:bg-[var(--login-hover)] hover:text-[var(--login-ink)] aria-pressed:border-[var(--login-line)] aria-pressed:bg-[var(--login-chip)] aria-pressed:text-[var(--login-muted)] focus-visible:ring-[var(--login-focus)]" />
     </header>
     <main class="admin-login-main">
@@ -121,7 +122,7 @@ async function signOut() {
         </div>
         <div class="admin-topbar-actions">
           <AdminCommandPalette :links="links" />
-          <AdminThemeToggle v-model="theme" class="admin-workspace-theme" />
+          <UiThemeToggle v-model="theme" class="admin-workspace-theme" />
         </div>
       </header>
       <main id="admin-main" class="admin-content" tabindex="-1">

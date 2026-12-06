@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { Check, Plus } from '@lucide/vue'
+import type { ReferenceImage, ReferenceItem } from '~/types/reference'
+
+const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[] }>()
+defineEmits<{ preview: [ReferenceImage]; pick: [ReferenceImage] }>()
+const { slots } = useReferenceRecipe()
+const pickedImage = shallowRef<ReferenceImage>()
+const current = computed(() => pickedImage.value && props.related.includes(pickedImage.value) ? pickedImage.value : props.image)
+const picked = computed(() => slots.value[props.item.library]?.id === props.item.id
+  && slots.value[props.item.library]?.imageUrl === current.value.url)
+const facet = (group: string) => props.item.facets.find(value => value.group === group)?.label
+const leftBadge = computed(() => {
+  const { library, externalId, source } = props.item
+  if (library === 'portrait') return facet('type')
+  if (library === 'pose' && source.key === 'ai-pose-gallery') return externalId.match(/(?:^|_)(P\d+)$/)?.[1] ?? externalId
+  return externalId
+})
+const rightBadge = computed(() => {
+  if (props.item.library === 'portrait') return facet('hair-length')
+  if (props.item.library === 'costume') return facet('category')
+  return current.value.view ? referenceViewNames[current.value.view] : null
+})
+const meta = computed(() => {
+  if (props.item.library === 'pose') return [facet('body'), facet('action')].filter(Boolean).join(' · ') || props.item.source.name
+  if (props.item.library === 'portrait') return [props.item.externalId, props.item.license].filter(Boolean).join(' · ')
+  return props.item.source.name
+})
+const tags = computed(() => props.item.library === 'costume'
+  ? props.item.facets.filter(value => value.group === 'garment' || value.group === 'color').slice(0, 4) : [])
+</script>
+
+<template>
+  <UiCard as="article" class="reference-card" :data-library="item.library">
+    <InspiraGlowBorder class="reference-card-glow" :border-radius="12" :border-width="1.5" :duration="3" randomize />
+    <div class="reference-card-media">
+      <button type="button" class="reference-card-image" :aria-label="'查看 ' + item.title" @click="$emit('preview', current)">
+        <img :src="current.thumbnailUrl || current.url" :alt="current.alt || item.title"
+             :width="current.width ?? undefined" :height="current.height ?? undefined"
+             loading="lazy" decoding="async" referrerpolicy="no-referrer">
+      </button>
+      <UiBadge v-if="leftBadge" class="reference-media-badge reference-badge-start rounded-full bg-zinc-900/80 px-1.5 font-semibold text-white">{{ leftBadge }}</UiBadge>
+      <UiBadge v-if="rightBadge" class="reference-media-badge reference-badge-end rounded-full border-black/10 bg-white/95 px-1.5 font-semibold text-zinc-900 shadow-xs">{{ rightBadge }}</UiBadge>
+      <UiBadge v-if="item.popularityRank" class="reference-media-badge reference-rank bg-card" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
+      <UiButton type="button" variant="ghost" size="sm"
+                class="reference-card-pick h-6 gap-1 rounded-full bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm hover:bg-zinc-900 hover:text-white aria-pressed:bg-zinc-700 aria-pressed:hover:bg-zinc-800 [&_svg]:size-3"
+                :aria-pressed="picked"
+                :aria-label="(picked ? '已加入配方 ' : '加入配方 ') + item.title" @click="$emit('pick', current)">
+        <Check v-if="picked" aria-hidden="true" /><Plus v-else aria-hidden="true" /> {{ picked ? '已加入' : '加入配方' }}
+      </UiButton>
+    </div>
+    <div class="reference-card-body">
+      <button type="button" class="reference-card-title" @click="$emit('preview', current)">{{ item.title }}</button>
+      <p class="reference-card-meta">{{ meta }}</p>
+      <div v-if="related.length > 1" class="reference-card-angles" role="group" :aria-label="item.title + '的视角'">
+        <UiButton v-for="(option, index) in related" :key="index" type="button" variant="ghost" size="sm"
+                  :aria-label="referenceImageLabel(option)" :aria-pressed="option === current" @click="pickedImage = option">
+          <img :src="option.thumbnailUrl || option.url" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+          <span>{{ option.view ? referenceViewNames[option.view] : referenceVariantNames[option.variant] }}</span>
+        </UiButton>
+      </div>
+      <div v-if="tags.length" class="reference-card-tags">
+        <UiBadge v-for="tag in tags" :key="tag.group + ':' + tag.key" variant="outline">{{ tag.label }}</UiBadge>
+      </div>
+    </div>
+  </UiCard>
+</template>
