@@ -34,12 +34,17 @@ async function search() {
   update({ q })
   await navigateTo('/')
 }
+
+function clearSearch() {
+  if (activeSearch.value) update({ q: '' }, route.query)
+}
 </script>
 
 <template>
   <InspiraHaloSearch ref="searchControl" v-model="searchText" class="search-form" label="搜索作品或提示词" :appearance="appearance"
-                     :maxlength="120" placeholder="搜索作品、提示词、风格或模型…"
-                     :key-shortcuts="appearance === 'toolbar' ? (appleKeyboard ? 'Meta+K' : 'Control+K') : undefined" @submit="search">
+                     :maxlength="120" placeholder="搜索作品、提示词、风格或模型…" :has-applied-query="!!activeSearch"
+                     :key-shortcuts="appearance === 'toolbar' ? (appleKeyboard ? 'Meta+K' : 'Control+K') : undefined"
+                     @submit="search" @clear="clearSearch">
     <template v-if="appearance === 'toolbar'" #shortcut>
       <ShadcnKbd class="hidden min-[621px]:inline-flex" aria-hidden="true">{{ appleKeyboard ? '⌘K' : 'Ctrl+K' }}</ShadcnKbd>
     </template>

@@ -9,7 +9,7 @@ export function useFavorites() {
   const ready = useState('favorites-ready', () => false)
   const busy = useState('favorites-busy', () => false)
   const problem = useState('favorites-problem', () => '')
-  const { user, check, mutate } = useUserAuth()
+  const { user, sessionKnown, check, mutate } = useUserAuth()
 
   function readGuest() {
     try {
@@ -67,7 +67,7 @@ export function useFavorites() {
       if (user.value === null) slugs.value = readGuest()
       problem.value = '收藏暂时无法同步，请重试。'
     } finally {
-      ready.value = true
+      ready.value = sessionKnown.value
       busy.value = false
     }
   }

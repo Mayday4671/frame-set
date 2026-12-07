@@ -98,11 +98,11 @@ async function resolve() {
           {{ option.label }} <span v-if="counts[option.value] !== undefined">{{ counts[option.value] }}</span>
         </button>
       </div>
-      <label class="admin-search-field">
+      <div class="admin-search-field">
         <Search :size="14" aria-hidden="true" />
-        <span class="sr-only">搜索反馈</span>
-        <input v-model="search" type="search" maxlength="200" placeholder="搜索编号、案例或反馈内容…">
-      </label>
+        <UiSearchInput v-model="search" maxlength="200" class="flex-1" aria-label="搜索反馈"
+                       placeholder="搜索编号、案例或反馈内容…" :has-applied-query="!!query.q" />
+      </div>
       <UiButton type="button" variant="ghost" size="sm" :disabled="!search && !query.q && query.status === 'ALL'"
                 @click="clearFilters"><RotateCcw aria-hidden="true" /> 清空筛选</UiButton>
     </div>

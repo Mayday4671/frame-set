@@ -78,6 +78,10 @@ export function imageProviderDefault(provider: ImageProvider): ImageApiProfile {
   return { endpoint, model: [...models][0] ?? '' }
 }
 
+export function imageProviderModelOptions(provider: ImageProvider) {
+  return imageProviders[provider].models.map(value => ({ value, label: provider === 'pixai' ? `Tsubaki.3 · ${value}` : value }))
+}
+
 export function isImageProvider(value: string): value is ImageProvider {
   return Object.hasOwn(imageProviders, value)
 }

@@ -23,7 +23,7 @@ function select(values: unknown) {
   <div class="grid gap-2">
     <div class="flex items-center gap-1">
       <Search class="ml-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <UiInput v-model="search" type="search" maxlength="100" placeholder="搜索标签" aria-label="搜索标签" class="h-8" />
+      <UiSearchInput v-model="search" appearance="field" maxlength="100" placeholder="搜索标签" aria-label="搜索标签" class="flex-1" />
     </div>
     <p v-if="searching" class="px-2 py-2 text-xs text-muted-foreground" role="status">正在查找标签…</p>
     <div v-else-if="error" class="flex items-center gap-2 px-2 text-xs" role="alert">

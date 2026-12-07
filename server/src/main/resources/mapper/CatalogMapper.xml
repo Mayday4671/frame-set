@@ -11,7 +11,7 @@
     FROM prompt_case c
     JOIN category cat ON cat.id = c.category_id
     LEFT JOIN model_dict mo ON mo.id = c.model_id
-    JOIN prompt_media cover ON cover.case_id = c.id AND cover.position = 1
+    JOIN prompt_media cover ON cover.case_id = c.id AND cover.position = 1 AND c.prompt_only = FALSE
   </sql>
   <sql id="visiblePublished">
     c.status = 'PUBLISHED' AND (c.test_only = FALSE OR #{includeTest} = TRUE)
@@ -66,7 +66,40 @@
 
   <select id="findAnchor" resultType="com.mayday.frameset.catalog.CatalogModels$Anchor">
     SELECT c.id, c.published_at, c.popularity FROM prompt_case c
-    WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
+    WHERE c.slug = #{slug} AND c.prompt_only = #{promptOnly} AND <include refid="visiblePublished"/>
+  </select>
+
+  <sql id="matchingPromptCards">
+    FROM prompt_case c JOIN category cat ON cat.id = c.category_id
+    WHERE c.prompt_only = TRUE AND <include refid="visiblePublished"/>
+    <if test="q != null">
+      AND (LOCATE(#{q}, c.title) &gt; 0 OR LOCATE(#{q}, c.original_prompt) &gt; 0
+        OR LOCATE(#{q}, c.chinese_prompt) &gt; 0 OR LOCATE(#{q}, c.author_name) &gt; 0 OR LOCATE(#{q}, cat.name) &gt; 0)
+    </if>
+  </sql>
+
+  <select id="countPromptCards" resultType="long">
+    SELECT COUNT(*) <include refid="matchingPromptCards"/>
+  </select>
+
+  <select id="findPromptCards" resultType="com.mayday.frameset.catalog.CatalogModels$PromptCard">
+    SELECT c.slug, c.title, cat.name AS category, c.author_name AS author,
+           CONCAT(LEFT(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt), 600),
+                  CASE WHEN CHAR_LENGTH(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt)) &gt; 600 THEN '…' ELSE '' END) AS preview
+    <include refid="matchingPromptCards"/>
+    <if test="anchor != null">
+      AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
+    </if>
+    ORDER BY c.published_at DESC, c.id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="findPrompt" resultType="com.mayday.frameset.catalog.CatalogModels$PromptRow">
+    SELECT c.id, c.title, cat.name AS category, mo.name AS model, c.original_prompt, c.original_language,
+           c.chinese_prompt, COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name AS author
+    FROM prompt_case c JOIN category cat ON cat.id = c.category_id
+    LEFT JOIN model_dict mo ON mo.id = c.model_id
+    LEFT JOIN source_dict s ON s.slug = c.source_dict_key
+    WHERE c.slug = #{slug} AND c.prompt_only = TRUE AND <include refid="visiblePublished"/>
   </select>
 
   <select id="findCard" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
@@ -114,14 +147,14 @@
   <select id="findCategories" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT cat.slug, cat.name FROM category cat
     WHERE cat.enabled = TRUE
-      AND EXISTS (SELECT 1 FROM prompt_case c WHERE c.category_id = cat.id AND <include refid="visiblePublished"/>)
+      AND EXISTS (SELECT 1 FROM prompt_case c WHERE c.category_id = cat.id AND c.prompt_only = FALSE AND <include refid="visiblePublished"/>)
     ORDER BY cat.sort_order, cat.id
   </select>
 
   <select id="findModels" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT mo.slug, mo.name FROM model_dict mo
     WHERE mo.enabled = TRUE
-      AND EXISTS (SELECT 1 FROM prompt_case c WHERE c.model_id = mo.id AND <include refid="visiblePublished"/>)
+      AND EXISTS (SELECT 1 FROM prompt_case c WHERE c.model_id = mo.id AND c.prompt_only = FALSE AND <include refid="visiblePublished"/>)
     ORDER BY mo.sort_order, mo.name, mo.id
   </select>
 
@@ -129,7 +162,7 @@
     SELECT t.slug, t.name, COUNT(*) AS case_count FROM tag t
     JOIN prompt_case_tag ct ON ct.tag_id = t.id
     JOIN prompt_case c ON c.id = ct.case_id
-    WHERE t.enabled = TRUE AND <include refid="visiblePublished"/>
+    WHERE t.enabled = TRUE AND c.prompt_only = FALSE AND <include refid="visiblePublished"/>
     GROUP BY t.id, t.slug, t.name, t.sort_order
     ORDER BY case_count DESC, t.sort_order, t.name, t.id
   </select>

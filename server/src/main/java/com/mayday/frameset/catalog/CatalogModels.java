@@ -35,6 +35,21 @@ final class CatalogModels {
     record Source(String name, String url, String author) {
     }
 
+    record PromptCard(String slug, String title, String category, String author, String preview) {}
+
+    record PromptPage(List<PromptCard> items, String nextCursor) {}
+    record NumberedPromptPage(List<PromptCard> items, int page, long total) {}
+
+    record PromptDetail(String title, String category, String model, Prompt prompt, Source source, List<Facet> tags) {}
+
+    record PromptRow(long id, String title, String category, String model, String originalPrompt,
+                     String originalLanguage, String chinesePrompt, String sourceName, String sourceUrl, String author) {
+        PromptDetail toDetail(List<Facet> tags) {
+            return new PromptDetail(title, category, model, new Prompt(originalPrompt, originalLanguage, chinesePrompt),
+                    new Source(sourceName, sourceUrl, author), tags);
+        }
+    }
+
     record Detail(Card summary, List<Image> images, List<Facet> tags, Source source,
                   LocalDateTime publishedAt) {
     }

@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { Plus, Upload } from '@lucide/vue'
+import { Link2, Plus, Upload } from '@lucide/vue'
 import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseFields, AdminOption, AdminPrompt } from '~/types/admin'
 
-definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
-useSeoMeta({ title: '新增案例', robots: 'noindex' })
+definePageMeta({
+  layout: 'admin',
+  middleware: ['admin-auth', (route) => {
+    if (route.path === '/admin/cases/new' && route.query.kind === 'prompt') {
+      return navigateTo({ path: '/admin/prompts/new', query: { ...route.query, kind: undefined } }, { replace: true })
+    }
+  }],
+  key: route => route.path,
+})
 const emit = defineEmits<{ caseUpdated: [] }>()
 
 interface ImageInput extends AdminCaseImageSource {
@@ -16,8 +23,22 @@ interface ImageInput extends AdminCaseImageSource {
   prompt: AdminPrompt | null
 }
 
+interface XPostPreview {
+  title: string
+  author: string
+  sourceUrl: string
+  prompt: string
+  language: string
+  promptMarked: boolean
+  images: string[]
+}
+
+const xDefaultTagKeys = ['gpt-image2-5', 'gpt-image']
 const route = useRoute()
+const promptModule = computed(() => route.path.startsWith('/admin/prompts/'))
+const listQuery = computed(() => ({ ...route.query, kind: undefined }))
 const { mutate } = useAdminAuth()
+const request = useRequestFetch()
 const { add: notify } = useToastManager()
 const { read: readImageLink, reset: resetImageLink } = useAdminCaseImageSize()
 const editor = useTemplateRef('editor')
@@ -27,29 +48,121 @@ const dialogReady = ref(false)
 onMounted(() => { dialogReady.value = true })
 const busy = ref(false)
 const problem = ref('')
+const postLink = ref('')
+const readingPost = ref(false)
+const postError = ref('')
+const postResult = ref('')
+const promptOnly = ref(promptModule.value)
+const editorTitle = computed(() => promptOnly.value ? '新增纯提示词' : '新增案例')
+useSeoMeta({ title: () => editorTitle.value, robots: 'noindex' })
 const sourceKey = ref('manual')
 const manualSource = { key: 'manual', name: '手动录入' }
 const { data: categories, error: categoryError, refresh: retryCategories } = useAdminRead<AdminOption[]>('/api/admin/categories')
-const { data: sources } = useAdminRead<AdminOption[]>('/api/admin/case-sources')
+const { data: sources, refresh: refreshSources } = useAdminRead<AdminOption[]>('/api/admin/case-sources')
 const categoryOptions = computed(() => (categories.value ?? []).map(item => ({ value: item.key, label: item.name })))
 const sourceOptions = computed(() => {
   const items = sources.value ?? []
   return (items.some(item => item.key === manualSource.key) ? items : [manualSource, ...items])
     .map(item => ({ value: item.key, label: item.name }))
 })
+const xSource = computed(() => sourceOptions.value.find(option => option.value === 'x' || option.value === 'twitter'))
 const values = reactive<AdminCaseFields>({
   title: '', author: '', sourceUrl: '', category: '', model: { key: '', name: '' },
   rights: { license: '', evidenceUrl: '' }, prompt: { original: '', language: 'zh-CN', chinese: null }, tags: [],
 })
 let nextImageId = 1
 let requestId: string | undefined
+let suggestedTitle: string | undefined
 function blankImage(): ImageInput {
   return { id: nextImageId++, file: null, thumbnail: null, url: '', width: '', height: '', alt: '', prompt: null, reading: false, error: '' }
 }
 const images = reactive([blankImage()])
 const activeImageTab = ref('1')
 const imageTabs = computed(() => images.map(image => ({ key: String(image.id), src: previewUrl(image) })))
-const readingImage = computed(() => images.some(image => image.reading))
+const readingImage = computed(() => !promptOnly.value && images.some(image => image.reading))
+
+async function prefillFromPost() {
+  const link = postLink.value.trim()
+  if (!link || readingPost.value || busy.value) return
+  readingPost.value = true
+  postError.value = ''
+  postResult.value = ''
+  try {
+    const [post, tags] = await Promise.all([
+      request<XPostPreview>('/api/admin/cases/x-post-preview', { query: { url: link }, retry: 0 }),
+      request<AdminOption[]>('/api/admin/case-tags', { query: { q: 'GPT Image' }, retry: 0 }).catch(() => []),
+    ])
+    if (!open.value) return
+    await Promise.allSettled([
+      !xSource.value ? refreshSources() : undefined,
+      !values.category && !categoryOptions.value.length ? retryCategories() : undefined,
+    ])
+    if (!open.value) return
+    // Keep a draft's text and images together with its original attribution.
+    const existingLink = values.sourceUrl.trim()
+    if (existingLink && existingLink !== post.sourceUrl && existingLink !== link) {
+      postError.value = '这份表单已有其他来源链接。请清空该链接，或在新的表单中抓取此帖子。'
+      return
+    }
+    const source = xSource.value
+    if (source) sourceKey.value = source.value
+    values.sourceUrl = post.sourceUrl
+    if (!values.title.trim() || values.title === suggestedTitle) {
+      values.title = post.title
+      suggestedTitle = post.title
+    }
+    if (!values.author.trim()) values.author = post.author
+    if (!values.prompt.original.trim() && post.prompt) {
+      values.prompt.original = post.prompt
+      values.prompt.language = post.language
+    }
+    if (!values.category) {
+      values.category = suggestXPostCategory(categoryOptions.value, post.title, post.prompt)
+    }
+    for (const key of xDefaultTagKeys) {
+      const tag = tags.find(option => option.key === key)
+      if (tag && values.tags.length < 16 && !values.tags.some(option => option.key === key)) values.tags.push(tag)
+    }
+
+    if (post.prompt && !post.images.length && !images.some(image => image.file || image.url.trim())) {
+      promptOnly.value = true
+    }
+    const added = promptOnly.value ? 0 : fillPostImages(post.images)
+    const summary = ['已填充帖子资料。']
+    if (added) summary.push(`已添加 ${added} 张图片。`)
+    else if (promptOnly.value) summary.push('已按纯提示词录入。')
+    else if (!post.images.length) summary.push('帖子没有可导入的照片，可在「图片」中手动添加。')
+    if (!post.prompt) summary.push('帖子没有正文，请补充提示词。')
+    else if (!post.promptMarked) summary.push('请确认帖子正文是否适合作为提示词。')
+    if (!source) summary.push('字典中没有启用的 X 来源，请核对来源。')
+    if (!values.category && !categoryOptions.value.length) summary.push('分类暂时无法加载，请重试。')
+    postResult.value = summary.join('')
+  } catch (error) {
+    const status = adminRequestStatus(error)
+    postError.value = status === 404 ? '这条帖子暂时无法公开读取，请检查链接。'
+      : status === 429 ? '抓取请求过多，请稍后再试。'
+      : adminErrorMessage(error, '暂时无法读取 X 帖子，请稍后重试。')
+  } finally {
+    readingPost.value = false
+  }
+}
+
+function fillPostImages(urls: string[]) {
+  let added = 0
+  for (const url of urls) {
+    if (images.some(image => image.url.trim() === url)) continue
+    let image = images.find(item => !item.file && !item.url.trim() && !item.alt.trim() && !item.prompt && !item.reading)
+    if (!image) {
+      if (images.length >= 8) break
+      images.push(blankImage())
+      image = images.at(-1)!
+    }
+    image.url = url
+    void readImageLink(image)
+    added++
+  }
+  return added
+}
 
 function previewUrl(image: ImageInput) {
   return image.thumbnail ?? (image.width && image.height ? image.url.trim() : null)
@@ -125,11 +238,11 @@ function clearFile(image: ImageInput) {
 function close(value: boolean) {
   if (value || busy.value) return
   open.value = false
-  return navigateTo({ path: '/admin/cases', query: route.query }, { replace: true })
+  return navigateTo({ path: promptModule.value ? '/admin/prompts' : '/admin/cases', query: listQuery.value }, { replace: true })
 }
 
 async function save() {
-  if (busy.value || readingImage.value) return
+  if (busy.value || readingPost.value || readingImage.value) return
   problem.value = ''
   if (!values.category) {
     problem.value = '请选择分类。'
@@ -143,7 +256,8 @@ async function save() {
 
   busy.value = true
   try {
-    const checked = await Promise.all(images.map(image => image.file !== null || readImageLink(image)))
+    const selectedImages = promptOnly.value ? [] : images
+    const checked = await Promise.all(selectedImages.map(image => image.file !== null || readImageLink(image)))
     const failed = checked.findIndex(result => !result)
     if (failed >= 0) {
       activeImageTab.value = String(images[failed]!.id)
@@ -152,7 +266,7 @@ async function save() {
     }
     requestId ??= crypto.randomUUID()
     const form = new FormData()
-    const pictures = images.map((image, index) => {
+    const pictures = selectedImages.map((image, index) => {
       const { file } = image
       const location = file
         ? { file: `image-${index + 1}.${file.type === 'image/png' ? 'png' : 'jpg'}` }
@@ -176,14 +290,15 @@ async function save() {
         rights: { license: values.rights.license.trim() || null, evidenceUrl: values.rights.evidenceUrl.trim() || null },
         prompt: { ...values.prompt, chinese: values.prompt.chinese || null },
         images: pictures,
+        promptOnly: promptOnly.value,
       }],
     }
     form.append('manifest', new Blob([JSON.stringify(manifest)], { type: 'application/json' }), 'manifest.json')
     const created = await mutate<{ id: number }>('/api/admin/cases', 'POST', form)
     emit('caseUpdated')
-    notify({ status: 'success', title: '案例已保存为草稿' })
+    notify({ status: 'success', title: promptOnly.value ? '纯提示词已保存为草稿' : '案例已保存为草稿' })
     await Promise.all([
-      navigateTo({ path: `/admin/cases/${created.id}`, query: route.query }, { replace: true }),
+      navigateTo({ path: `${promptOnly.value ? '/admin/prompts' : '/admin/cases'}/${created.id}`, query: listQuery.value }, { replace: true }),
       refreshNuxtData('admin-shell-counts'),
     ])
   } catch (error) {
@@ -195,9 +310,23 @@ async function save() {
 </script>
 
 <template>
-  <UiDialog v-if="dialogReady" :open="open" title="新增案例" panel-class="admin-case-dialog admin-case-dialog-editor"
+  <UiDialog v-if="dialogReady" :open="open" :title="editorTitle" panel-class="admin-case-dialog admin-case-dialog-editor"
             :close-on-outside="false" :close-on-esc="!busy" wide @update:open="close">
-    <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" title="新增案例"
+    <UiCard as="form" class="mb-3 space-y-2 p-3 sm:px-5" @submit.prevent="prefillFromPost">
+      <ShadcnLabel :for="`${formId}-x-post`" class="text-sm font-medium">从 X 帖子填充</ShadcnLabel>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="min-w-48 flex-1">
+          <UiInput :id="`${formId}-x-post`" v-model="postLink" type="url" class="h-8" placeholder="https://x.com/…/status/…"
+                   maxlength="2048" :disabled="readingPost || busy" />
+        </div>
+        <UiButton type="submit" variant="outline" size="sm" :disabled="!postLink.trim() || readingPost || busy">
+          <Link2 aria-hidden="true" /> {{ readingPost ? '正在抓取…' : '抓取并填充' }}
+        </UiButton>
+      </div>
+      <p v-if="postError" class="text-xs text-destructive" role="alert">{{ postError }}</p>
+      <p v-else-if="postResult" class="text-xs text-muted-foreground" role="status">{{ postResult }}</p>
+    </UiCard>
+    <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" :title="editorTitle" :prompt-only="promptOnly"
                          :values="values" :categories="categoryOptions" :problem="problem" @save="save">
       <template #source>
         <div class="admin-field">来源
@@ -257,7 +386,7 @@ async function save() {
     </AdminCaseEditorForm>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>
-      <UiButton type="submit" :form="formId" :disabled="busy || readingImage || !categoryOptions.length">
+      <UiButton type="submit" :form="formId" :disabled="busy || readingPost || readingImage || !categoryOptions.length">
         {{ busy ? '正在保存…' : '保存草稿' }}
       </UiButton>
     </template>

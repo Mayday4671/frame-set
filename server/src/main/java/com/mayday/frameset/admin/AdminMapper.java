@@ -27,9 +27,13 @@ interface AdminMapper {
 
     @Select("""
             SELECT COUNT(*) AS total_cases,
+                   COUNT(CASE WHEN prompt_only THEN 1 END) AS prompt_only_cases,
                    COUNT(CASE WHEN status = 'PUBLISHED' THEN 1 END) AS published_cases,
                    COUNT(CASE WHEN status = 'DRAFT' THEN 1 END) AS draft_cases,
                    COUNT(CASE WHEN status = 'PENDING_REVIEW' THEN 1 END) AS pending_cases,
+                   COUNT(CASE WHEN NOT prompt_only AND status = 'PUBLISHED' THEN 1 END) AS illustrated_published_cases,
+                   COUNT(CASE WHEN NOT prompt_only AND status = 'DRAFT' THEN 1 END) AS illustrated_draft_cases,
+                   COUNT(CASE WHEN NOT prompt_only AND status = 'PENDING_REVIEW' THEN 1 END) AS illustrated_pending_cases,
                    (SELECT COUNT(*) FROM feedback WHERE status = 'OPEN') AS open_feedback,
                    (SELECT COUNT(*) FROM feedback WHERE status = 'RESOLVED') AS resolved_feedback
             FROM prompt_case
@@ -52,7 +56,8 @@ interface AdminMapper {
     record Account(String username, String passwordHash, boolean enabled) {
     }
 
-    record Counts(long totalCases, long publishedCases, long draftCases, long pendingCases,
+    record Counts(long totalCases, long promptOnlyCases, long publishedCases, long draftCases, long pendingCases,
+                  long illustratedPublishedCases, long illustratedDraftCases, long illustratedPendingCases,
                   long openFeedback, long resolvedFeedback) {
     }
 

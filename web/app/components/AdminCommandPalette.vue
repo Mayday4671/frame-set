@@ -5,6 +5,7 @@ import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, Di
 import type { AdminCaseSummary, AdminPage } from '~/types/admin'
 
 const props = defineProps<{ links: { to: string; label: string }[] }>()
+const route = useRoute()
 const open = ref(false)
 const query = ref('')
 const deferred = refDebounced(query, 180)
@@ -55,7 +56,8 @@ async function search() {
   const q = query.value.trim()
   if (!q) return
   open.value = false
-  await navigateTo({ path: '/admin/cases', query: { q } })
+  const path = route.path === '/admin/prompts' || route.path.startsWith('/admin/prompts/') ? '/admin/prompts' : '/admin/cases'
+  await navigateTo({ path, query: { q } })
 }
 </script>
 
@@ -74,8 +76,8 @@ async function search() {
         <DialogTitle class="sr-only">后台搜索</DialogTitle>
         <form class="admin-command-form" @submit.prevent="search">
           <Search :size="16" aria-hidden="true" />
-          <input v-model="query" type="search" autocomplete="off" maxlength="120" aria-label="搜索模块或作品"
-                 placeholder="搜索模块或作品标题…" />
+          <UiSearchInput v-model="query" autocomplete="off" maxlength="120" class="flex-1" aria-label="搜索模块或作品"
+                         placeholder="搜索模块或作品标题…" />
           <kbd aria-hidden="true">ESC</kbd>
         </form>
         <div class="admin-command-results" :aria-busy="loading">
@@ -85,7 +87,7 @@ async function search() {
           </NuxtLink>
           <template v-if="deferred === query && cases.length">
             <p class="admin-command-caption">案例</p>
-            <NuxtLink v-for="item in cases" :key="item.id" :to="`/admin/cases/${item.id}`" @click="open = false">
+            <NuxtLink v-for="item in cases" :key="item.id" :to="`${item.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.id}`" @click="open = false">
               {{ item.title }} <ArrowUpRight :size="14" aria-hidden="true" />
             </NuxtLink>
           </template>

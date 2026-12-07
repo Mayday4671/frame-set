@@ -61,9 +61,11 @@ provide(ANIMATED_MODAL_KEY, ctx);
 
 if (import.meta.client) {
   useEventListener(window, "keydown", (event) => {
-    if (!props.closeOnEsc) return;
-    if (!open.value) return;
-    if (event.defaultPrevented || event.key !== "Escape") return;
+    if (!props.closeOnEsc || !open.value || event.defaultPrevented || event.key !== "Escape") return;
+    // Reka dismisses its own layer without preventing the original key event.
+    if (event.composedPath().some((node) => node instanceof Element && node.matches(
+      '[data-slot="select-content"], [data-slot="popover-content"], [data-slot="select-trigger"][aria-expanded="true"], [data-slot="popover-trigger"][aria-expanded="true"]',
+    ))) return;
     event.preventDefault();
     closeModal();
   });

@@ -42,7 +42,7 @@ class AdminCases {
             WHERE (? = '' OR c.status = ?)
             """;
     private static final String CASES_SELECT = """
-            SELECT c.id, c.slug, c.title, %s AS source_name, c.status, c.demo, cat.name AS category
+            SELECT c.id, c.slug, c.title, %s AS source_name, c.status, c.demo, cat.name AS category, c.prompt_only
             """.formatted(SOURCE_NAME) + CASES_FROM;
     private static final String PAGE_FROM = """
             FROM prompt_case c JOIN category cat ON cat.id = c.category_id
@@ -67,6 +67,7 @@ class AdminCases {
                    md.name AS model_name, LEFT(c.original_prompt, 240) AS original_prompt,
                    COALESCE(b.created_at, c.published_at) AS collected_at,
                    CASE WHEN b.id IS NOT NULL THEN 'IMPORTED' END AS source_type,
+                   c.prompt_only,
                    (SELECT MIN(m.position) FROM prompt_media m WHERE m.case_id = c.id) AS media_position
             """.formatted(SOURCE_NAME);
 
@@ -84,19 +85,21 @@ class AdminCases {
         this.testMode = testMode;
     }
 
-    Listing list(String status, Long before) {
-        var rows = db.query(CASES_SELECT + """
-                AND c.id < ? ORDER BY c.id DESC LIMIT 41
-                """, new DataClassRowMapper<>(Summary.class), status, status,
-                before == null ? Long.MAX_VALUE : before);
+    Listing list(String status, Long before, Boolean promptOnly) {
+        long cursor = before == null ? Long.MAX_VALUE : before;
+        String scope = promptOnly == null ? "" : " AND c.prompt_only = ? ";
+        Object[] parameters = promptOnly == null ? new Object[] { status, status, cursor }
+                : new Object[] { status, status, promptOnly, cursor };
+        var rows = db.query(CASES_SELECT + scope + " AND c.id < ? ORDER BY c.id DESC LIMIT 41",
+                new DataClassRowMapper<>(Summary.class), parameters);
         var page = rows.subList(0, Math.min(40, rows.size()));
         return new Listing(page, rows.size() > 40 ? page.getLast().id() : null);
     }
 
     @Transactional(readOnly = true)
     AdminPage<CaseRow> page(String status, String category, String source, String sourceKey,
-                           String search, int requestedPage, int pageSize) {
-        var filter = pageFilter(status, category, source, sourceKey, search);
+                           String search, Boolean promptOnly, int requestedPage, int pageSize) {
+        var filter = pageFilter(status, category, source, sourceKey, search, promptOnly);
         var parameters = filter.parameters();
         long total = db.queryForObject("SELECT COUNT(*) " + filter.from(), Long.class, parameters.toArray());
         int page = AdminPage.clamp(requestedPage, pageSize, total);
@@ -108,9 +111,13 @@ class AdminCases {
         return new AdminPage<>(items, page, pageSize, total);
     }
 
-    private static PageFilter pageFilter(String status, String category, String source, String sourceKey, String search) {
+    private static PageFilter pageFilter(String status, String category, String source, String sourceKey, String search, Boolean promptOnly) {
         var parameters = new ArrayList<Object>(List.of(status, status, category, category, source, source, source, sourceKey, sourceKey));
         String from = PAGE_FROM;
+        if (promptOnly != null) {
+            from += " AND c.prompt_only = ? ";
+            parameters.add(promptOnly);
+        }
         String term = search.strip();
         if (!term.isEmpty()) {
             from += SEARCH_FILTER;
@@ -121,8 +128,8 @@ class AdminCases {
 
     @Transactional(readOnly = true)
     void writeExport(OutputStream output, String status, String category, String source, String sourceKey,
-                     String search, List<Long> ids) throws IOException {
-        var filter = pageFilter(status, category, source, sourceKey, search);
+                     String search, Boolean promptOnly, List<Long> ids) throws IOException {
+        var filter = pageFilter(status, category, source, sourceKey, search, promptOnly);
         var parameters = filter.parameters();
         String from = filter.from();
         if (ids != null) {
@@ -156,16 +163,20 @@ class AdminCases {
     private record PageFilter(String from, List<Object> parameters) {}
 
     @Transactional(readOnly = true)
-    Filters filters() {
-        var statuses = db.query("SELECT status, COUNT(*) AS count FROM prompt_case GROUP BY status",
-                new DataClassRowMapper<>(StatusCount.class));
+    Filters filters(Boolean promptOnly) {
+        Object[] parameters = promptOnly == null ? new Object[0] : new Object[] { promptOnly };
+        String statusScope = promptOnly == null ? "" : " WHERE prompt_only = ?";
+        var statuses = db.query("SELECT status, COUNT(*) AS count FROM prompt_case" + statusScope + " GROUP BY status",
+                new DataClassRowMapper<>(StatusCount.class), parameters);
+        String sourceScope = promptOnly == null ? "" : " AND c.prompt_only = ?";
         var sources = db.query("""
                 SELECT c.source_dict_key AS `key`, %s AS name, COUNT(*) AS count
                 FROM prompt_case c %s
-                WHERE %s <> '' AND COALESCE(s.enabled, TRUE)
+                WHERE %s <> '' AND COALESCE(s.enabled, TRUE)%s
                 GROUP BY c.source_dict_key, %s, s.sort_order
                 ORDER BY COALESCE(s.sort_order, 0), COUNT(*) DESC, name, c.source_dict_key
-                """.formatted(SOURCE_NAME, SOURCE_JOIN, SOURCE_NAME, SOURCE_NAME), new DataClassRowMapper<>(SourceCount.class));
+                """.formatted(SOURCE_NAME, SOURCE_JOIN, SOURCE_NAME, sourceScope, SOURCE_NAME),
+                new DataClassRowMapper<>(SourceCount.class), parameters);
         return new Filters(categories(""), statuses, sources, testMode.enabled());
     }
 
@@ -180,7 +191,7 @@ class AdminCases {
     Detail detail(long id) {
         var entry = db.query("""
                 SELECT c.id, c.slug, c.title, %s AS source_name, c.source_dict_key, c.source_url, c.author_name,
-                       c.original_prompt, c.original_language, c.chinese_prompt, c.status, c.demo,
+                       c.original_prompt, c.original_language, c.chinese_prompt, c.status, c.demo, c.prompt_only,
                        c.rights_license, c.rights_evidence_url, cat.slug AS category,
                        md.slug AS model_key, md.name AS model_name
                 FROM prompt_case c JOIN category cat ON cat.id = c.category_id
@@ -228,15 +239,15 @@ class AdminCases {
         db.update("""
                 INSERT INTO prompt_case
                   (slug, title, category_id, model_id, source_name, source_url, source_key, external_id,
-                   author_name, original_prompt, original_language, chinese_prompt, rights_license, rights_evidence_url)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   author_name, original_prompt, original_language, chinese_prompt, rights_license, rights_evidence_url, prompt_only)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE id = id
                 """, slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(), source.key(), externalId,
                 item.author(), item.prompt().original(), item.prompt().language(), item.prompt().chinese(),
-                item.rights().license(), item.rights().evidenceUrl());
+                item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
         var created = db.query("""
-                SELECT id FROM prompt_case WHERE slug = ? AND source_key = ? AND external_id = ? FOR UPDATE
-                """, new DataClassRowMapper<>(Created.class), slug, source.key(), externalId)
+                SELECT id FROM prompt_case WHERE slug = ? AND source_key = ? AND external_id = ? AND prompt_only = ? FOR UPDATE
+                """, new DataClassRowMapper<>(Created.class), slug, source.key(), externalId, item.promptOnly())
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "案例编号已被使用"));
         if (db.queryForObject("SELECT COUNT(*) FROM prompt_media WHERE case_id = ?", Integer.class, created.id()) == 0) {
             imports.replaceTags(created.id(), item.tags());
@@ -261,10 +272,13 @@ class AdminCases {
     void edit(long id, Edit edit) {
         var current = db.query("""
                 SELECT category_id, status, rights_license, rights_evidence_url, original_prompt,
-                       source_dict_key, source_override_key FROM prompt_case
+                       source_dict_key, source_override_key, prompt_only FROM prompt_case
                 WHERE id = ? FOR UPDATE
                 """, new DataClassRowMapper<>(EditTarget.class), id).stream().findFirst().orElseThrow(AdminCases::missing);
-        if ((!current.originalPrompt().isBlank() && edit.prompt().original().isBlank()) || edit.images().stream()
+        if (current.promptOnly() && !edit.images().isEmpty()) throw invalid("纯提示词不能包含图片");
+        if (!current.promptOnly() && edit.images().isEmpty()) throw invalid("请保留案例图片");
+        boolean requiresOriginal = current.promptOnly() || !current.originalPrompt().isBlank();
+        if ((requiresOriginal && edit.prompt().original().isBlank()) || edit.images().stream()
                 .anyMatch(image -> image.prompt() != null && image.prompt().original().isBlank())) {
             throw invalid("请填写提示词原文");
         }
@@ -291,7 +305,7 @@ class AdminCases {
                 edit.prompt().original(), edit.prompt().language(), edit.prompt().chinese(),
                 edit.rights().license(), edit.rights().evidenceUrl(), id);
         imports.replaceTags(id, edit.tags());
-        reorderImages(id, edit.images());
+        if (!current.promptOnly()) reorderImages(id, edit.images());
     }
 
     @Transactional
@@ -299,7 +313,7 @@ class AdminCases {
         var uniqueIds = ids.stream().distinct().sorted().toList();
         var params = new MapSqlParameterSource("ids", uniqueIds);
         var rows = namedDb.query("""
-                SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url,
+                SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url, c.prompt_only, c.original_prompt,
                        EXISTS (SELECT 1 FROM prompt_media m WHERE m.case_id = c.id) AS has_media
                 FROM prompt_case c WHERE c.id IN (:ids) ORDER BY c.id FOR UPDATE
                 """, params, new DataClassRowMapper<>(ReviewTarget.class));
@@ -352,9 +366,11 @@ class AdminCases {
     }
 
     private void requirePublicationData(ReviewTarget row, boolean localPublication) {
-        if (row.sourceUrl() == null || !row.hasMedia()
+        boolean hasContent = row.promptOnly() ? !row.originalPrompt().isBlank() : row.hasMedia();
+        if (row.sourceUrl() == null || !hasContent
                 || (!localPublication && (row.rightsLicense() == null || row.rightsEvidenceUrl() == null))) {
-            throw invalid(localPublication ? "上架前须补齐来源和图片" : "送审或发布前须补齐来源、展示授权和图片");
+            String content = row.promptOnly() ? "提示词原文" : "图片";
+            throw invalid(localPublication ? "上架前须补齐来源和" + content : "送审或发布前须补齐来源、展示授权和" + content);
         }
     }
 
@@ -410,15 +426,18 @@ class AdminCases {
     }
 
     record Listing(List<Summary> items, Long nextBefore) {}
-    record Summary(long id, String slug, String title, String sourceName, String status, boolean demo, String category) {}
+    record Summary(long id, String slug, String title, String sourceName, String status, boolean demo, String category,
+                   boolean promptOnly) {}
     record CaseRow(long id, String slug, String title, String sourceName, String status, boolean demo, String category,
-                   String modelName, String originalPrompt, LocalDateTime collectedAt, String sourceType, Integer mediaPosition) {}
+                   String modelName, String originalPrompt, LocalDateTime collectedAt, String sourceType, Integer mediaPosition,
+                   boolean promptOnly) {}
     record StatusCount(String status, long count) {}
     record SourceCount(String key, String name, long count) {}
     record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources, boolean localTestMode) {}
     record Entry(long id, String slug, String title, String sourceName, String sourceDictKey, String sourceUrl, String authorName,
                  String originalPrompt, String originalLanguage, String chinesePrompt, String status, boolean demo,
-                 String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName) {}
+                 String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName,
+                 boolean promptOnly) {}
     record Dictionary(String key, String name) {}
     record Created(long id) {}
     record Deletion(int deleted) {}
@@ -430,8 +449,9 @@ class AdminCases {
     record StoredImage(int position, String storageKey, String mimeType, String remoteUrl, int width, int height, String altText,
                        String originalPrompt, String originalLanguage, String chinesePrompt, boolean demo) {}
     record EditTarget(long categoryId, String status, String rightsLicense, String rightsEvidenceUrl, String originalPrompt,
-                      String sourceDictKey, String sourceOverrideKey) {}
-    record ReviewTarget(String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl, boolean hasMedia) {}
+                      String sourceDictKey, String sourceOverrideKey, boolean promptOnly) {}
+    record ReviewTarget(String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl, boolean hasMedia,
+                        boolean promptOnly, String originalPrompt) {}
     record ImageEdit(@Min(1) int position, @NotBlank @Size(max = 180) String alt,
                      @Valid ImportManifest.Prompt prompt, @Size(max = 2048) String remoteUrl,
                      @Min(1) @Max(8192) Integer width, @Min(1) @Max(8192) Integer height) {}
@@ -444,7 +464,7 @@ class AdminCases {
                 @Valid @NotNull ImportManifest.Rights rights,
                 @Valid @NotNull ImportManifest.Prompt prompt,
                 @NotNull @Size(max = 16) List<ImportManifest.@NotNull @Valid Entry> tags,
-                @NotNull @Size(min = 1, max = 8) List<@NotNull @Valid ImageEdit> images) {}
+                @NotNull @Size(max = 8) List<@NotNull @Valid ImageEdit> images) {}
     record Decision(@NotBlank @Pattern(regexp = REVIEW_ACTION) String action,
                     @Size(max = 1000) String note) {}
     record ReviewSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids,

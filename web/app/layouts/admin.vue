@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, BookOpen, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, UploadCloud, UsersRound } from '@lucide/vue'
+import { Aperture, BookOpen, ChevronDown, Files, FileText, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Settings, Shirt, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
@@ -14,17 +14,44 @@ const theme = computed({
   set: value => { themePreference.value = value },
 })
 useHead(() => ({ htmlAttrs: { 'data-admin-theme': theme.value } }))
-const links = [
-  { to: '/admin', label: '工作台', icon: LayoutDashboard },
-  { to: '/admin/cases', label: '案例管理', icon: Images },
-  { to: '/admin/references', label: '参考图库', icon: Layers3 },
-  { to: '/admin/imports', label: '素材导入', icon: UploadCloud },
-  { to: '/admin/dictionaries', label: '字典管理', icon: BookOpen },
-  { to: '/admin/feedback', label: '问题反馈', icon: MessageSquareText },
-  { to: '/admin/users', label: '用户管理', icon: UsersRound },
+const workspaceLink = { to: '/admin', label: '工作台', icon: LayoutDashboard }
+const referenceIcons = { pose: PersonStanding, costume: Shirt, portrait: UserRound }
+const groups = [
+  {
+    id: 'content', label: '内容管理', icon: Files,
+    links: [
+      { to: '/admin/cases', label: '案例管理', icon: Images },
+      { to: '/admin/prompts', label: '纯提示词', icon: FileText },
+      { to: '/admin/imports', label: '素材导入', icon: UploadCloud },
+      { to: '/admin/feedback', label: '问题反馈', icon: MessageSquareText },
+    ],
+  },
+  {
+    id: 'reference', label: '参考图库', icon: Layers3,
+    links: referenceLibraries.map(library => ({
+      to: '/admin/references/' + library.key, label: library.navLabel, icon: referenceIcons[library.key],
+    })),
+  },
+  {
+    id: 'system', label: '系统管理', icon: Settings,
+    links: [
+      { to: '/admin/dictionaries', label: '字典管理', icon: BookOpen },
+      { to: '/admin/users', label: '用户管理', icon: UsersRound },
+    ],
+  },
 ]
-const current = computed(() => links.find(link => link.to !== '/admin' && route.path.startsWith(link.to)) ?? links[0]!)
-const { data: counts, refresh: refreshCounts } = useLazyFetch<{ totalCases: number; openFeedback: number }>('/api/admin/overview', {
+const pages = groups.flatMap(group => group.links.map(link => ({ ...link, group })))
+const current = computed(() => pages.find(link => route.path === link.to || route.path.startsWith(link.to + '/')))
+const openGroups = reactive(new Set(groups.map(group => group.id)))
+watch(current, page => { if (page) openGroups.add(page.group.id) })
+const commandLinks = [workspaceLink, ...pages.map(page => ({ to: page.to, label: page.group.label + ' / ' + page.label }))]
+
+function toggleGroup(id: string) {
+  if (openGroups.has(id)) openGroups.delete(id)
+  else openGroups.add(id)
+}
+
+const { data: counts, refresh: refreshCounts } = useLazyFetch<{ totalCases: number; promptOnlyCases: number; openFeedback: number }>('/api/admin/overview', {
   key: 'admin-shell-counts', immediate: !isLogin.value, retry: 0, dedupe: 'defer',
 })
 watch(isLogin, loginPage => {
@@ -78,16 +105,32 @@ async function signOut() {
         <span class="admin-sidebar-label">帧集 <small>管理后台</small></span>
       </NuxtLink>
       <nav class="admin-nav" aria-label="后台导航">
-        <NuxtLink v-for="link in links" :key="link.to" :to="link.to"
-                  :aria-current="current.to === link.to ? 'page' : undefined" :title="link.label"
-                  :aria-label="link.label">
-          <component :is="link.icon" :size="16" aria-hidden="true" />
-          <span class="admin-sidebar-label">{{ link.label }}</span>
-          <span v-if="link.to === '/admin/cases' && counts" class="admin-nav-count" aria-hidden="true">{{ counts.totalCases }}</span>
-          <span v-if="link.to === '/admin/feedback' && counts?.openFeedback" class="admin-nav-count admin-nav-count-open" aria-hidden="true">
-            <span />{{ counts.openFeedback }}
-          </span>
+        <NuxtLink :to="workspaceLink.to" :aria-current="!current ? 'page' : undefined"
+                  :title="workspaceLink.label" :aria-label="workspaceLink.label">
+          <component :is="workspaceLink.icon" :size="16" aria-hidden="true" />
+          <span class="admin-sidebar-label">{{ workspaceLink.label }}</span>
         </NuxtLink>
+        <div v-for="group in groups" :key="group.id">
+          <button type="button" class="admin-nav-group-toggle" :aria-label="group.label" :title="group.label"
+                  :aria-expanded="openGroups.has(group.id)" :aria-controls="`admin-${group.id}-nav`"
+                  :data-active="current?.group.id === group.id" @click="toggleGroup(group.id)">
+            <component :is="group.icon" :size="16" aria-hidden="true" />
+            <span class="admin-sidebar-label">{{ group.label }}</span>
+            <ChevronDown class="admin-sidebar-label admin-nav-chevron" aria-hidden="true" />
+          </button>
+          <div v-show="openGroups.has(group.id)" :id="`admin-${group.id}-nav`" class="admin-nav-children" role="group" :aria-label="group.label">
+            <NuxtLink v-for="link in group.links" :key="link.to" :to="link.to" :aria-current="current?.to === link.to ? 'page' : undefined"
+                      :title="link.label" :aria-label="link.label">
+              <component :is="link.icon" :size="16" aria-hidden="true" />
+              <span class="admin-sidebar-label">{{ link.label }}</span>
+              <span v-if="link.to === '/admin/cases' && counts" class="admin-nav-count" aria-hidden="true">{{ counts.totalCases - (counts.promptOnlyCases ?? 0) }}</span>
+              <span v-if="link.to === '/admin/prompts' && counts?.promptOnlyCases" class="admin-nav-count" aria-hidden="true">{{ counts.promptOnlyCases }}</span>
+              <span v-if="link.to === '/admin/feedback' && counts?.openFeedback" class="admin-nav-count admin-nav-count-open" aria-hidden="true">
+                <span />{{ counts.openFeedback }}
+              </span>
+            </NuxtLink>
+          </div>
+        </div>
       </nav>
       <div class="admin-account-footer">
         <div class="admin-account">
@@ -115,13 +158,17 @@ async function signOut() {
           <ShadcnBreadcrumb aria-label="后台面包屑">
             <ShadcnBreadcrumbList class="admin-breadcrumb">
               <ShadcnBreadcrumbItem>管理后台</ShadcnBreadcrumbItem>
+              <template v-if="current">
+                <ShadcnBreadcrumbSeparator><span aria-hidden="true">/</span></ShadcnBreadcrumbSeparator>
+                <ShadcnBreadcrumbItem>{{ current.group.label }}</ShadcnBreadcrumbItem>
+              </template>
               <ShadcnBreadcrumbSeparator><span aria-hidden="true">/</span></ShadcnBreadcrumbSeparator>
-              <ShadcnBreadcrumbItem><ShadcnBreadcrumbPage class="font-semibold">{{ current.label }}</ShadcnBreadcrumbPage></ShadcnBreadcrumbItem>
+              <ShadcnBreadcrumbItem><ShadcnBreadcrumbPage class="font-semibold">{{ current?.label ?? workspaceLink.label }}</ShadcnBreadcrumbPage></ShadcnBreadcrumbItem>
             </ShadcnBreadcrumbList>
           </ShadcnBreadcrumb>
         </div>
         <div class="admin-topbar-actions">
-          <AdminCommandPalette :links="links" />
+          <AdminCommandPalette :links="commandLinks" />
           <UiThemeToggle v-model="theme" class="admin-workspace-theme" />
         </div>
       </header>

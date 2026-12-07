@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ChevronDown, Clipboard } from '@lucide/vue'
+import { Check, ChevronDown, Clipboard } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
+import { useToastManager } from 'reka-ui'
 import type { CatalogImage } from '~/types/catalog'
 import { presentPrompt } from '~/utils/promptText'
 
-const props = defineProps<{ prompt: CatalogImage['prompt']; heading: 'h2' | 'h3'; inDialog?: boolean }>()
+const props = defineProps<{ prompt: CatalogImage['prompt']; heading: 'h2' | 'h3'; inDialog?: boolean; fullText?: boolean; scrollable?: boolean }>()
+const { add: notify } = useToastManager()
 const original = computed(() => props.prompt.original.trim())
 const chinese = computed(() => props.prompt.chinese?.trim())
 const version = ref(chinese.value && (props.inDialog || !original.value) ? 'chinese' : 'original')
@@ -18,7 +20,8 @@ const variants = computed(() => {
   return props.inDialog ? [chineseOption, originalOption] : [originalOption, chineseOption]
 })
 const expanded = ref(false)
-const copyStatus = ref('')
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
 const promptId = useId()
 const promptFrame = useTemplateRef<HTMLDivElement>('promptFrame')
 const promptContent = useTemplateRef<HTMLDivElement>('promptContent')
@@ -40,18 +43,30 @@ useResizeObserver([promptFrame, promptContent], () => {
   if (!promptOverflows.value) expanded.value = false
 })
 
+function clearCopied() {
+  if (copiedTimer) clearTimeout(copiedTimer)
+  copiedTimer = undefined
+  copied.value = false
+}
+
 watch(version, () => {
   expanded.value = false
-  copyStatus.value = ''
+  clearCopied()
 })
+onBeforeUnmount(clearCopied)
 
 async function copyPrompt() {
   const currentText = text.value
   try {
     await navigator.clipboard.writeText(presentation.value.text)
-    if (text.value === currentText) copyStatus.value = '提示词已复制'
+    if (text.value === currentText) {
+      clearCopied()
+      copied.value = true
+      copiedTimer = setTimeout(() => { copied.value = false }, 2000)
+      notify({ status: 'success', title: '提示词已复制' })
+    }
   } catch {
-    if (text.value === currentText) copyStatus.value = '复制失败，请选中文字后手动复制。'
+    if (text.value === currentText) notify({ status: 'error', title: '复制失败，请选中文字后手动复制' })
   }
 }
 </script>
@@ -59,30 +74,32 @@ async function copyPrompt() {
 <template>
   <ShadcnCollapsible v-model:open="expanded" class="case-prompt">
     <div v-if="!inDialog || text.trim()" class="prompt-controls">
-      <component :is="heading" v-if="!inDialog" class="prompt-heading">对应提示词</component>
+      <component :is="heading" v-if="!inDialog" class="prompt-heading">{{ fullText ? '提示词' : '对应提示词' }}</component>
       <UiSegmentedControl v-if="original && chinese" v-model="version" :options="variants" label="提示词语言" class="prompt-versions" />
-      <p v-else-if="text.trim()" class="prompt-versions prompt-language">{{ version === 'chinese' ? '中文译文' : originalLabel }}</p>
+      <p v-else-if="!fullText && text.trim()" class="prompt-versions prompt-language">{{ version === 'chinese' ? '中文译文' : originalLabel }}</p>
       <UiButton v-if="text.trim()" type="button" size="sm" class="prompt-copy" @click="copyPrompt">
-        <Clipboard aria-hidden="true" /> {{ inDialog ? '复制' : '复制提示词' }}
+        <template v-if="!fullText"><Check v-if="copied" aria-hidden="true" /><Clipboard v-else aria-hidden="true" /></template>
+        {{ copied ? '已复制' : (inDialog ? '复制' : '复制提示词') }}
       </UiButton>
     </div>
     <div v-if="inDialog && text.trim()" ref="promptFrame" class="prompt-text prompt-text-frame"
-         :data-expanded="expanded" :data-overflow="promptOverflows">
-      <UiButton v-if="promptOverflows" type="button" variant="ghost" size="icon"
+         :data-expanded="scrollable || expanded" :data-overflow="promptOverflows">
+      <UiButton v-if="promptOverflows && !scrollable" type="button" variant="ghost" size="icon"
                 class="prompt-text-toggle h-6 w-11 bg-transparent text-muted-foreground hover:bg-transparent"
                 :aria-label="expanded ? '收起提示词' : '展开提示词'"
                 :aria-expanded="expanded" :aria-controls="promptId" @click="expanded = !expanded">
         <ChevronDown class="motion-safe:transition-[rotate] motion-safe:duration-200" :class="{ 'rotate-180': expanded }" aria-hidden="true" />
       </UiButton>
       <div :id="promptId" class="prompt-text-viewport"
-           :tabindex="expanded ? 0 : undefined" :role="expanded ? 'region' : undefined"
-           :aria-label="expanded ? '提示词正文' : undefined">
+           :tabindex="expanded || (scrollable && promptOverflows) ? 0 : undefined"
+           :role="scrollable || expanded ? 'region' : undefined"
+           :aria-label="scrollable || expanded ? '提示词正文' : undefined">
         <div ref="promptContent" :lang="language">
           <PromptBody :presentation="presentation" />
         </div>
       </div>
     </div>
-    <div v-else-if="canFold" class="prompt-text prompt-text-foldable">
+    <div v-else-if="canFold && !fullText" class="prompt-text prompt-text-foldable">
       <ShadcnCollapsibleTrigger as-child>
         <UiButton type="button" variant="outline" size="icon" class="prompt-text-toggle size-7 bg-card"
                   :aria-label="expanded ? '收起提示词' : '展开提示词'" :title="expanded ? '收起提示词' : '展开提示词'">
@@ -96,6 +113,5 @@ async function copyPrompt() {
     </div>
     <PromptBody v-else-if="text.trim()" class="prompt-text" :presentation="presentation" :lang="language" />
     <p v-else class="prompt-language">来源未提供提示词</p>
-    <p v-if="copyStatus" class="inline-status" role="status">{{ copyStatus }}</p>
   </ShadcnCollapsible>
 </template>

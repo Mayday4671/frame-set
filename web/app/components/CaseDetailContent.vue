@@ -42,7 +42,7 @@ function filterByTag(tag: string) {
           <UiBadge v-if="detail.summary.demo" variant="outline">演示案例</UiBadge>
           <component :is="inDialog ? 'h2' : 'h1'" class="detail-title">{{ detail.summary.title }}</component>
         </div>
-        <UiButton type="button" variant="outline" size="icon" :aria-pressed="saved"
+        <UiButton type="button" variant="outline" size="icon" class="bg-card aria-pressed:bg-card aria-pressed:hover:bg-muted" :aria-pressed="saved"
                   :disabled="!ready || busy"
                   :aria-label="saved ? '取消收藏' : '收藏作品'" @click="toggle(slug)">
           <Bookmark :fill="saved ? 'currentColor' : 'none'" aria-hidden="true" />

@@ -10,17 +10,21 @@ const props = defineProps<{
   problem?: string
   requireRights?: boolean
   allowBlankOriginal?: boolean
+  promptOnly?: boolean
 }>()
 const activeImage = defineModel<string>('image', { required: true })
 const emit = defineEmits<{ save: [] }>()
 const activeTab = ref('basic')
 const localProblem = ref('')
 defineExpose({ showImages: () => { activeTab.value = 'images' } })
-const tabs = [
+const tabs = computed(() => [
   { value: 'basic', label: '基本资料' },
   { value: 'prompt', label: '作品提示词' },
-  { value: 'images', label: '图片' },
-]
+  ...(!props.promptOnly ? [{ value: 'images', label: '图片' }] : []),
+])
+watch(() => props.promptOnly, (promptOnly) => {
+  if (promptOnly && activeTab.value === 'images') activeTab.value = 'prompt'
+})
 
 async function validate(event: Event) {
   const form = event.currentTarget as HTMLFormElement
@@ -64,7 +68,7 @@ async function validate(event: Event) {
       <TabsContent v-show="activeTab === 'prompt'" force-mount value="prompt" data-case-tab="prompt" class="admin-case-editor-section">
         <AdminPromptFields v-model="values.prompt" :allow-blank-original="allowBlankOriginal" />
       </TabsContent>
-      <TabsContent v-show="activeTab === 'images'" force-mount value="images" data-case-tab="images" class="admin-case-editor-section">
+      <TabsContent v-if="!promptOnly" v-show="activeTab === 'images'" force-mount value="images" data-case-tab="images" class="admin-case-editor-section">
         <slot name="images" />
       </TabsContent>
     </TabsRoot>

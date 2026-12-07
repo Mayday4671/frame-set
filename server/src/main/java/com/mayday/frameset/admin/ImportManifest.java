@@ -75,7 +75,8 @@ record ImportManifest(
                 @Valid Entry model,
                 @NotNull @Size(max = 16) List<@Valid @NotNull Entry> tags,
                 @NotNull @Valid Prompt prompt,
-                @NotNull @Size(min = 1, max = 8) List<@Valid @NotNull Image> images) {
+                @NotNull @Size(max = 8) List<@Valid @NotNull Image> images,
+                boolean promptOnly) {
         Item {
             if (categoryName != null) {
                 categoryName = categoryName.strip();

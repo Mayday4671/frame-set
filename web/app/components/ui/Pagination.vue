@@ -4,11 +4,12 @@ import { useResizeObserver } from '@vueuse/core'
 
 const props = withDefaults(defineProps<{
   page: number; pageSize: number; total: number; busy?: boolean; pageSizes?: number[]
-  autoFit?: boolean; fitPaused?: boolean; maxPageSize?: number
+  autoFit?: boolean; fitPaused?: boolean; maxPageSize?: number; label?: string
 }>(), {
   pageSizes: () => [10, 20],
   autoFit: undefined,
   maxPageSize: 48,
+  label: '表格分页',
 })
 const emit = defineEmits<{ page: [number]; pageSize: [number]; autoSize: [number] }>()
 const first = computed(() => (props.page - 1) * props.pageSize + 1)
@@ -40,7 +41,7 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
     <p class="text-sm tabular-nums text-muted-foreground" aria-live="polite">
       <template v-if="total">显示 {{ first }}–{{ last }} / </template>共 {{ total }} 条
     </p>
-    <div class="admin-segments ui-pagination-sizes" role="group" aria-label="每页条数">
+    <div v-if="autoFit !== undefined || pageSizes.length" class="admin-segments ui-pagination-sizes" role="group" aria-label="每页条数">
       <button v-if="autoFit !== undefined" type="button" :aria-pressed="autoFit" :disabled="busy || fitPaused || !fittedSize"
               @click="fittedSize && emit('autoSize', fittedSize)">自动<template v-if="autoFit"> · {{ pageSize }} 条/页</template></button>
       <button v-for="size in pageSizes" :key="size" type="button" :aria-pressed="!autoFit && size === pageSize" :disabled="busy"
@@ -48,7 +49,7 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
     </div>
     <div class="ui-pagination-controls">
       <ShadcnPagination :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"
-                        :sibling-count="1" show-edges aria-label="表格分页" class="mx-0 w-auto justify-start"
+                        :sibling-count="1" show-edges :aria-label="label" class="mx-0 w-auto justify-start"
                         @update:page="emit('page', $event)">
         <ShadcnPaginationContent v-slot="{ items }" class="flex-wrap">
           <ShadcnPaginationPrevious as-child>

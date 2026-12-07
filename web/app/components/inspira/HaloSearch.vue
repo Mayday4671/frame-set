@@ -3,10 +3,10 @@
 import { Search } from '@lucide/vue'
 
 const query = defineModel<string>({ default: '' })
-defineProps<{ label: string; placeholder: string; maxlength?: number; appearance?: 'toolbar'; keyShortcuts?: string }>()
-defineEmits<{ submit: [] }>()
-const field = useTemplateRef<HTMLInputElement>('field')
-defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
+defineProps<{ label: string; placeholder: string; maxlength?: number; appearance?: 'toolbar'; keyShortcuts?: string; hasAppliedQuery?: boolean }>()
+defineEmits<{ submit: []; clear: [] }>()
+const field = useTemplateRef<{ focus: () => void }>('field')
+defineExpose({ focus: () => field.value?.focus() })
 </script>
 
 <template>
@@ -17,8 +17,9 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
     <div class="main-border" aria-hidden="true" />
     <div class="search-wrapper">
       <Search v-if="appearance === 'toolbar'" class="toolbar-search-icon" aria-hidden="true" />
-      <input ref="field" v-model="query" type="text" name="q" class="search-field"
-             :aria-label="label" :aria-keyshortcuts="keyShortcuts" :placeholder="placeholder" :maxlength="maxlength">
+      <UiSearchInput ref="field" v-model="query" name="q" class="flex-1" input-class="search-field" :has-applied-query="hasAppliedQuery"
+                     :aria-label="label" :aria-keyshortcuts="keyShortcuts" :placeholder="placeholder" :maxlength="maxlength"
+                     @clear="$emit('clear')" />
       <slot name="shortcut" />
       <UiButton type="submit" size="sm" class="halo-search-submit focus-visible:ring-0"
                 :class="appearance === 'toolbar' ? 'rounded-md bg-[#202329] px-4 text-white hover:bg-[#333842]' : undefined">
@@ -47,7 +48,7 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
   background: var(--background);
 }
 
-.search-field {
+:deep(.search-field) {
   flex: 1;
   min-width: 0;
   min-height: 34px;
@@ -57,12 +58,12 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
   color: var(--foreground);
 }
 
-.search-field::placeholder { color: var(--muted-foreground); }
-.search-field:focus-visible {
+:deep(.search-field)::placeholder { color: var(--muted-foreground); }
+:deep(.search-field:focus-visible) {
   outline: none;
   background: var(--card);
 }
-.halo-search:has(.search-field:focus-visible) {
+.halo-search:has(:deep(.search-field:focus-visible)) {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 72%, var(--border));
 }
 .halo-search-submit { margin-left: 4px; }
@@ -76,9 +77,9 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
   border-radius: 10px;
 }
 .halo-search-toolbar .search-wrapper { isolation: isolate; gap: 6px; border-radius: inherit; background: var(--card); }
-.halo-search-toolbar .search-field { padding-inline: 3px; }
+.halo-search-toolbar :deep(.search-field) { padding-inline: 3px; }
 .halo-search-toolbar .halo-search-submit { margin-left: 0; }
-.halo-search-toolbar:has(.search-field:focus-visible) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, var(--border)); }
+.halo-search-toolbar:has(:deep(.search-field:focus-visible)) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, var(--border)); }
 .toolbar-search-icon { width: 16px; height: 16px; flex: none; margin-left: 9px; color: var(--muted-foreground); }
 
 .aurora-glow, .outer-ring, .inner-glow, .main-border {
@@ -123,7 +124,7 @@ defineExpose({ focus: () => field.value?.focus({ preventScroll: true }) })
 .halo-search-toolbar:is(:hover, :focus-within) .main-border { opacity: .85; }
 
 @media (forced-colors: active) {
-  .search-field:focus-visible {
+  :deep(.search-field:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

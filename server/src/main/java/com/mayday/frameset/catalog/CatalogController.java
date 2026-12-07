@@ -43,6 +43,25 @@ class CatalogController {
         return catalog.browse(filter, optional(cursor), limit);
     }
 
+    @GetMapping("/prompts")
+    PromptPage prompts(@RequestParam(defaultValue = "") @Size(max = 120) String q,
+                       @RequestParam(defaultValue = "") @Size(max = 120) String cursor,
+                       @RequestParam(defaultValue = "12") @Min(1) @Max(50) int limit) {
+        return catalog.browsePrompts(optional(q), optional(cursor), limit);
+    }
+
+    @GetMapping(value = "/prompts", params = "page")
+    NumberedPromptPage promptPage(@RequestParam(defaultValue = "") @Size(max = 120) String q,
+                                  @RequestParam @Min(1) int page,
+                                  @RequestParam(defaultValue = "20") @Min(1) @Max(50) int limit) {
+        return catalog.pagePrompts(optional(q), page, limit);
+    }
+
+    @GetMapping("/prompts/{slug:[a-z0-9-]+}")
+    PromptDetail prompt(@PathVariable @Size(max = 120) String slug) {
+        return catalog.prompt(slug);
+    }
+
     @GetMapping("/cases/{slug:[a-z0-9-]+}")
     Detail detail(@PathVariable @Size(max = 120) String slug) {
         return catalog.detail(slug);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, Bookmark, BookOpen, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
+import { Aperture, Bookmark, BookOpen, FileText, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
 import { NuxtLink } from '#components'
 import { useToastManager } from 'reka-ui'
 import type { Component } from 'vue'
@@ -14,7 +14,8 @@ interface NavigationLink {
 }
 
 const route = useRoute()
-const { user } = useUserAuth()
+const { user, sessionKnown } = useUserAuth()
+const accountLabel = computed(() => sessionKnown.value && !user.value ? '登录 / 注册' : '我的账号')
 const { show: showAccount } = useAccountDialog()
 const { problem, busy, sync } = useFavorites()
 onMounted(sync)
@@ -25,6 +26,7 @@ const theme = useCookie<'light' | 'dark'>('frameset-site-theme', { ...preference
 useHead(() => ({ htmlAttrs: { 'data-site-theme': theme.value } }))
 const primaryLinks = [
   { label: '图库总览', to: '/', icon: LayoutGrid },
+  { label: '纯提示词', to: '/prompts', icon: FileText },
   { ...referenceStudioLink, shortLabel: '合成台', icon: Sparkles },
 ]
 const accountLinks = [
@@ -46,7 +48,8 @@ const navigation: { title?: string; links: NavigationLink[] }[] = [
 const mobileNavigation: NavigationLink[] = [
   ...primaryLinks, { label: '参考图库', to: '/references', icon: Layers3 }, ...accountLinks, ...settingsLinks,
 ]
-const { safe, setSafe, randomizing, randomize } = useReferenceRecipe()
+const { safe, slots, setSafe, randomizing, randomize } = useReferenceRecipe()
+const recipeCount = computed(() => referenceLibraries.filter(library => Boolean(slots.value[library.key])).length)
 const generating = useState('reference-studio-generating', () => false)
 const { data: libraryCounts } = useLazyFetch<{ library: ReferenceLibrary; itemCount: number }[]>('/api/v1/references/counts', {
   server: false,
@@ -56,12 +59,14 @@ const counts = computed(() => Object.fromEntries(libraryCounts.value?.map(row =>
 const formatCount = new Intl.NumberFormat('zh-CN')
 
 const galleryPage = computed(() => isFilterableGalleryPath(route.path))
+const promptPage = computed(() => route.path === '/prompts' || route.path.startsWith('/prompts/'))
 const referencePage = computed(() => route.path === '/references' || route.path.startsWith('/references/'))
 const referenceLibraryPage = computed(() => referenceLibraries.some(library => route.path === '/references/' + library.key))
 const settingsPage = computed(() => settingsLinks.some(entry => route.path === entry.to))
 const studioPage = computed(() => route.path === referenceStudioLink.to)
 const currentPage = computed(() => {
   if (galleryPage.value) return primaryLinks[0]!.label
+  if (promptPage.value) return '纯提示词'
   if (route.path.startsWith('/p/')) return '作品详情'
   return navigation.flatMap(group => group.links).find(entry => entry.to === route.path)?.label ?? '帧集'
 })
@@ -100,7 +105,7 @@ async function pickRandom() {
           <span class="truncate">{{ user.displayName }}</span>
         </UiButton>
         <UiButton v-else type="button" variant="outline" class="w-full justify-start bg-card" aria-haspopup="dialog" @click="showAccount()">
-          <UserRound aria-hidden="true" /> 登录 / 注册
+          <UserRound aria-hidden="true" /> {{ accountLabel }}
         </UiButton>
       </footer>
     </aside>
@@ -116,28 +121,34 @@ async function pickRandom() {
         </NuxtLink>
         <span class="site-header-title" :title="currentPage">{{ currentPage }}</span>
         <div class="site-header-actions" role="group" aria-label="工作台操作">
-          <UiButton type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
+          <UiButton v-if="referencePage" type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
                     :class="{ 'border-destructive/30 bg-destructive/5 text-destructive dark:text-red-300': !safe }"
                     :aria-pressed="safe" aria-label="安全模式"
                     :title="safe ? '安全模式' : '18+ 完整模式'" :disabled="generating" @click="setSafe(!safe)">
             <Shield v-if="safe" aria-hidden="true" /><ShieldOff v-else aria-hidden="true" />
             <span class="site-action-label">{{ safe ? '安全模式' : '18+ 完整模式' }}</span>
           </UiButton>
-          <UiButton type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2" aria-label="随机搭配" title="随机搭配"
+          <UiButton v-if="referencePage" type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2" aria-label="随机搭配" title="随机搭配"
                     :disabled="randomizing || generating" :aria-busy="randomizing" @click="pickRandom">
             <Shuffle aria-hidden="true" /><span class="site-action-label">随机搭配</span>
           </UiButton>
           <UiButton v-if="!studioPage" :to="referenceStudioLink.to" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
-                    :aria-label="referenceStudioLink.label" :title="referenceStudioLink.label">
+                    :aria-label="referenceStudioLink.label + (recipeCount ? `（已选 ${recipeCount}/3）` : '')" :title="referenceStudioLink.label">
             <Sparkles aria-hidden="true" /><span class="site-action-label">AI 合成台</span>
+            <span v-if="recipeCount" class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-foreground/20 px-1 text-[10px] font-semibold tabular-nums leading-none">{{ recipeCount }}/3</span>
+          </UiButton>
+          <UiButton type="button" variant="outline" size="icon" class="size-8 min-[821px]:hidden"
+                    :aria-label="accountLabel" aria-haspopup="dialog" @click="showAccount()">
+            <AccountAvatar v-if="user" :name="user.displayName" :src="user.avatarUrl" class="size-7" />
+            <UserRound v-else class="size-4" aria-hidden="true" />
           </UiButton>
           <UiThemeToggle v-model="theme" class="size-8" />
         </div>
       </header>
       <main id="main-content" class="site-content"
-            :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage }"
+            :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage, 'site-content-studio': studioPage, 'min-[821px]:pb-5': route.path === '/prompts' }"
             tabindex="-1">
-        <GallerySearch v-if="!galleryPage && !referencePage && !settingsPage" class="mb-4" />
+        <GallerySearch v-if="!galleryPage && !promptPage && !referencePage && !settingsPage" class="mb-4" />
         <div v-if="problem && route.path !== '/favorites'" class="inline-status" role="alert">
           {{ problem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
         </div>

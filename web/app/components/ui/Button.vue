@@ -8,7 +8,7 @@ const variants=cva('inline-flex shrink-0 items-center justify-center gap-2 white
  variants:{
    variant:{
      default:'bg-primary text-primary-foreground hover:bg-primary/90',
-     outline:'border border-input bg-background hover:border-primary/50 hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary',
+     outline:'border border-input bg-background hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary',
      secondary:'bg-secondary text-secondary-foreground hover:bg-secondary/80',
      ghost:'hover:bg-muted hover:text-foreground',
      'destructive-outline':'border border-destructive/25 bg-destructive/5 text-destructive hover:border-destructive/45 hover:bg-destructive/10 focus-visible:ring-destructive/40 dark:text-red-300',

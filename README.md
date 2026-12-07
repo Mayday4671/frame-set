@@ -34,6 +34,8 @@ pnpm dev
 
 通过前台侧栏底部的「登录 / 注册」可打开账号弹窗。登录后，侧栏底部显示头像和昵称。在「我的账号」可以编辑头像、昵称和简介。访客收藏保存在当前浏览器，登录后会把仍可收藏的作品合并到账户。管理员可在「用户管理」查看登录方式、收藏数和账号状态，并启用或停用普通用户。停用会使该账号的现有会话失效，收藏会保留。
 
+前台登录默认保留 30 天，关闭浏览器后重新打开仍可使用。主动退出会结束当前会话。可通过 `FRAMESET_USER_SESSION_DURATION` 调整有效期，已有会话在下次登录后采用新配置。
+
 启用 Google 登录时，在 Google Cloud 创建类型为「Web 应用」的 OAuth 客户端，将授权重定向 URI 配置为 `http://127.0.0.1:3100/api/account/oauth2/callback/google`。部署时将地址换成站点的实际 HTTPS 地址，路径不变。在 `server/.env` 设置以下值后重启 API。 [Google OpenID Connect 配置说明](https://developers.google.com/identity/openid-connect/openid-connect)
 
 ```dotenv

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Lock, RotateCcw } from '@lucide/vue'
+import { ImageOff, Lock, RotateCcw, SearchX } from '@lucide/vue'
 import { useIntersectionObserver, useMounted } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
@@ -184,8 +184,8 @@ async function loadMore() {
     <h1 class="sr-only">{{ info.navLabel }}</h1>
     <GalleryToolbar :preview-open="!!preview">
       <div class="reference-search-panel">
-        <InspiraHaloSearch v-model="search" appearance="toolbar" class="reference-search" :maxlength="120"
-                           label="搜索参考素材" placeholder="搜索标题、编号、标签…" @submit="term = search.trim()" />
+        <InspiraHaloSearch v-model="search" appearance="toolbar" class="reference-search" :maxlength="120" :has-applied-query="!!term"
+                           label="搜索参考素材" placeholder="搜索标题、编号、标签…" @submit="term = search.trim()" @clear="term = ''" />
         <template v-if="library === 'pose'">
           <UiSelect :model-value="selected('action')" size="sm" appearance="filter" :options="actionOptions" label="动作分类"
                     class="reference-select" @update:model-value="setFacet(['action'], $event)" />
@@ -235,9 +235,25 @@ async function loadMore() {
       </ReferenceNavigation>
     </GalleryToolbar>
     <p v-if="results" class="sr-only" aria-live="polite">{{ total }} 条参考</p>
-    <div v-if="error" class="reference-empty" role="alert">图库加载失败 <UiButton type="button" variant="outline" @click="refresh()">重试</UiButton></div>
-    <div v-else-if="status === 'pending' && !items.length" class="reference-empty" role="status">正在加载参考素材…</div>
-    <div v-else-if="!cards.length" class="reference-empty">暂无符合条件的参考</div>
+    <UiEmptyState v-if="error" role="alert">
+      <ImageOff aria-hidden="true" />
+      <h2>图库加载失败</h2>
+      <UiButton type="button" variant="outline" @click="refresh()">重试</UiButton>
+    </UiEmptyState>
+    <div v-else-if="status === 'pending' && !items.length" class="reference-grid" role="status" aria-label="正在加载参考素材">
+      <UiCard v-for="index in 10" :key="index" class="reference-card overflow-hidden">
+        <ShadcnSkeleton class="aspect-[4/5] w-full rounded-none" aria-hidden="true" />
+        <div class="grid gap-2 p-2.5">
+          <ShadcnSkeleton class="h-4 w-4/5 rounded" aria-hidden="true" />
+          <ShadcnSkeleton class="h-3 w-1/2 rounded" aria-hidden="true" />
+        </div>
+      </UiCard>
+    </div>
+    <UiEmptyState v-else-if="!cards.length">
+      <SearchX aria-hidden="true" />
+      <h2>{{ hasFilters ? '暂无符合条件的参考素材' : '暂无已发布的参考素材' }}</h2>
+      <UiButton v-if="hasFilters" type="button" variant="outline" @click="reset">清除筛选条件</UiButton>
+    </UiEmptyState>
     <div v-else :ref="library === 'portrait' ? 'portraitGrid' : undefined" class="reference-grid"
          :class="{ 'reference-grid-portrait': library === 'portrait', 'reference-grid-positioned': portraitPlacement }"
          :style="portraitPlacement ? { height: `${portraitPlacement.height}px` } : undefined" :aria-busy="status === 'pending'">

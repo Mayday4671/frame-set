@@ -40,6 +40,7 @@ export interface AdminCaseSummary {
   collectedAt?: string | null
   sourceType?: 'IMPORTED' | null
   mediaPosition?: number | null
+  promptOnly?: boolean
 }
 
 export interface AdminCasePage {

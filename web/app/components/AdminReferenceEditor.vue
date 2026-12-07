@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Image as ImageIcon, Plus, X } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import type { ReferenceDictionaryOption, ReferenceImage, ReferenceInput, ReferenceLibrary, ReferenceVariant, ReferenceView } from '~/types/reference'
+import type { ReferenceDictionaryOption, ReferenceImage, ReferenceInput, ReferenceVariant, ReferenceView } from '~/types/reference'
 
 const props = defineProps<{ editing: boolean; busy: boolean; error: string }>()
 const input = defineModel<ReferenceInput>({ required: true })
@@ -21,12 +21,6 @@ const tagOptions = computed(() => [{ value: '_none', label: '选择字典选项'
   ...availableTags.value.map(option => ({ value: option.key, label: option.name }))])
 const tabItems = [{ value: 'basic', label: '基本资料' }, { value: 'facets', label: '筛选标签' }, { value: 'images', label: '参考图片' }]
 watch(dictionaryPath, () => { tagKey.value = '_none' })
-
-function changeLibrary(value: string) {
-  input.value.library = value as ReferenceLibrary
-  input.value.facets = []
-  group.value = referenceFacetGroups[input.value.library][0].key
-}
 
 function addTag() {
   if (dictionaryStatus.value !== 'success' || input.value.facets.length >= 24) return
@@ -85,11 +79,9 @@ async function submit(event: Event) {
         <TabsContent v-show="tab === 'basic'" value="basic" force-mount data-reference-tab="basic" class="admin-case-editor-section">
           <div class="admin-form-grid">
             <ShadcnLabel class="admin-field grid">标题 <UiInput v-model="input.title" maxlength="180" required /></ShadcnLabel>
-            <div class="admin-field">图库
-              <UiInput v-if="editing" :model-value="getReferenceLibrary(input.library).name" readonly />
-              <UiSelect v-else :model-value="input.library" :options="referenceLibraryOptions" label="图库" class="w-full"
-                        portal-to=".admin-reference-editor" @update:model-value="changeLibrary" />
-            </div>
+            <ShadcnLabel class="admin-field grid">图库
+              <UiInput :model-value="getReferenceLibrary(input.library).navLabel" readonly />
+            </ShadcnLabel>
             <ShadcnLabel class="admin-field grid">来源名称 <UiInput v-model="input.source.name" maxlength="180" required /></ShadcnLabel>
             <ShadcnLabel class="admin-field grid">来源编码
               <UiInput v-model="input.source.key" :readonly="editing" maxlength="80" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required />

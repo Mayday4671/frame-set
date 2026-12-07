@@ -42,7 +42,6 @@ const props = defineProps<{
   color: var(--primary);
 }
 
-.ui-filter-select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ui-filter-select > svg { opacity: .75; }
 
 .ui-filter-select-menu {

@@ -15,11 +15,19 @@ interface UserSession {
 
 export function useUserAuth() {
   const session = useState<UserSession | null>('user-session', () => null)
+  const checkFailed = useState('user-session-check-failed', () => false)
+  const sessionKnown = computed(() => session.value !== null)
   const user = computed(() => session.value?.user ?? null)
   const googleEnabled = computed(() => session.value?.googleEnabled === true)
 
   async function check() {
-    session.value = await $fetch<UserSession>('/api/account/session', { retry: 0 })
+    checkFailed.value = false
+    try {
+      session.value = await $fetch<UserSession>('/api/account/session', { retry: 1, retryDelay: 250, timeout: 5000 })
+    } catch (error) {
+      checkFailed.value = true
+      throw error
+    }
   }
 
   async function mutate<T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: object) {
@@ -45,5 +53,5 @@ export function useUserAuth() {
     return identity
   }
 
-  return { user, googleEnabled, check, mutate, authenticate, logout, updateProfile }
+  return { user, sessionKnown, checkFailed: readonly(checkFailed), googleEnabled, check, mutate, authenticate, logout, updateProfile }
 }

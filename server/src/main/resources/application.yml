@@ -26,6 +26,7 @@ server:
       timeout: 30m
       cookie:
         name: JSESSIONID
+        max-age: ${FRAMESET_USER_SESSION_DURATION:30d}
         http-only: true
         same-site: lax
         secure: ${FRAMESET_SESSION_COOKIE_SECURE:false}

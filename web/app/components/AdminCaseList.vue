@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
+import { Download, FileText, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminCaseDeletion, AdminCaseSummary, AdminOption, AdminPage, CaseReviewAction, CaseStatus } from '~/types/admin'
 
@@ -14,6 +14,10 @@ interface CaseFilters {
 
 const route = useRoute()
 const router = useRouter()
+const props = defineProps<{ promptOnly?: boolean }>()
+const promptOnly = computed(() => props.promptOnly === true)
+const sectionPath = computed(() => promptOnly.value ? '/admin/prompts' : '/admin/cases')
+const entryName = computed(() => promptOnly.value ? '纯提示词' : '案例')
 const statusOrder: CaseStatus[] = ['PUBLISHED', 'PENDING_REVIEW', 'DRAFT', 'REJECTED', 'UNPUBLISHED']
 const statusOptions = [
   { value: '', label: '全部' },
@@ -71,9 +75,9 @@ watch(search, (_, __, onCleanup) => {
 })
 
 const { data, error, status: loadStatus, refresh } = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', {
-  status, category, source, sourceKey, q, page, pageSize,
+  status, category, source, sourceKey, q, page, pageSize, promptOnly,
 })
-const { data: filters, error: filterError, refresh: refreshFilters } = useAdminRead<CaseFilters>('/api/admin/cases/filters')
+const { data: filters, error: filterError, refresh: refreshFilters } = useAdminRead<CaseFilters>('/api/admin/cases/filters', { promptOnly })
 const { prefetch } = useAdminReadCache()
 const { mutate } = useAdminAuth()
 const { download, exporting } = useAdminExport()
@@ -101,7 +105,7 @@ const hasFilters = computed(() => Boolean(status.value || category.value || sour
 function caseLink(id: number, edit = false) {
   const currentPage = data.value?.page ?? page.value
   return {
-    path: '/admin/cases/' + id,
+    path: sectionPath.value + '/' + id,
     query: { ...route.query, page: currentPage === 1 ? undefined : String(currentPage), edit: edit ? '1' : undefined },
   }
 }
@@ -130,14 +134,15 @@ const selectedReviewActions = computed(() => caseReviewOrder.map(action => ({
 })).filter(item => item.targets.length))
 const actionLabel = computed(() => pendingAction.value === 'delete' ? '删除' : caseActionLabel(pendingAction.value, localTestMode.value))
 const actionTitle = computed(() => actionTargets.value.length === 1
-  ? `${actionLabel.value}案例` : `${actionLabel.value} ${actionTargets.value.length} 件案例`)
+  ? `${actionLabel.value}${entryName.value}` : `${actionLabel.value} ${actionTargets.value.length} 件${entryName.value}`)
+const publicationPage = computed(() => promptOnly.value ? '纯提示词栏目' : '图库')
 const actionDescription = computed(() => ({
   delete: '删除后，关联的收藏、反馈和审核记录会一并移除。',
   submit: '所选案例将进入待审核。',
-  publish: localTestMode.value ? '所选作品将在本地测试图库展示。' : '审核通过后，所选作品将在公开图库展示。',
+  publish: localTestMode.value ? `所选内容将在本地测试${publicationPage.value}展示。` : `审核通过后，所选内容将在公开${publicationPage.value}展示。`,
   reject: '驳回原因会记入每件案例的审核记录。',
-  republish: '所选作品将重新在公开图库展示。',
-  withdraw: '所选作品将从公开图库下架。',
+  republish: `所选内容将重新在公开${publicationPage.value}展示。`,
+  withdraw: `所选内容将从公开${publicationPage.value}下架。`,
 })[pendingAction.value])
 
 function actionVariant(action: ListAction) {
@@ -223,8 +228,10 @@ function useFittedPageSize(value: number) {
 }
 
 function exportCases(selected?: AdminCaseSummary[]) {
-  return download('/api/admin/cases/export', selected ? 'frameset-cases-selection.csv' : 'frameset-cases.csv', {
+  const filename = promptOnly.value ? 'frameset-prompts' : 'frameset-cases'
+  return download('/api/admin/cases/export', `${filename}${selected ? '-selection' : ''}.csv`, {
     status: status.value, category: category.value, source: source.value, sourceKey: sourceKey.value, q: q.value,
+    promptOnly: String(promptOnly.value),
     ids: selected?.map(item => item.id).join(','),
   })
 }
@@ -232,7 +239,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
 
 <template>
   <div class="admin-page-stack admin-table-page case-page">
-    <h1 class="sr-only">案例管理</h1>
+    <h1 class="sr-only">{{ entryName }}管理</h1>
     <div class="admin-filterbar case-filters">
       <div class="case-toolbar">
         <div class="admin-segments" role="group" aria-label="案例状态">
@@ -245,10 +252,10 @@ function exportCases(selected?: AdminCaseSummary[]) {
           </button>
         </div>
         <div class="case-toolbar-controls">
-          <form class="admin-search-field case-search" role="search" aria-label="搜索案例" @submit.prevent="applySearch">
+          <form class="admin-search-field case-search" role="search" :aria-label="`搜索${entryName}`" @submit.prevent="applySearch">
             <Search aria-hidden="true" />
-            <input v-model="search" type="search" maxlength="240" aria-label="输入标题、模型或提示词"
-                   placeholder="搜索标题、模型或提示词…">
+            <UiSearchInput v-model="search" maxlength="240" class="flex-1" aria-label="输入标题、模型或提示词"
+                           placeholder="搜索标题、模型或提示词…" :has-applied-query="!!q" @clear="applySearch" />
           </form>
           <div class="admin-segments case-views" role="group" aria-label="案例视图">
             <button type="button" :aria-pressed="view === 'table'" aria-label="表格视图" title="表格视图"
@@ -262,9 +269,9 @@ function exportCases(selected?: AdminCaseSummary[]) {
           </div>
           <UiButton type="button" variant="outline" size="sm" :disabled="exporting || loadStatus === 'pending' || !data?.total"
                     @click="exportCases()"><Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出筛选结果' }}</UiButton>
-          <UiButton to="/admin/imports" variant="outline" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
-          <UiButton :to="{ path: '/admin/cases/new', query: route.query }" size="sm" aria-haspopup="dialog">
-            <Plus aria-hidden="true" /> 新增案例
+          <UiButton v-if="!promptOnly" to="/admin/imports" variant="outline" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
+          <UiButton :to="{ path: `${sectionPath}/new`, query: { ...route.query, kind: undefined } }" size="sm" aria-haspopup="dialog">
+            <Plus aria-hidden="true" /> 新增{{ entryName }}
           </UiButton>
         </div>
       </div>
@@ -295,12 +302,12 @@ function exportCases(selected?: AdminCaseSummary[]) {
     </div>
 
     <UiCard class="admin-list-panel case-panel" :aria-busy="loadStatus === 'pending' || !data && !error">
-      <AdminEmptyState v-if="error" title="案例加载失败" role="alert">
+      <AdminEmptyState v-if="error" :title="`${entryName}加载失败`" role="alert">
         <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
-      <AdminLoading v-else-if="!data" label="正在加载案例" :variant="view === 'grid' ? 'grid' : 'table'" :columns="8" />
+      <AdminLoading v-else-if="!data" :label="`正在加载${entryName}`" :variant="view === 'grid' ? 'grid' : 'table'" :columns="8" />
       <template v-else-if="data?.items.length">
-        <div class="case-selection-bar" role="group" aria-label="案例批量操作">
+        <div class="case-selection-bar" role="group" :aria-label="`${entryName}批量操作`">
           <ShadcnLabel v-if="view === 'grid'" class="flex items-center gap-2">
             <ShadcnCheckbox :model-value="allChecked" :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkPage">
               <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
@@ -320,7 +327,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
             <UiButton type="button" variant="ghost" size="sm" :disabled="actionBusy" @click="checkPage(false)">取消选择</UiButton>
           </template>
         </div>
-        <UiTable v-if="view === 'table'" label="案例列表" class="case-table">
+        <UiTable v-if="view === 'table'" :label="`${entryName}列表`" class="case-table">
           <template #header>
             <ShadcnTableRow>
               <ShadcnTableHead scope="col" class="case-check-cell">
@@ -346,7 +353,8 @@ function exportCases(selected?: AdminCaseSummary[]) {
             <ShadcnTableCell class="case-work-cell">
               <div class="case-work">
                 <span class="case-thumb">
-                  <img v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
+                  <span v-if="item.promptOnly" class="grid h-full place-items-center text-muted-foreground" title="纯提示词"><FileText :size="18" aria-label="纯提示词" /></span>
+                  <img v-else-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
                        alt="" width="40" height="40" loading="lazy" @error="failedCovers.add(item.id)">
                 </span>
                 <div class="case-work-text">
@@ -404,7 +412,8 @@ function exportCases(selected?: AdminCaseSummary[]) {
                       :data-selected="checkedIds.has(item.id)"
                       @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)">
               <div class="case-gallery-cover">
-                <img v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
+                <p v-if="item.promptOnly" class="line-clamp-5 p-3 text-sm leading-relaxed text-muted-foreground break-words">{{ item.originalPrompt }}</p>
+                <img v-else-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
                      alt="" loading="lazy" @error="failedCovers.add(item.id)">
                 <span class="admin-source-chip case-source" :title="item.sourceName">
                   <UploadCloud v-if="item.sourceType === 'IMPORTED'" aria-hidden="true" />
@@ -414,7 +423,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
               <div class="case-gallery-body">
                 <strong :title="item.title">{{ item.title }}</strong>
                 <div class="case-gallery-meta">
-                  <span :title="item.modelName ?? undefined">{{ item.modelName || '—' }}</span>
+                  <span :title="item.modelName ?? undefined">{{ item.promptOnly ? '纯提示词' : item.modelName || '—' }}</span>
                   <AdminCaseStatus :status="item.status" />
                 </div>
               </div>
@@ -422,7 +431,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
           </li>
         </ul>
       </template>
-      <AdminEmptyState v-else :title="hasFilters ? '暂无符合筛选条件的案例' : '暂无案例'">
+      <AdminEmptyState v-else :title="hasFilters ? `暂无符合筛选条件的${entryName}` : `暂无${entryName}`">
         <UiButton v-if="hasFilters" type="button" variant="outline" size="sm" @click="clearFilters">清除筛选</UiButton>
         <UiButton v-else to="/admin/imports" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
       </AdminEmptyState>
@@ -737,11 +746,8 @@ function exportCases(selected?: AdminCaseSummary[]) {
   background: var(--card);
 }
 
-.case-gallery-card:hover {
-  border-color: var(--muted-foreground);
-}
-
-.case-gallery-card[data-selected='true'] { border-color: var(--primary); }
+.case-gallery-card:hover { background: var(--muted); }
+.case-gallery-card[data-selected='true'] { background: var(--selected); }
 
 .case-gallery-card:focus-visible {
   outline-offset: 2px;

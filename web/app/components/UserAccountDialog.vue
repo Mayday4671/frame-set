@@ -4,8 +4,8 @@ import googleMark from '~/assets/images/google-sign-in.png'
 
 const route = useRoute()
 const { open, googleError } = useAccountDialog()
-const { user, googleEnabled, authenticate, logout } = useUserAuth()
-const { busy: syncing, ready, problem: syncProblem, sync } = useFavorites()
+const { user, sessionKnown, checkFailed, googleEnabled, authenticate, logout } = useUserAuth()
+const { busy: syncing, problem: syncProblem, sync } = useFavorites()
 const registering = ref(false)
 const email = ref('')
 const password = ref('')
@@ -95,14 +95,17 @@ async function signOut() {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" :title="user ? '我的账号' : registering ? '注册帧集' : '登录帧集'"
+  <UiDialog v-model:open="open" :title="user || !sessionKnown ? '我的账号' : registering ? '注册帧集' : '登录帧集'"
             :panel-class="user ? 'login-panel account-login-dialog max-w-[640px] rounded-[20px]' : 'login-panel account-login-dialog rounded-[20px]'"
             :centered-title="!user">
     <template #decoration>
       <InspiraBorderBeam :size="192" :duration="13" :border-width="1.5" color-from="var(--login-beam)" color-to="transparent" />
     </template>
     <div class="pt-6 pb-7" :class="{ 'px-1 sm:px-3': !user }" :aria-busy="submitting || syncing">
-      <p v-if="!ready" class="text-sm text-muted-foreground" role="status">正在读取账号…</p>
+      <div v-if="!sessionKnown && checkFailed" class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert">
+        暂时无法确认登录状态。 <UiButton type="button" variant="outline" size="sm" :disabled="syncing" @click="sync()">重试</UiButton>
+      </div>
+      <p v-else-if="!sessionKnown" class="text-sm text-muted-foreground" role="status">正在确认登录状态…</p>
       <AccountProfileForm v-else-if="user" :key="user.id" :user="user" :busy="submitting || syncing">
         <template #actions="{ busy }">
           <UiButton :to="busy ? undefined : '/favorites'" :disabled="busy" variant="outline" size="sm" @click="open = false">
@@ -152,7 +155,7 @@ async function signOut() {
         </p>
       </template>
       <p v-if="user && (problem || googleProblem)" class="mt-4 text-sm text-destructive" role="alert">{{ problem || googleProblem }}</p>
-      <div v-if="syncProblem" class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert">
+      <div v-if="sessionKnown && syncProblem" class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert">
         {{ syncProblem }} <UiButton type="button" variant="outline" size="sm" :disabled="syncing" @click="sync()">重试</UiButton>
       </div>
     </div>

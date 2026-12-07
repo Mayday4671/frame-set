@@ -27,14 +27,16 @@ class AdminCatalogController {
     private final AdminCases cases;
     private final AdminDictionaries dictionaries;
     private final MediaStorage media;
+    private final XPostPreview xPosts;
 
     AdminCatalogController(ImportFiles files, AdminImports imports, AdminCases cases,
-                           AdminDictionaries dictionaries, MediaStorage media) {
+                           AdminDictionaries dictionaries, MediaStorage media, XPostPreview xPosts) {
         this.files = files;
         this.imports = imports;
         this.cases = cases;
         this.dictionaries = dictionaries;
         this.media = media;
+        this.xPosts = xPosts;
     }
 
     @GetMapping(value = "/imports", params = "!page")
@@ -56,20 +58,21 @@ class AdminCatalogController {
     @PostMapping(value = "/imports/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     AdminImports.Preview preview(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images) {
-        return imports.preview(files.read(manifest, images));
+        return imports.preview(files.read(manifest, images, false));
     }
 
     @PostMapping(value = "/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     AdminImports.Batch importCases(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images, Principal user) {
-        return imports.save(files.read(manifest, images), user.getName());
+        return imports.save(files.read(manifest, images, false), user.getName());
     }
 
     @GetMapping(value = "/cases", params = "!page")
     AdminCases.Listing listCases(@RequestParam(defaultValue = "")
             @Pattern(regexp = CASE_STATUS) String status,
-            @RequestParam(required = false) @Min(1) Long before) {
-        return cases.list(status, before);
+            @RequestParam(required = false) @Min(1) Long before,
+            @RequestParam(required = false) Boolean promptOnly) {
+        return cases.list(status, before, promptOnly);
     }
 
     @GetMapping(value = "/cases", params = "page")
@@ -79,8 +82,9 @@ class AdminCatalogController {
             @RequestParam(defaultValue = "") @Size(max = 80) String category,
             @RequestParam(defaultValue = "") @Size(max = 180) String source,
             @RequestParam(defaultValue = "") @Size(max = 80) String sourceKey,
-            @RequestParam(defaultValue = "") @Size(max = 240) String q) {
-        return cases.page(status, category, source, sourceKey, q, page, pageSize);
+            @RequestParam(defaultValue = "") @Size(max = 240) String q,
+            @RequestParam(required = false) Boolean promptOnly) {
+        return cases.page(status, category, source, sourceKey, q, promptOnly, page, pageSize);
     }
 
     @GetMapping("/cases/export")
@@ -90,13 +94,20 @@ class AdminCatalogController {
             @RequestParam(defaultValue = "") @Size(max = 180) String source,
             @RequestParam(defaultValue = "") @Size(max = 80) String sourceKey,
             @RequestParam(defaultValue = "") @Size(max = 240) String q,
+            @RequestParam(required = false) Boolean promptOnly,
             @RequestParam(required = false) @Size(min = 1, max = 50) List<@Min(1) Long> ids) throws java.io.IOException {
-        cases.writeExport(AdminCsv.download(response, "frameset-cases.csv"), status, category, source, sourceKey, q, ids);
+        String filename = Boolean.TRUE.equals(promptOnly) ? "frameset-prompts.csv" : "frameset-cases.csv";
+        cases.writeExport(AdminCsv.download(response, filename), status, category, source, sourceKey, q, promptOnly, ids);
     }
 
     @GetMapping("/cases/filters")
-    AdminCases.Filters caseFilters() {
-        return cases.filters();
+    AdminCases.Filters caseFilters(@RequestParam(required = false) Boolean promptOnly) {
+        return cases.filters(promptOnly);
+    }
+
+    @GetMapping("/cases/x-post-preview")
+    XPostPreview.Preview xPostPreview(@RequestParam @Size(max = 2048) String url) {
+        return xPosts.read(url);
     }
 
     @GetMapping("/cases/{id}")
@@ -108,7 +119,7 @@ class AdminCatalogController {
     @ResponseStatus(HttpStatus.CREATED)
     AdminCases.Created createCase(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images) {
-        return cases.create(files.read(manifest, images));
+        return cases.create(files.read(manifest, images, true));
     }
 
     @DeleteMapping("/cases/{id}")

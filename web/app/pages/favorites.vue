@@ -4,7 +4,7 @@ import type { CatalogCard } from '~/types/catalog'
 
 useSeoMeta({ title: '我的收藏', robots: 'noindex' })
 
-const { user } = useUserAuth()
+const { user, sessionKnown } = useUserAuth()
 const { show: showAccount } = useAccountDialog()
 const { slugs, ready, busy, problem, sync, clear } = useFavorites()
 const clearOpen = ref(false)
@@ -37,22 +37,20 @@ async function clearFavorites() {
   <div class="page-heading">
     <h1>我的收藏</h1>
     <div class="flex flex-wrap items-center gap-2">
-      <UiButton v-if="!user && ready" type="button" variant="secondary" size="sm" aria-haspopup="dialog" @click="showAccount()">登录同步</UiButton>
-      <UiButton v-if="slugs.length" type="button" variant="outline" size="sm" :disabled="busy" @click="clearOpen = true">清空收藏</UiButton>
+      <UiButton v-if="sessionKnown && !user && ready" type="button" variant="secondary" size="sm" aria-haspopup="dialog" @click="showAccount()">登录同步</UiButton>
+      <UiButton v-if="sessionKnown && slugs.length" type="button" variant="outline" size="sm" :disabled="busy" @click="clearOpen = true">清空收藏</UiButton>
     </div>
   </div>
   <div v-if="problem && !clearOpen" class="inline-status" role="alert">
     {{ problem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
   </div>
-  <p v-if="!ready || (status === 'pending' && !visible.length)" class="inline-status" role="status">
-    正在读取收藏…
-  </p>
+  <GalleryLoading v-if="(!ready && !problem) || (status === 'pending' && !visible.length)" label="正在读取收藏" />
   <UiEmptyState v-else-if="error" role="alert">
     <h2>收藏的作品暂时无法加载</h2>
     <UiButton type="button" @click="refresh()">重试</UiButton>
   </UiEmptyState>
   <GalleryMasonry v-else-if="visible.length" :items="visible" />
-  <UiEmptyState v-else>
+  <UiEmptyState v-else-if="sessionKnown">
     <Bookmark aria-hidden="true" />
     <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏' }}</h2>
     <UiButton to="/">浏览作品</UiButton>

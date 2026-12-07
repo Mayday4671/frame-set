@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, UploadCloud } from '@lucide/vue'
+import { CheckCircle2, FileText, UploadCloud } from '@lucide/vue'
 import type { AdminCaseSummary, AdminImportBatch, AdminPage } from '~/types/admin'
 
 interface Overview {
@@ -7,6 +7,10 @@ interface Overview {
   publishedCases: number
   draftCases: number
   pendingCases: number
+  promptOnlyCases: number
+  illustratedPublishedCases: number
+  illustratedDraftCases: number
+  illustratedPendingCases: number
 }
 
 interface ImportDay {
@@ -32,7 +36,7 @@ const stats = [
   { key: 'pendingCases', label: '待审核', status: 'PENDING_REVIEW', description: '点击进入审核' },
   { key: 'publishedCases', label: '已发布', status: 'PUBLISHED', description: '已通过发布的作品' },
   { key: 'draftCases', label: '草稿', status: 'DRAFT', description: '待完善提示词' },
-  { key: 'totalCases', label: '案例总数', status: '', description: '全库视觉资产' },
+  { key: 'totalCases', label: '案例总数', status: '', description: '图文案例总数' },
 ] as const
 
 const queue = computed(() => pending.data.value?.items.slice(0, 4) ?? [])
@@ -40,11 +44,35 @@ const latestCases = computed(() => latest.data.value?.items ?? [])
 const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
 const bars = computed(() => trend.data.value?.slice(-days.value) ?? [])
 const scale = computed(() => Math.max(1, ...bars.value.map(bar => bar.count)))
+const midScale = computed(() => Math.round(scale.value / 2))
+const windowTotal = computed(() => bars.value.reduce((sum, day) => sum + day.count, 0))
 const totalImported = computed(() => trend.data.value?.reduce((sum, day) => sum + day.count, 0))
-const publishShare = computed(() => {
-  const data = overview.data.value
-  return data?.totalCases ? (data.publishedCases * 100 / data.totalCases).toFixed(1) : '0.0'
+const axisLabels = computed(() => {
+  const list = bars.value
+  if (!list.length) return []
+  const format = (date: string) => date.slice(5)
+  const first = list[0]!
+  const middle = list[Math.floor(list.length / 2)]!
+  const last = list[list.length - 1]!
+  return [format(first.date), format(middle.date), format(last.date)]
 })
+const illustratedCounts = computed(() => {
+  const data = overview.data.value
+  if (!data) return undefined
+  return {
+    totalCases: data.totalCases - (data.promptOnlyCases ?? 0),
+    publishedCases: data.illustratedPublishedCases ?? data.publishedCases,
+    draftCases: data.illustratedDraftCases ?? data.draftCases,
+    pendingCases: data.illustratedPendingCases ?? data.pendingCases,
+  }
+})
+const publishShare = computed(() => illustratedCounts.value?.totalCases
+  ? (illustratedCounts.value.publishedCases * 100 / illustratedCounts.value.totalCases).toFixed(1) : '0.0')
+const hasPendingPrompts = computed(() => (overview.data.value?.pendingCases ?? 0) > (illustratedCounts.value?.pendingCases ?? 0))
+
+function casePath(item: AdminCaseSummary) {
+  return `${item.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.id}`
+}
 </script>
 
 <template>
@@ -60,7 +88,7 @@ const publishShare = computed(() => {
         <NuxtLink :to="{ path: '/admin/cases', query: stat.status ? { status: stat.status } : {} }" class="dashboard-metric">
           <span class="dashboard-metric-label">{{ stat.label }}</span>
           <span class="dashboard-metric-aside">
-            <UiBadge v-if="stat.key === 'pendingCases' && overview.data.value?.pendingCases" variant="warning" class="rounded-full">
+            <UiBadge v-if="stat.key === 'pendingCases' && illustratedCounts?.pendingCases" variant="warning" class="rounded-full">
               <span class="dashboard-dot" /> 待处理
             </UiBadge>
             <template v-else-if="stat.key === 'publishedCases' && overview.data.value">
@@ -69,7 +97,7 @@ const publishShare = computed(() => {
             <span v-else-if="stat.key === 'draftCases'" class="dashboard-dot dashboard-dot-muted" />
             <span v-else-if="stat.key === 'totalCases' && totalImported !== undefined">近 30 天 +{{ totalImported }}</span>
           </span>
-          <strong v-if="overview.data.value" class="dashboard-metric-value">{{ overview.data.value[stat.key] }}</strong>
+          <strong v-if="illustratedCounts" class="dashboard-metric-value">{{ illustratedCounts[stat.key] }}</strong>
           <ShadcnSkeleton v-else class="h-6 w-12" aria-hidden="true" />
           <span class="dashboard-metric-hint">{{ stat.description }}</span>
         </NuxtLink>
@@ -80,7 +108,7 @@ const publishShare = computed(() => {
       <div class="dashboard-column dashboard-column-main">
         <UiCard class="dashboard-trend">
           <header class="dashboard-trend-header">
-            <div><h2>近 {{ days }} 日收录趋势</h2><span>每日新增作品入库量</span></div>
+            <div><h2>近 {{ days }} 日收录趋势</h2><span>共入库 {{ windowTotal }} 条</span></div>
             <div class="admin-segments" role="group" aria-label="收录趋势时间范围">
               <button v-for="window in windows" :key="window" type="button" :aria-pressed="window === days" @click="days = window">
                 {{ window }}天
@@ -90,13 +118,26 @@ const publishShare = computed(() => {
           <AdminEmptyState v-if="trend.error.value" title="收录趋势加载失败" role="alert">
             <UiButton type="button" variant="outline" size="sm" @click="trend.refresh()">重试</UiButton>
           </AdminEmptyState>
-          <ul v-else-if="bars.length" class="dashboard-bars" :style="{ '--dashboard-days': bars.length }"
-              :aria-label="`近 ${days} 日导入量`">
-            <li v-for="bar in bars" :key="bar.date" :title="`${bar.date} · ${bar.count} 条`">
-              <span class="sr-only">{{ bar.date }}，{{ bar.count }} 条</span>
-              <span class="dashboard-bar" :style="{ height: `${Math.max(bar.count / scale * 100, 2)}%` }" aria-hidden="true" />
-            </li>
-          </ul>
+          <div v-else-if="bars.length" class="dashboard-chart">
+            <div class="dashboard-chart-body">
+              <div class="dashboard-y-axis" aria-hidden="true">
+                <span>{{ scale }}</span>
+                <span>{{ midScale }}</span>
+                <span>0</span>
+              </div>
+              <ul class="dashboard-bars" :style="{ '--dashboard-days': bars.length }" :aria-label="`近 ${days} 日导入量`">
+                <li v-for="bar in bars" :key="bar.date" tabindex="0">
+                  <span class="sr-only">{{ bar.date }}，{{ bar.count }} 条</span>
+                  <span class="dashboard-bar-tip" aria-hidden="true">{{ bar.date.slice(5) }} · {{ bar.count }} 条</span>
+                  <span class="dashboard-bar" :class="{ 'dashboard-bar-active': bar.count > 0 }"
+                        :style="{ height: `${Math.max(bar.count / scale * 100, 3)}%` }" aria-hidden="true" />
+                </li>
+              </ul>
+            </div>
+            <div class="dashboard-x-axis" aria-hidden="true">
+              <span v-for="(label, idx) in axisLabels" :key="idx">{{ label }}</span>
+            </div>
+          </div>
           <AdminLoading v-else label="正在加载收录趋势" variant="chart" />
         </UiCard>
 
@@ -120,16 +161,17 @@ const publishShare = computed(() => {
             </template>
             <ShadcnTableRow v-for="item in latestCases" :key="item.id">
               <ShadcnTableCell>
-                <NuxtLink :to="`/admin/cases/${item.id}`" class="dashboard-case-link"
+                  <NuxtLink :to="casePath(item)" class="dashboard-case-link"
                           @pointerenter="prefetch(`/api/admin/cases/${item.id}`)" @focus="prefetch(`/api/admin/cases/${item.id}`)">
-                  <img class="admin-record-thumb" :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="" width="32" height="32" loading="lazy">
+                    <FileText v-if="item.promptOnly" :size="18" class="shrink-0 text-muted-foreground" aria-label="纯提示词" />
+                    <img v-else class="admin-record-thumb" :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="" width="32" height="32" loading="lazy">
                   <span>{{ item.title }}</span>
                 </NuxtLink>
               </ShadcnTableCell>
               <ShadcnTableCell><span class="admin-source-chip"><UploadCloud aria-hidden="true" />{{ item.sourceName }}</span></ShadcnTableCell>
               <ShadcnTableCell>{{ item.modelName ?? '—' }}</ShadcnTableCell>
               <ShadcnTableCell><AdminCaseStatus :status="item.status" /></ShadcnTableCell>
-              <ShadcnTableCell class="text-right"><NuxtLink class="dashboard-more" :to="`/admin/cases/${item.id}`"
+                <ShadcnTableCell class="text-right"><NuxtLink class="dashboard-more" :to="casePath(item)"
                                                            :aria-label="`查看案例 ${item.title}`">查看</NuxtLink></ShadcnTableCell>
             </ShadcnTableRow>
           </UiTable>
@@ -142,7 +184,10 @@ const publishShare = computed(() => {
         <UiCard class="dashboard-queue">
           <header class="admin-card-header">
             <h2>审核队列 <span v-if="overview.data.value" class="admin-source-chip">{{ overview.data.value.pendingCases }}</span></h2>
-            <NuxtLink class="dashboard-more" to="/admin/cases?status=PENDING_REVIEW">查看待审</NuxtLink>
+            <div class="flex flex-wrap items-center gap-3">
+              <NuxtLink class="dashboard-more" to="/admin/cases?status=PENDING_REVIEW">查看待审案例</NuxtLink>
+              <NuxtLink v-if="hasPendingPrompts" class="dashboard-more" to="/admin/prompts?status=PENDING_REVIEW">查看待审提示词</NuxtLink>
+            </div>
           </header>
           <AdminEmptyState v-if="pending.error.value" title="审核队列加载失败" role="alert">
             <UiButton type="button" variant="outline" size="sm" @click="pending.refresh()">重试</UiButton>
@@ -150,9 +195,10 @@ const publishShare = computed(() => {
           <ul v-else-if="queue.length" class="dashboard-records">
             <li v-for="item in queue" :key="item.id">
               <div class="dashboard-record">
-                <img class="admin-record-thumb" :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="" width="32" height="32" loading="lazy">
+                  <FileText v-if="item.promptOnly" :size="18" class="shrink-0 text-muted-foreground" aria-label="纯提示词" />
+                  <img v-else class="admin-record-thumb" :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="" width="32" height="32" loading="lazy">
                 <span class="admin-record-text"><strong>{{ item.title }}</strong><small>{{ item.category }}<template v-if="item.modelName"> · {{ item.modelName }}</template></small></span>
-                <UiButton :to="`/admin/cases/${item.id}?status=PENDING_REVIEW`" size="sm">审核</UiButton>
+                  <UiButton :to="`${casePath(item)}?status=PENDING_REVIEW`" size="sm">审核</UiButton>
               </div>
             </li>
           </ul>
@@ -213,10 +259,50 @@ const publishShare = computed(() => {
 .dashboard-trend-header > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; }
 .dashboard-trend-header > div:first-child span { color: var(--muted-foreground); font-size: 11px; }
 .dashboard-trend-header .admin-segments button { min-height: 20px; padding-inline: 6px; font-size: 11px; }
-.dashboard-bars { display: grid; grid-template-columns: repeat(var(--dashboard-days), minmax(0, 1fr)); align-items: end; gap: 4px; min-height: 92px; padding: 0 2px; }
-.dashboard-bars li { display: flex; justify-content: center; align-items: flex-end; height: 100%; }
-.dashboard-bar { width: min(100%, 24px); min-height: 2px; background: var(--admin-bar); border-radius: 2px 2px 0 0; }
-.dashboard-bars li:hover .dashboard-bar { background: var(--muted-foreground); }
+.dashboard-chart { display: grid; grid-template-rows: 1fr auto; gap: 6px; min-height: 118px; }
+.dashboard-chart-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; min-height: 96px; }
+.dashboard-y-axis { display: flex; flex-direction: column; justify-content: space-between; min-width: 20px; text-align: end; color: var(--muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1; }
+.dashboard-x-axis { display: flex; justify-content: space-between; padding-inline-start: 28px; color: var(--muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; }
+.dashboard-bars {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--dashboard-days), minmax(0, 1fr));
+  align-items: end;
+  gap: 4px;
+  min-height: 96px;
+  padding: 0 2px;
+  background-image:
+    linear-gradient(to bottom, color-mix(in srgb, var(--border) 60%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--border) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to top, var(--border) 1px, transparent 1px);
+  background-size: 100% 1px;
+  background-position: 0 0, 0 50%, 0 100%;
+  background-repeat: no-repeat;
+}
+.dashboard-bars li { position: relative; display: flex; justify-content: center; align-items: flex-end; height: 100%; outline: none; }
+.dashboard-bar { width: min(100%, 24px); min-height: 3px; background: var(--admin-bar); border-radius: 3px 3px 0 0; transition: height .2s ease, background-color .15s ease; }
+.dashboard-bar-active { background: color-mix(in srgb, var(--primary) 58%, var(--admin-bar)); }
+.dashboard-bars li:is(:hover, :focus-visible) .dashboard-bar { background: var(--primary); }
+.dashboard-bar-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  z-index: 4;
+  translate: -50% 0;
+  pointer-events: none;
+  opacity: 0;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 4px 12px #0002;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity .14s ease;
+}
+.dashboard-bars li:is(:hover, :focus-visible) .dashboard-bar-tip { opacity: 1; }
 .dashboard-fill { min-width: 0; }
 .dashboard-latest { align-self: start; min-height: 0; }
 .dashboard-case-table { min-width: 610px; }

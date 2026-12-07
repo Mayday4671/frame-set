@@ -3,6 +3,7 @@ package com.mayday.frameset.account;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,15 +28,18 @@ class AccountSecurity {
     private final String googleClientId;
     private final String googleClientSecret;
     private final String googleRedirectUri;
+    private final int signedInSessionSeconds;
     private final HttpSessionSecurityContextRepository sessions = new HttpSessionSecurityContextRepository();
     private final HttpSessionCsrfTokenRepository csrf = new HttpSessionCsrfTokenRepository();
 
     AccountSecurity(@Value("${frameset.google.client-id}") String googleClientId,
                     @Value("${frameset.google.client-secret}") String googleClientSecret,
-                    @Value("${frameset.google.redirect-uri}") String googleRedirectUri) {
+                    @Value("${frameset.google.redirect-uri}") String googleRedirectUri,
+                    ServerProperties serverProperties) {
         this.googleClientId = googleClientId;
         this.googleClientSecret = googleClientSecret;
         this.googleRedirectUri = googleRedirectUri;
+        this.signedInSessionSeconds = Math.toIntExact(serverProperties.getServlet().getSession().getCookie().getMaxAge().toSeconds());
         sessions.setSpringSecurityContextKey("FRAMESET_USER_SESSION");
         csrf.setSessionAttributeName("FRAMESET_USER_CSRF");
     }
@@ -58,7 +62,6 @@ class AccountSecurity {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) ->
                         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .logout(logout -> logout.logoutUrl("/api/account/logout")
-                        .invalidateHttpSession(false)
                         .logoutSuccessHandler((request, response, authentication) ->
                                 response.setStatus(HttpServletResponse.SC_NO_CONTENT)));
 
@@ -106,6 +109,7 @@ class AccountSecurity {
         context.setAuthentication(Accounts.authentication(account));
         SecurityContextHolder.setContext(context);
         sessions.saveContext(context, request, response);
+        request.getSession().setMaxInactiveInterval(signedInSessionSeconds);
         csrf.saveToken(null, request, response);
     }
 

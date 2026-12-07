@@ -39,7 +39,7 @@ class ImportFiles {
         this.testMode = testMode;
     }
 
-    Batch read(MultipartFile manifestFile, List<MultipartFile> files) {
+    Batch read(MultipartFile manifestFile, List<MultipartFile> files, boolean allowPromptOnly) {
         try {
             byte[] raw = manifestFile.getBytes();
             if (raw.length > 3 * 1024 * 1024) throw invalid("manifest.json 超过 3 MiB");
@@ -64,6 +64,9 @@ class ImportFiles {
             }
             var unused = new HashSet<>(assets.keySet());
             for (var item : manifest.cases()) {
+                if (item.promptOnly() && !allowPromptOnly) throw invalid("请在新增案例中录入纯提示词");
+                if (item.promptOnly() && !item.images().isEmpty()) throw invalid("纯提示词不能包含图片");
+                if (!item.promptOnly() && item.images().isEmpty()) throw invalid("请添加至少一张图片");
                 if (!testMode.enabled() && item.prompt().original().isBlank()) {
                     throw invalid("请填写案例提示词原文：" + item.title());
                 }

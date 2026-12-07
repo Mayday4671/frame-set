@@ -39,11 +39,11 @@ const tags = computed(() => props.item.library === 'costume'
              :width="current.width ?? undefined" :height="current.height ?? undefined"
              loading="lazy" decoding="async" referrerpolicy="no-referrer">
       </button>
-      <UiBadge v-if="leftBadge" class="reference-media-badge reference-badge-start rounded-full bg-zinc-900/80 px-1.5 font-semibold text-white">{{ leftBadge }}</UiBadge>
-      <UiBadge v-if="rightBadge" class="reference-media-badge reference-badge-end rounded-full border-black/10 bg-white/95 px-1.5 font-semibold text-zinc-900 shadow-xs">{{ rightBadge }}</UiBadge>
-      <UiBadge v-if="item.popularityRank" class="reference-media-badge reference-rank bg-card" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
+      <UiBadge v-if="leftBadge" class="reference-media-badge reference-badge-start rounded-full border-white/15 bg-zinc-900/78 px-1.5 font-semibold text-white backdrop-blur-xs">{{ leftBadge }}</UiBadge>
+      <UiBadge v-if="rightBadge" class="reference-media-badge reference-badge-end rounded-full border-border bg-card/90 px-1.5 font-semibold text-foreground shadow-xs backdrop-blur-xs">{{ rightBadge }}</UiBadge>
+      <UiBadge v-if="item.popularityRank" class="reference-media-badge reference-rank bg-card/92 backdrop-blur-xs" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
       <UiButton type="button" variant="ghost" size="sm"
-                class="reference-card-pick h-6 gap-1 rounded-full bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm hover:bg-zinc-900 hover:text-white aria-pressed:bg-zinc-700 aria-pressed:hover:bg-zinc-800 [&_svg]:size-3"
+                class="reference-card-pick h-6 gap-1 rounded-full border border-white/15 bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
                 :aria-pressed="picked"
                 :aria-label="(picked ? '已加入配方 ' : '加入配方 ') + item.title" @click="$emit('pick', current)">
         <Check v-if="picked" aria-hidden="true" /><Plus v-else aria-hidden="true" /> {{ picked ? '已加入' : '加入配方' }}

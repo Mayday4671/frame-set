@@ -26,8 +26,7 @@ function select(values: unknown) {
                      :model-value="groupSelection" class="gallery-facet-options"
                      @update:model-value="select">
     <ShadcnToggleGroupItem v-if="showAll" :value="all" :class="itemClass">全部</ShadcnToggleGroupItem>
-    <ShadcnToggleGroupItem v-for="option in options" :key="option.value" :value="option.value"
-                           :class="[itemClass, showAll ? 'data-[state=on]:border-primary/60' : 'data-[state=on]:border-transparent']">
+    <ShadcnToggleGroupItem v-for="option in options" :key="option.value" :value="option.value" :class="itemClass">
       <span class="min-w-0 whitespace-normal wrap-anywhere">{{ option.label }}</span>
       <span v-if="option.caseCount !== undefined" class="shrink-0 text-[11px] tabular-nums opacity-75">
         {{ countFormat.format(option.caseCount) }}<span class="sr-only"> 件作品</span>

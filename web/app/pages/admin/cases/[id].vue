@@ -15,7 +15,7 @@ interface Editor extends AdminCaseFields {
   images: ImageEdit[]
 }
 
-definePageMeta({ layout: 'admin', middleware: 'admin-auth', key: route => String(route.params.id) })
+definePageMeta({ layout: 'admin', middleware: 'admin-auth', key: route => route.path })
 useSeoMeta({ title: '案例资料', robots: 'noindex' })
 const emit = defineEmits<{ caseUpdated: [] }>()
 
@@ -23,7 +23,6 @@ const route = useRoute()
 const id = Number(route.params.id)
 if (!Number.isSafeInteger(id) || id < 1) throw createError({ statusCode: 404, statusMessage: 'Case not found' })
 const endpoint = `/api/admin/cases/${id}`
-const listRoute = computed(() => ({ path: '/admin/cases', query: { ...route.query, edit: undefined } }))
 const openEditorOnLoad = ref(route.query.edit === '1')
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
@@ -34,6 +33,8 @@ const dialogReady = ref(false)
 onMounted(() => { dialogReady.value = true })
 const editorId = useId()
 const { data, error, refresh } = useAdminRead<AdminCaseDetail>(endpoint)
+const section = computed(() => (data.value?.entry.promptOnly ?? route.path.startsWith('/admin/prompts/')) ? '/admin/prompts' : '/admin/cases')
+const listRoute = computed(() => ({ path: section.value, query: { ...route.query, edit: undefined } }))
 const { data: categories } = useAdminRead<AdminOption[]>('/api/admin/categories', {
   current: () => data.value?.entry.category,
 })
@@ -124,6 +125,10 @@ function updateImageLink(image: ImageEdit, value: string) {
 }
 
 watch(data, (loaded) => {
+  if (import.meta.client && loaded && !route.path.startsWith(`${section.value}/`)) {
+    void navigateTo({ path: `${section.value}/${id}`, query: route.query }, { replace: true })
+    return
+  }
   if (loaded && openEditorOnLoad.value) {
     openEditorOnLoad.value = false
     edit()
@@ -237,7 +242,7 @@ function closeDialog(open: boolean) {
       <p v-if="problem" class="mt-3 text-destructive" role="alert">{{ problem }}</p>
     </div>
     <AdminCaseEditorForm v-else-if="draft && data" ref="editor" :form-id="editorId" v-model:image="activeImageTab" title="编辑案例"
-                         :values="draft" :categories="categoryOptions" :problem="problem" :require-rights="requiresRights"
+                         :values="draft" :categories="categoryOptions" :problem="problem" :require-rights="requiresRights" :prompt-only="data.entry.promptOnly"
                          :allow-blank-original="!data.entry.originalPrompt.trim()" @save="save">
       <template #source>
         <div class="admin-field">来源
@@ -297,7 +302,8 @@ function closeDialog(open: boolean) {
       </template>
     </AdminCaseEditorForm>
 
-    <CaseDetailLayout v-else-if="data" v-model:position="imagePosition" :image="currentImage" :images="data.images" in-dialog>
+    <CaseDetailLayout v-else-if="data" v-model:position="imagePosition" :image="currentImage" :images="data.images"
+                      :class="{ 'admin-prompt-detail': data.entry.promptOnly }" in-dialog>
       <div class="detail-heading flex-wrap">
         <h2 class="detail-title min-w-0 flex-1">{{ data.entry.title }}</h2>
         <div class="admin-actions">
@@ -312,7 +318,7 @@ function closeDialog(open: boolean) {
       </div>
       <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <CasePrompt v-if="prompt" :key="currentImage?.position" :prompt="prompt" heading="h3" in-dialog />
+      <CasePrompt v-if="prompt" :key="currentImage?.position" :prompt="prompt" heading="h3" in-dialog :scrollable="data.entry.promptOnly" />
       <dl class="detail-facts">
         <div><dt>创作模型</dt><dd>{{ data.entry.modelName ?? '未标注' }}</dd></div>
         <div v-if="currentImage"><dt>图片尺寸</dt><dd>{{ currentImage.width }} × {{ currentImage.height }}</dd></div>
@@ -330,9 +336,9 @@ function closeDialog(open: boolean) {
         <header class="admin-card-header">
           <h3><ClipboardCheck :size="17" aria-hidden="true" /> 审核与发布</h3>
           <div class="admin-actions">
-            <UiButton v-if="data.entry.status === 'PUBLISHED'" :to="`/p/${data.entry.slug}`" target="_blank"
+            <UiButton v-if="data.entry.status === 'PUBLISHED'" :to="`${data.entry.promptOnly ? '/prompts' : '/p'}/${data.entry.slug}`" target="_blank"
                       rel="noopener noreferrer" variant="outline" size="sm">
-              <Eye aria-hidden="true" /> 查看公开作品
+              <Eye aria-hidden="true" /> {{ data.entry.promptOnly ? '查看公开提示词' : '查看公开作品' }}
             </UiButton>
             <UiButton v-for="(action, index) in caseReviewActions(data.entry.status, data.localTestMode)" :key="action"
                       type="button" size="sm" :variant="action === 'withdraw' || index > 0 ? 'outline' : 'default'"
@@ -355,7 +361,8 @@ function closeDialog(open: boolean) {
           <ShadcnLabel v-if="data.entry.status === 'PENDING_REVIEW'" class="admin-field grid">审核备注
             <UiTextarea :model-value="note" maxlength="1000" rows="2" @update:model-value="note = $event ?? ''" />
           </ShadcnLabel>
-          <ol v-if="data.history.length" class="admin-history">
+          <ol v-if="data.history.length" class="admin-history" :tabindex="data.entry.promptOnly && data.history.length > 1 ? 0 : undefined"
+              aria-label="审核记录">
             <li v-for="(record, index) in data.history" :key="index">
               {{ caseActionLabel(record.action, data.localTestMode) }} · {{ record.reviewedBy }} · {{ formatAdminTime(record.createdAt) }}
               <p v-if="record.note">{{ record.note }}</p>

@@ -46,19 +46,34 @@ const categoryOptions = computed(() => [
   ...(facets.value?.categories ?? []).map(category => ({ value: category.slug, label: category.name })),
 ])
 const modelOptions = computed(() => (facets.value?.models ?? []).map(model => ({ value: model.slug, label: model.name })))
-const tagOptions = computed(() => (facets.value?.tags ?? []).map(tag => ({
-  value: tag.slug,
-  label: tag.name,
-  caseCount: tag.caseCount,
-})))
+const selectedTags = computed(() => new Set(filters.value.tags))
+const tagOptions = computed(() => (facets.value?.tags ?? [])
+  .filter(tag => tag.caseCount >= 10 || selectedTags.value.has(tag.slug))
+  .map(tag => ({ value: tag.slug, label: tag.name, caseCount: tag.caseCount })))
+const tagBatchSize = 80
 const tagsExpanded = ref(false)
+const expandedTagLimit = ref(tagBatchSize)
 const tagGroupId = useId()
-const collapsedTagOptions = computed(() => {
-  const selected = new Set(filters.value.tags)
-  return tagOptions.value.filter((tag, index) => index < 8 || selected.has(tag.value))
-})
+const collapsedTagOptions = computed(() => tagOptions.value.filter((tag, index) =>
+  index < 8 || selectedTags.value.has(tag.value)))
 const hasMoreTags = computed(() => collapsedTagOptions.value.length < tagOptions.value.length)
-const visibleTagOptions = computed(() => tagsExpanded.value ? tagOptions.value : collapsedTagOptions.value)
+const visibleTagOptions = computed(() => tagsExpanded.value
+  ? tagOptions.value.filter((tag, index) => index < expandedTagLimit.value || selectedTags.value.has(tag.value))
+  : collapsedTagOptions.value)
+
+watch(tagsExpanded, (expanded, _, onCleanup) => {
+  expandedTagLimit.value = tagBatchSize
+  if (!expanded) return
+  let frame = 0
+  function showNextGroup() {
+    if (expandedTagLimit.value >= tagOptions.value.length) return
+    expandedTagLimit.value += tagBatchSize
+    frame = requestAnimationFrame(showNextGroup)
+  }
+  frame = requestAnimationFrame(showNextGroup)
+  onCleanup(() => cancelAnimationFrame(frame))
+})
+
 const sortOptions = [
   { value: 'latest', label: '最新收录' },
   { value: 'popular', label: '热门推荐' },

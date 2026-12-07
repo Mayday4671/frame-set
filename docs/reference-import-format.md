@@ -46,7 +46,7 @@
 
 ## 导入方式
 
-登录后台，在「参考图库」上传 JSON。也可调用带管理员会话和 CSRF 校验的 `POST /api/admin/references/import`，请求类型为 `application/json`。
+登录后台，展开「参考图库」，进入任意子图库后点击「导入 JSON」。素材按文件中的 `library` 字段归入对应图库。也可调用带管理员会话和 CSRF 校验的 `POST /api/admin/references/import`，请求类型为 `application/json`。
 
 `publish` 缺省为 `false`，新记录入草稿，已存在记录保留发布状态。`publish: true` 会发布整批记录。重导会完整替换该记录的元数据、图片和筛选项。批内身份重复或存在无效项时整批回滚。成功响应包含 `processed` 和 `published`（本次按文件要求发布的数量）。
 

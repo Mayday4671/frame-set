@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { useEventListener, useResizeObserver } from '@vueuse/core'
+import type { PromptDetail, PromptPage } from '~/types/catalog'
+
+useSeoMeta({ title: '纯提示词', description: '浏览并复制创作提示词，使用自己的生图工具生成作品。' })
+const route = useRoute()
+const pageSize = ref(1)
+const grid = useTemplateRef<HTMLUListElement>('grid')
+const pagination = useTemplateRef<HTMLDivElement>('pagination')
+const q = computed(() => queryValue(route.query.q))
+const page = computed(() => {
+  const value = Number(queryValue(route.query.page))
+  return Number.isInteger(value) && value >= 1 && value <= 2_147_483_647 ? value : 1
+})
+const search = ref(q.value)
+watch(q, value => { search.value = value })
+watch([page, q], () => { window.scrollTo({ top: 0, behavior: 'instant' }) }, { flush: 'post' })
+const { data, status, error, refresh } = await useFetch<PromptPage>('/api/v1/prompts', {
+  query: computed(() => ({ q: q.value || undefined, page: page.value, limit: pageSize.value })),
+})
+
+function fitPage() {
+  const list = grid.value
+  const main = list?.closest('main')
+  if (!list || !main) return
+
+  const style = getComputedStyle(list)
+  const columns = style.gridTemplateColumns.split(' ').length
+  const rowHeight = parseFloat(style.gridAutoRows)
+  const gap = parseFloat(style.rowGap)
+  if (!rowHeight) return
+
+  const gridTop = list.getBoundingClientRect().top + window.scrollY
+  const bottomPadding = parseFloat(getComputedStyle(main).paddingBottom)
+  const minimumFooter = list.clientWidth < 520 ? 104 : 72
+  const footerHeight = Math.max(minimumFooter, pagination.value?.offsetHeight ?? 0)
+  const available = document.documentElement.clientHeight - gridTop - bottomPadding - footerHeight
+  const rows = Math.max(1, Math.floor((available + gap) / (rowHeight + gap)))
+  pageSize.value = Math.min(rows, Math.floor(50 / columns)) * columns
+}
+
+onMounted(fitPage)
+useEventListener('resize', fitPage)
+useResizeObserver([grid, pagination], fitPage)
+
+const activePrompt = ref<PromptPage['items'][number] | null>(null)
+const { data: preview, error: previewError, refresh: refreshPreview } = useLazyAsyncData(
+  () => `prompt-preview:${activePrompt.value?.slug ?? ''}`,
+  async (_app, { signal }) => {
+    const slug = activePrompt.value?.slug
+    if (!slug) return null
+    const detail = await $fetch<PromptDetail>(`/api/v1/prompts/${encodeURIComponent(slug)}`, { signal })
+    return { slug, detail }
+  },
+  { server: false },
+)
+const detail = computed(() => preview.value?.slug === activePrompt.value?.slug ? preview.value?.detail : null)
+
+function goToPage(value: number) {
+  return navigateTo({ path: '/prompts', query: { q: q.value || undefined, page: value > 1 ? value : undefined } })
+}
+
+function applySearch(value: string) {
+  return navigateTo({ path: '/prompts', query: { q: value.trim() || undefined } })
+}
+
+function closePreview(open: boolean) {
+  if (!open) activePrompt.value = null
+}
+</script>
+
+<template>
+  <h1 class="sr-only">纯提示词</h1>
+  <UiCard class="mb-4 px-4 py-3">
+    <InspiraHaloSearch v-model="search" appearance="toolbar" class="max-w-xl" label="搜索纯提示词"
+                       placeholder="搜索提示词、标题或作者…" :maxlength="120" :has-applied-query="!!q"
+                       @submit="applySearch(search)" @clear="applySearch('')" />
+  </UiCard>
+
+  <ul ref="grid" class="prompt-card-grid grid grid-cols-1 gap-[18px] min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <GalleryCardSurface v-for="item in status === 'success' ? data?.items : []" :key="item.slug" :slug="item.slug" as="li" class="m-0 min-w-0">
+      <button type="button" class="gallery-card-link h-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :aria-labelledby="`prompt-${item.slug}`" aria-haspopup="dialog" @click="activePrompt = item">
+        <InspiraCard3dItem as="span" class="card-copy flex h-full flex-col" :translate-z="10">
+          <span :id="`prompt-${item.slug}`" class="card-title line-clamp-2 [overflow-wrap:anywhere]">{{ item.title }}</span>
+          <span class="mt-2 line-clamp-5 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{{ item.preview }}</span>
+          <span v-if="item.author || item.category !== '未分类'" class="card-meta mt-auto truncate pt-2">
+            <template v-if="item.category !== '未分类'">{{ item.category }}<template v-if="item.author"> · </template></template>{{ item.author }}
+          </span>
+        </InspiraCard3dItem>
+      </button>
+    </GalleryCardSurface>
+  </ul>
+  <UiEmptyState v-if="error" role="alert">
+    <h2>提示词暂时无法加载</h2>
+    <UiButton type="button" variant="ghost" @click="refresh()">重试</UiButton>
+  </UiEmptyState>
+  <GalleryLoading v-else-if="status === 'pending'" label="正在搜索提示词" />
+  <UiEmptyState v-else-if="!data?.items.length">
+    <h2>{{ q ? '没有匹配的提示词' : '暂无已发布的提示词' }}</h2>
+    <UiButton v-if="q" type="button" variant="ghost" @click="applySearch('')">清空搜索</UiButton>
+  </UiEmptyState>
+
+  <div v-if="data?.total && !error" ref="pagination" class="pt-5">
+    <UiPagination label="提示词分页" :page="data.page" :page-size="pageSize" :total="data.total"
+                  :page-sizes="[]" :busy="status === 'pending'" @page="goToPage" />
+  </div>
+
+  <UiDialog :open="Boolean(activePrompt)" :title="detail?.title ?? activePrompt?.title ?? '提示词详情'"
+            :body-key="activePrompt?.slug" panel-class="max-w-3xl" @update:open="closePreview">
+    <div class="pb-6">
+      <PromptDetailContent v-if="detail" :detail="detail" heading="h3" />
+      <UiEmptyState v-else-if="previewError" role="alert">
+        <h3>{{ previewError.statusCode === 404 ? '提示词已下架或不存在' : '提示词暂时无法加载' }}</h3>
+        <UiButton v-if="previewError.statusCode !== 404" type="button" variant="ghost" @click="refreshPreview()">重试</UiButton>
+      </UiEmptyState>
+      <div v-else class="mt-4" role="status" aria-label="正在加载提示词">
+        <ShadcnSkeleton class="h-44 w-full rounded-lg" aria-hidden="true" />
+      </div>
+    </div>
+  </UiDialog>
+</template>
+
+<style scoped>
+.prompt-card-grid { grid-auto-rows: 12.5rem; }
+.prompt-card-grid :deep(.gallery-card-surface) { height: 100%; }
+</style>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Check, ExternalLink, Eye, EyeOff, RotateCcw } from '@lucide/vue'
 import { SwitchRoot, SwitchThumb, useToastManager } from 'reka-ui'
-import { imageProviderDefault, imageProviders, type ImageApiProfile, type ImageProvider, type ImageTransfer } from '#shared/utils/imageProviders'
+import { imageProviderDefault, imageProviderModelOptions, imageProviders, isImageProvider, type ImageApiProfile, type ImageProvider, type ImageTransfer } from '#shared/utils/imageProviders'
 
 useSeoMeta({ title: 'API 接口配置' })
+const route = useRoute()
 const { provider, transfer, proxy, profiles, profileFor, keyFor, save: storeSettings } = useImageApiConfig()
 const providers = Object.keys(imageProviders) as ImageProvider[]
 type Draft = ImageApiProfile & { key: string }
@@ -18,9 +19,7 @@ const testedComfy = ref(false)
 let request: AbortController | undefined
 const { add: notify } = useToastManager()
 const details = computed(() => imageProviders[active.value])
-const modelOptions = computed(() => details.value.models.map(value => ({
-  value, label: active.value === 'pixai' ? `Tsubaki.3 · ${value}` : value,
-})))
+const modelOptions = computed(() => imageProviderModelOptions(active.value))
 const modelChoice = computed(() => modelOptions.value.find(option => option.value === draft.value.model.trim())?.value ?? '')
 
 function setProvider(next: ImageProvider) {
@@ -34,7 +33,8 @@ function setProvider(next: ImageProvider) {
 onMounted(() => {
   imageTransfer.value = transfer.value
   serverProxy.value = proxy.value
-  setProvider(provider.value)
+  const requested = route.query.provider
+  setProvider(typeof requested === 'string' && isImageProvider(requested) ? requested : provider.value)
 })
 onBeforeUnmount(() => request?.abort())
 
@@ -130,7 +130,7 @@ async function testConnection() {
   <section class="api-settings-page grid min-w-0 grid-rows-[auto_1fr] gap-4 sm:gap-5">
     <h1 class="sr-only">API 接口配置</h1>
     <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" role="group" aria-label="选择服务商">
-      <UiCard v-for="type in providers" :key="type" as="div" :class="active === type ? 'flex border-primary/35' : 'flex'">
+      <UiCard v-for="type in providers" :key="type" as="div" class="flex">
         <UiButton type="button" variant="ghost" :aria-pressed="active === type"
                   class="h-auto min-h-16 w-full min-w-0 flex-col items-start justify-center gap-1 whitespace-normal rounded-[inherit] px-3 py-2 text-left focus-visible:ring-inset aria-pressed:bg-accent aria-pressed:text-primary"
                   :disabled="testing" @click="setProvider(type)">

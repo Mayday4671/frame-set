@@ -13,7 +13,16 @@ interface CatalogMapper {
     List<CardRow> findCards(@Param("filter") Filter filter, @Param("anchor") Anchor anchor,
                             @Param("limit") int limit, @Param("includeTest") boolean includeTest);
 
-    Anchor findAnchor(@Param("slug") String slug, @Param("includeTest") boolean includeTest);
+    Anchor findAnchor(@Param("slug") String slug, @Param("includeTest") boolean includeTest,
+                      @Param("promptOnly") boolean promptOnly);
+
+    List<PromptCard> findPromptCards(@Param("q") String q, @Param("anchor") Anchor anchor,
+                                     @Param("limit") int limit, @Param("offset") long offset,
+                                     @Param("includeTest") boolean includeTest);
+
+    long countPromptCards(@Param("q") String q, @Param("includeTest") boolean includeTest);
+
+    PromptRow findPrompt(@Param("slug") String slug, @Param("includeTest") boolean includeTest);
 
     CardRow findCard(@Param("slug") String slug, @Param("includeTest") boolean includeTest);
 

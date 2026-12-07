@@ -4,18 +4,24 @@ import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceImportResult, ReferenceInput, ReferenceItem, ReferenceLibrary } from '~/types/reference'
 
-definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
-useSeoMeta({ title: '参考图库管理', robots: 'noindex' })
+definePageMeta({
+  layout: 'admin',
+  middleware: 'admin-auth',
+  key: route => String(route.params.library),
+  validate: route => referenceLibraries.some(item => item.key === route.params.library),
+})
+const library = useRoute().params.library as ReferenceLibrary
+const libraryName = getReferenceLibrary(library).navLabel
+useSeoMeta({ title: libraryName, robots: 'noindex' })
 const endpoint = '/api/admin/references'
-const library = ref('_all')
 const publication = ref('_all')
 const search = ref('')
 const q = ref('')
 const page = ref(1)
 const pageSize = ref(15)
 const autoPageSize = ref(true)
-const hasFilters = computed(() => !!(search.value || q.value || library.value !== '_all' || publication.value !== '_all'))
-const filters = computed(() => ({ q: q.value, library: library.value === '_all' ? undefined : library.value,
+const hasFilters = computed(() => !!(search.value || q.value || publication.value !== '_all'))
+const filters = computed(() => ({ q: q.value, library,
   published: publication.value === '_all' ? undefined : publication.value }))
 const { data, status, error: readError, refresh } = useAdminRead<AdminPage<ReferenceItem>>(endpoint, () => ({ ...filters.value, page, pageSize }))
 const checked = reactive(new Set<number>())
@@ -46,7 +52,6 @@ const importError = ref('')
 function clearFilters() {
   search.value = ''
   q.value = ''
-  library.value = '_all'
   publication.value = '_all'
   page.value = 1
 }
@@ -72,18 +77,17 @@ async function refreshList() {
 }
 
 function exportReferences(items?: ReferenceItem[]) {
-  const currentFilters = filters.value
-  return download(endpoint + '/export', `frameset-references-${items ? 'selection' : currentFilters.library ?? 'all'}.zip`,
-    { ...currentFilters, ids: items?.map(item => item.id).join(',') })
+  return download(endpoint + '/export', `frameset-references-${library}${items ? '-selection' : ''}.zip`,
+    { ...filters.value, ids: items?.map(item => item.id).join(',') })
 }
 
 function create() {
   editingId.value = undefined
   editError.value = ''
   draft.value = {
-    library: library.value === '_all' ? 'pose' : library.value as ReferenceLibrary,
+    library,
     externalId: '', title: '', source: { key: '', name: '', url: '' }, sensitive: false, facets: [],
-    images: [{ url: '', variant: library.value === '_all' || library.value === 'pose' ? 'mannequin' : 'reference' }],
+    images: [{ url: '', variant: library === 'pose' ? 'mannequin' : 'reference' }],
   }
 }
 
@@ -196,11 +200,10 @@ async function ingest() {
   <div class="admin-page-stack admin-table-page">
     <div class="admin-filterbar">
       <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="q = search.trim()">
-        <UiSelect v-model="library" label="图库筛选" size="sm" class="min-w-28"
-                  :options="[{ value: '_all', label: '按图库筛选' }, ...referenceLibraryOptions]" />
         <UiSelect v-model="publication" label="发布状态筛选" size="sm" class="min-w-32"
                   :options="[{ value: '_all', label: '按发布状态筛选' }, { value: 'true', label: '已发布' }, { value: 'false', label: '未发布' }]" />
-        <UiInput v-model="search" type="search" maxlength="120" class="h-8 w-52" aria-label="搜索参考素材" placeholder="搜索标题、来源或编号" />
+        <UiSearchInput v-model="search" appearance="field" maxlength="120" class="w-52" aria-label="搜索参考素材"
+                       placeholder="搜索标题、来源或编号" :has-applied-query="!!q" @clear="q = ''" />
         <UiButton type="submit" variant="outline" size="sm"><Search aria-hidden="true" /> 搜索</UiButton>
         <UiButton type="button" variant="ghost" size="sm" :disabled="!hasFilters" @click="clearFilters">
           <RotateCcw aria-hidden="true" /> 清空筛选
@@ -219,7 +222,7 @@ async function ingest() {
       <AdminEmptyState v-if="readError" title="参考素材加载失败">
         <UiButton type="button" variant="outline" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
-      <AdminLoading v-else-if="!data" label="正在加载参考素材" variant="table" :columns="7" />
+      <AdminLoading v-else-if="!data" label="正在加载参考素材" variant="table" :columns="6" />
       <AdminEmptyState v-else-if="!data.items.length" title="暂无符合条件的参考素材">
         <UiButton v-if="hasFilters" type="button" variant="outline" size="sm" @click="clearFilters">清空筛选</UiButton>
       </AdminEmptyState>
@@ -236,7 +239,7 @@ async function ingest() {
                     @click="exportReferences(selected)"><Download aria-hidden="true" /> 导出所选</UiButton>
           <UiButton type="button" variant="ghost" size="sm" :disabled="listBusy || !selected.length" @click="checkPage(false)">取消选择</UiButton>
         </div>
-        <UiTable label="参考素材列表">
+        <UiTable :label="libraryName + '素材列表'">
           <template #header>
             <ShadcnTableRow>
               <ShadcnTableHead scope="col" class="w-12 text-center">
@@ -246,7 +249,6 @@ async function ingest() {
                 </ShadcnCheckbox>
               </ShadcnTableHead>
               <ShadcnTableHead>素材</ShadcnTableHead>
-              <ShadcnTableHead>图库</ShadcnTableHead>
               <ShadcnTableHead>来源</ShadcnTableHead>
               <ShadcnTableHead>图片</ShadcnTableHead>
               <ShadcnTableHead>状态</ShadcnTableHead>
@@ -265,7 +267,6 @@ async function ingest() {
                 <span class="min-w-0"><strong class="block truncate">{{ item.title }}</strong><small class="text-muted-foreground">{{ item.externalId }}</small></span>
               </button>
             </ShadcnTableCell>
-            <ShadcnTableCell class="whitespace-nowrap">{{ getReferenceLibrary(item.library).name }}</ShadcnTableCell>
             <ShadcnTableCell class="max-w-52 truncate" :title="item.source.name">{{ item.source.name }}</ShadcnTableCell>
             <ShadcnTableCell>{{ item.images.length }}</ShadcnTableCell>
             <ShadcnTableCell class="whitespace-nowrap">
@@ -290,7 +291,7 @@ async function ingest() {
     </UiCard>
     <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy" :error="editError"
                           @save="save" @close="draft = undefined" />
-    <UiDialog :open="importOpen" title="导入参考素材" description="上传 v1 格式的 JSON，每批最多 200 条。导出的 ZIP 可解压后逐个上传。"
+    <UiDialog :open="importOpen" title="导入参考素材" description="上传 v1 格式的 JSON，每批最多 200 条。素材按文件中的图库字段归类。导出的 ZIP 可解压后逐个上传。"
               :close-on-outside="false" :close-on-esc="!busy" @update:open="value => { if (!busy) importOpen = value }">
       <div class="admin-stack mt-4">
         <input ref="import-file" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-label="参考素材 JSON 文件"
