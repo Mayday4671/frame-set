@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, ClipboardCheck, Eye, Pencil, Trash2 } from '@lucide/vue'
 import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
+import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseDeletion, AdminCaseDetail, AdminCaseFields, AdminOption, AdminPrompt, CaseReviewAction } from '~/types/admin'
+
+interface ImageEdit extends AdminCaseImageSource {
+  position: number
+  alt: string
+  prompt: AdminPrompt | null
+}
 
 interface Editor extends AdminCaseFields {
   sourceKey: string
-  images: { position: number; alt: string; prompt: AdminPrompt | null }[]
+  images: ImageEdit[]
 }
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth', key: route => String(route.params.id) })
@@ -20,6 +27,8 @@ const listRoute = computed(() => ({ path: '/admin/cases', query: { ...route.quer
 const openEditorOnLoad = ref(route.query.edit === '1')
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
+const { read: readImageLink, reset: resetImageLink } = useAdminCaseImageSize()
+const editor = useTemplateRef('editor')
 const dialogOpen = ref(true)
 const dialogReady = ref(false)
 onMounted(() => { dialogReady.value = true })
@@ -49,7 +58,7 @@ const note = ref('')
 const imagePosition = ref(1)
 const savedImages = computed(() => new Map(data.value?.images.map(image => [image.position, image]) ?? []))
 const imageTabs = computed(() => draft.value?.images.map(image => ({
-  key: String(image.position), src: savedImages.value.get(image.position)?.url,
+  key: String(image.position), src: previewUrl(image),
 })) ?? [])
 const requiresRights = computed(() => {
   const entry = data.value?.entry
@@ -84,6 +93,7 @@ function edit() {
     tags: tags.map(tag => ({ ...tag })),
     images: images.map(image => ({
       position: image.position, alt: image.alt,
+      url: image.remoteUrl ?? '', width: String(image.width), height: String(image.height), reading: false, error: '',
       prompt: image.originalPrompt || image.originalLanguage
         ? { original: image.originalPrompt ?? '', language: image.originalLanguage ?? '', chinese: image.chinesePrompt }
         : null,
@@ -92,6 +102,25 @@ function edit() {
   activeImageTab.value = String(images[0]?.position ?? 1)
   problem.value = ''
   notice.value = ''
+}
+
+function previewUrl(image: ImageEdit) {
+  const saved = savedImages.value.get(image.position)
+  const url = image.url.trim()
+  if (url === (saved?.remoteUrl ?? '')) return saved?.url
+  return image.width && image.height ? url : undefined
+}
+
+function updateImageLink(image: ImageEdit, value: string) {
+  if (value.trim() !== image.url.trim()) {
+    resetImageLink(image)
+    const original = savedImages.value.get(image.position)
+    if (original && value.trim() === (original.remoteUrl ?? '')) {
+      image.width = String(original.width)
+      image.height = String(original.height)
+    }
+  }
+  image.url = value
 }
 
 watch(data, (loaded) => {
@@ -132,15 +161,33 @@ async function updateCase(save: () => Promise<unknown>, message: string) {
 function save() {
   const values = draft.value
   if (!values) return
-  return updateCase(() => mutate(endpoint, 'PUT', {
-    ...values,
-    author: values.author || null,
-    model: values.model.key || values.model.name ? values.model : null,
-    prompt: { ...values.prompt, chinese: values.prompt.chinese || null },
-    images: values.images.map(image => ({
-      ...image, prompt: image.prompt ? { ...image.prompt, chinese: image.prompt.chinese || null } : null,
-    })),
-  }), '已保存案例。')
+  return updateCase(async () => {
+    const checked = await Promise.all(values.images.map(readImageLink))
+    const failed = checked.findIndex(result => !result)
+    if (failed >= 0) {
+      activeImageTab.value = String(values.images[failed]!.position)
+      editor.value?.showImages()
+      throw createError({ statusCode: 400, data: { detail: `请检查第 ${failed + 1} 张图片的链接或宽高。` } })
+    }
+    return mutate(endpoint, 'PUT', {
+      ...values,
+      author: values.author || null,
+      model: values.model.key || values.model.name ? values.model : null,
+      prompt: { ...values.prompt, chinese: values.prompt.chinese || null },
+      images: values.images.map((image) => {
+        const saved = savedImages.value.get(image.position)
+        const url = image.url.trim()
+        const width = Number(image.width)
+        const height = Number(image.height)
+        const resized = width !== saved?.width || height !== saved?.height || url !== (saved?.remoteUrl ?? '')
+        return {
+          position: image.position, alt: image.alt, remoteUrl: url || undefined,
+          width: resized ? width : undefined, height: resized ? height : undefined,
+          prompt: image.prompt ? { ...image.prompt, chinese: image.prompt.chinese || null } : null,
+        }
+      }),
+    })
+  }, '已保存案例。')
 }
 
 function decide(action: CaseReviewAction) {
@@ -189,7 +236,7 @@ function closeDialog(open: boolean) {
       <p class="break-words">{{ data?.entry.title }}</p>
       <p v-if="problem" class="mt-3 text-destructive" role="alert">{{ problem }}</p>
     </div>
-    <AdminCaseEditorForm v-else-if="draft && data" :form-id="editorId" v-model:image="activeImageTab" title="编辑案例"
+    <AdminCaseEditorForm v-else-if="draft && data" ref="editor" :form-id="editorId" v-model:image="activeImageTab" title="编辑案例"
                          :values="draft" :categories="categoryOptions" :problem="problem" :require-rights="requiresRights"
                          :allow-blank-original="!data.entry.originalPrompt.trim()" @save="save">
       <template #source>
@@ -206,8 +253,8 @@ function closeDialog(open: boolean) {
                        :key="image.position" :value="String(image.position)" :data-case-image="String(image.position)"
                        force-mount class="admin-case-image-panel">
             <div class="admin-stack">
-              <figure class="admin-case-image-preview">
-                <img :src="savedImages.get(image.position)?.url" :alt="image.alt" loading="lazy">
+              <figure v-if="previewUrl(image)" class="admin-case-image-preview">
+                <img :src="previewUrl(image)" :alt="image.alt" loading="lazy" referrerpolicy="no-referrer">
               </figure>
               <div class="admin-actions">
                 <UiButton type="button" variant="outline" size="sm" :disabled="index === 0" @click="moveImage(index, -1)">
@@ -219,6 +266,23 @@ function closeDialog(open: boolean) {
               </div>
             </div>
             <div class="admin-stack">
+              <ShadcnLabel class="admin-field grid">图片链接
+                <UiInput :model-value="image.url" type="url" maxlength="2048" placeholder="粘贴 HTTPS 链接可替换当前图片"
+                         :required="Boolean(savedImages.get(image.position)?.remoteUrl)" :disabled="busy"
+                         @update:model-value="updateImageLink(image, $event)" @blur="readImageLink(image)" />
+              </ShadcnLabel>
+              <div class="admin-form-grid">
+                <ShadcnLabel class="admin-field grid">宽度（像素）
+                  <UiInput :model-value="image.width" type="number" min="1" max="8192" :disabled="image.reading || busy"
+                           :required="Boolean(image.height || !image.url)" @update:model-value="image.width = String($event)" />
+                </ShadcnLabel>
+                <ShadcnLabel class="admin-field grid">高度（像素）
+                  <UiInput :model-value="image.height" type="number" min="1" max="8192" :disabled="image.reading || busy"
+                           :required="Boolean(image.width || !image.url)" @update:model-value="image.height = String($event)" />
+                </ShadcnLabel>
+              </div>
+              <p v-if="image.reading" class="text-xs text-muted-foreground" role="status">正在读取图片尺寸…</p>
+              <p v-else-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
               <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" required /></ShadcnLabel>
               <div class="admin-check">
                 <ShadcnCheckbox :id="editorId + '-prompt-' + image.position" :model-value="Boolean(image.prompt)"

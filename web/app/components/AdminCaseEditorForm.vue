@@ -15,6 +15,7 @@ const activeImage = defineModel<string>('image', { required: true })
 const emit = defineEmits<{ save: [] }>()
 const activeTab = ref('basic')
 const localProblem = ref('')
+defineExpose({ showImages: () => { activeTab.value = 'images' } })
 const tabs = [
   { value: 'basic', label: '基本资料' },
   { value: 'prompt', label: '作品提示词' },

@@ -9,8 +9,10 @@ import java.util.HashSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -195,7 +197,7 @@ class AdminCases {
                 WHERE case_id = ? ORDER BY id DESC LIMIT 40
                 """, new DataClassRowMapper<>(Review.class), id);
         var pictures = storedImages(id).stream().map(image -> new Picture(image.position(), image.altText(),
-                image.width(), image.height(), "/api/admin/cases/" + id + "/media/" + image.position(),
+                image.width(), image.height(), "/api/admin/cases/" + id + "/media/" + image.position(), image.remoteUrl(),
                 image.originalPrompt(), image.originalLanguage(), image.chinesePrompt())).toList();
         return new Detail(entry, tags, pictures, history, testMode.enabled());
     }
@@ -379,12 +381,21 @@ class AdminCases {
         for (var edit : edits) {
             var file = current.get(edit.position());
             var prompt = edit.prompt();
+            String remoteUrl = edit.remoteUrl() == null ? file.remoteUrl() : edit.remoteUrl().strip();
+            boolean replaced = !Objects.equals(remoteUrl, file.remoteUrl());
+            if (replaced) ImportFiles.validateRemoteAddress(remoteUrl);
+            if ((edit.width() == null) != (edit.height() == null) || (replaced && edit.width() == null)) {
+                throw invalid("请填写完整的图片宽高");
+            }
+            int width = edit.width() == null ? file.width() : edit.width();
+            int height = edit.height() == null ? file.height() : edit.height();
+            if (edit.width() != null && (long) width * height > 24_000_000) throw invalid("图片总像素最多 2400 万");
             db.update("""
                     INSERT INTO prompt_media
                         (case_id, position, storage_key, mime_type, remote_url, width, height, alt_text,
                          original_prompt, original_language, chinese_prompt)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, id, ++position, file.storageKey(), file.mimeType(), file.remoteUrl(), file.width(), file.height(),
+                    """, id, ++position, replaced ? null : file.storageKey(), replaced ? null : file.mimeType(), remoteUrl, width, height,
                     edit.alt(), prompt == null ? null : prompt.original(), prompt == null ? null : prompt.language(),
                     prompt == null ? null : prompt.chinese());
         }
@@ -412,7 +423,7 @@ class AdminCases {
     record Created(long id) {}
     record Deletion(int deleted) {}
     record DeleteSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids) {}
-    record Picture(int position, String alt, int width, int height, String url,
+    record Picture(int position, String alt, int width, int height, String url, String remoteUrl,
                    String originalPrompt, String originalLanguage, String chinesePrompt) {}
     record Review(String action, String note, String reviewedBy, LocalDateTime createdAt) {}
     record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history, boolean localTestMode) {}
@@ -422,7 +433,8 @@ class AdminCases {
                       String sourceDictKey, String sourceOverrideKey) {}
     record ReviewTarget(String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl, boolean hasMedia) {}
     record ImageEdit(@Min(1) int position, @NotBlank @Size(max = 180) String alt,
-                     @Valid ImportManifest.Prompt prompt) {}
+                     @Valid ImportManifest.Prompt prompt, @Size(max = 2048) String remoteUrl,
+                     @Min(1) @Max(8192) Integer width, @Min(1) @Max(8192) Integer height) {}
     record Edit(@NotBlank @Size(max = 180) String title,
                 @Size(max = 80) String sourceKey,
                 @NotBlank @Size(max = 2048) String sourceUrl,

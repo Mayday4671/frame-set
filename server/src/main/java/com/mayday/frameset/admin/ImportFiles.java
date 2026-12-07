@@ -106,7 +106,7 @@ class ImportFiles {
         }
     }
 
-    private static void validateRemoteAddress(String value) {
+    static void validateRemoteAddress(String value) {
         try {
             var url = URI.create(value);
             var host = url.getHost();

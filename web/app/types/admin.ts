@@ -75,6 +75,7 @@ export interface AdminCaseDetail {
     width: number
     height: number
     url: string
+    remoteUrl: string | null
     originalPrompt: string | null
     originalLanguage: string | null
     chinesePrompt: string | null

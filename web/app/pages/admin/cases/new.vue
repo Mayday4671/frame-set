@@ -1,28 +1,26 @@
 <script setup lang="ts">
 import { Plus, Upload } from '@lucide/vue'
 import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
+import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseFields, AdminOption, AdminPrompt } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useSeoMeta({ title: '新增案例', robots: 'noindex' })
 const emit = defineEmits<{ caseUpdated: [] }>()
 
-interface ImageInput {
+interface ImageInput extends AdminCaseImageSource {
   id: number
   file: File | null
   thumbnail: string | null
-  url: string
-  width: string
-  height: string
   alt: string
   prompt: AdminPrompt | null
-  reading: boolean
-  error: string
 }
 
 const route = useRoute()
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
+const { read: readImageLink, reset: resetImageLink } = useAdminCaseImageSize()
+const editor = useTemplateRef('editor')
 const formId = useId()
 const open = ref(true)
 const dialogReady = ref(false)
@@ -50,8 +48,17 @@ function blankImage(): ImageInput {
 }
 const images = reactive([blankImage()])
 const activeImageTab = ref('1')
-const imageTabs = computed(() => images.map(image => ({ key: String(image.id), src: image.thumbnail })))
+const imageTabs = computed(() => images.map(image => ({ key: String(image.id), src: previewUrl(image) })))
 const readingImage = computed(() => images.some(image => image.reading))
+
+function previewUrl(image: ImageInput) {
+  return image.thumbnail ?? (image.width && image.height ? image.url.trim() : null)
+}
+
+function updateImageLink(image: ImageInput, value: string) {
+  if (value.trim() !== image.url.trim()) resetImageLink(image)
+  image.url = value
+}
 
 function addImage() {
   const image = blankImage()
@@ -111,9 +118,8 @@ async function selectFile(image: ImageInput, event: Event) {
 function clearFile(image: ImageInput) {
   releaseThumbnail(image)
   image.file = null
-  image.width = ''
-  image.height = ''
-  image.error = ''
+  resetImageLink(image)
+  if (image.url.trim()) void readImageLink(image)
 }
 
 function close(value: boolean) {
@@ -137,6 +143,13 @@ async function save() {
 
   busy.value = true
   try {
+    const checked = await Promise.all(images.map(image => image.file !== null || readImageLink(image)))
+    const failed = checked.findIndex(result => !result)
+    if (failed >= 0) {
+      activeImageTab.value = String(images[failed]!.id)
+      editor.value?.showImages()
+      return
+    }
     requestId ??= crypto.randomUUID()
     const form = new FormData()
     const pictures = images.map((image, index) => {
@@ -184,7 +197,7 @@ async function save() {
 <template>
   <UiDialog v-if="dialogReady" :open="open" title="新增案例" panel-class="admin-case-dialog admin-case-dialog-editor"
             :close-on-outside="false" :close-on-esc="!busy" wide @update:open="close">
-    <AdminCaseEditorForm :form-id="formId" v-model:image="activeImageTab" title="新增案例"
+    <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" title="新增案例"
                          :values="values" :categories="categoryOptions" :problem="problem" @save="save">
       <template #source>
         <div class="admin-field">来源
@@ -203,8 +216,8 @@ async function save() {
                        :key="image.id" :value="String(image.id)" :data-case-image="String(image.id)"
                        force-mount class="admin-case-image-panel admin-case-image-panel-create">
             <div class="admin-stack">
-              <figure v-if="image.thumbnail" class="admin-case-image-preview">
-                <img :src="image.thumbnail" :alt="image.alt">
+              <figure v-if="previewUrl(image)" class="admin-case-image-preview">
+                <img :src="previewUrl(image) ?? undefined" :alt="image.alt" referrerpolicy="no-referrer">
               </figure>
               <input :id="formId + '-image-' + image.id" type="file" accept="image/jpeg,image/png" hidden
                      @change="selectFile(image, $event)">
@@ -217,19 +230,18 @@ async function save() {
                 <UiButton v-if="images.length > 1" type="button" variant="destructive-outline" size="sm"
                           :disabled="image.reading || busy" @click="removeImage(index)">移除图片</UiButton>
               </div>
-              <p v-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
-              <p v-if="image.file" class="break-words text-sm text-muted-foreground">{{ image.file.name }} · {{ image.width }} × {{ image.height }}</p>
+              <p v-if="image.file" class="break-words text-sm text-muted-foreground">{{ image.file.name }}</p>
             </div>
             <div class="admin-stack">
               <template v-if="!image.file">
-                <ShadcnLabel class="admin-field grid">图片链接 <UiInput v-model="image.url" type="url" placeholder="https://" maxlength="2048" required /></ShadcnLabel>
-                <div class="admin-form-grid">
-                  <ShadcnLabel class="admin-field grid">宽度 <UiInput :model-value="image.width" type="number" min="1" max="8192" required
-                                                                   @update:model-value="image.width = String($event)" /></ShadcnLabel>
-                  <ShadcnLabel class="admin-field grid">高度 <UiInput :model-value="image.height" type="number" min="1" max="8192" required
-                                                                   @update:model-value="image.height = String($event)" /></ShadcnLabel>
-                </div>
+                <ShadcnLabel class="admin-field grid">图片链接
+                  <UiInput :model-value="image.url" type="url" placeholder="https://" maxlength="2048" :disabled="busy" required
+                           @update:model-value="updateImageLink(image, $event)" @blur="readImageLink(image)" />
+                </ShadcnLabel>
               </template>
+              <p v-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
+              <p v-else-if="image.reading" class="text-xs text-muted-foreground" role="status">正在读取图片尺寸…</p>
+              <p v-else-if="image.width && image.height" class="text-xs text-muted-foreground">图片尺寸 {{ image.width }} × {{ image.height }} 像素</p>
               <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" placeholder="留空时使用作品标题" /></ShadcnLabel>
               <div class="admin-check">
                 <ShadcnCheckbox :id="formId + '-prompt-' + image.id" :model-value="Boolean(image.prompt)"

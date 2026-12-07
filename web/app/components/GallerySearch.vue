@@ -15,7 +15,8 @@ onMounted(() => { appleKeyboard.value = /Mac|iPhone|iPad/.test(navigator.platfor
 
 useEventListener('keydown', async (event) => {
   if (props.appearance !== 'toolbar' || previewSlug.value || event.defaultPrevented || event.isComposing) return
-  if (event.key.toLowerCase() !== 'k' || (!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey) return
+  if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey) return
+  if (typeof event.key !== 'string' || event.key.toLowerCase() !== 'k') return
   event.preventDefault()
   emit('shortcut')
   await nextTick()
