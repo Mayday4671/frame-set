@@ -13,6 +13,9 @@ interface UserSession {
   googleEnabled: boolean
 }
 
+/**
+ * 前台用户会话与认证操作 Composable（邮箱密码登录/注册、个人资料更新、CSRF 写请求封装）。
+ */
 export function useUserAuth() {
   const session = useState<UserSession | null>('user-session', () => null)
   const checkFailed = useState('user-session-check-failed', () => false)

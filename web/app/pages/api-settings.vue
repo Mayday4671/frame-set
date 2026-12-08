@@ -3,6 +3,11 @@ import { Check, ExternalLink, Eye, EyeOff, RotateCcw } from '@lucide/vue'
 import { SwitchRoot, SwitchThumb, useToastManager } from 'reka-ui'
 import { imageProviderDefault, imageProviderModelOptions, imageProviders, isImageProvider, type ImageApiProfile, type ImageProvider, type ImageTransfer } from '#shared/utils/imageProviders'
 
+/**
+ * 前台 AI 生图 API 接口配置页面（/api-settings）。
+ * 支持 6 家生图服务商端点/模型/ComfyUI 工作流配置、参考图传输方式与服务端代理开关及实时连通性测试；
+ * API 密钥仅保存在当前标签页会话内存中，不写入 localStorage。
+ */
 useSeoMeta({ title: 'API 接口配置' })
 const route = useRoute()
 const { provider, transfer, proxy, profiles, profileFor, keyFor, save: storeSettings } = useImageApiConfig()

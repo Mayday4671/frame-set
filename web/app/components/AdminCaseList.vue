@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Download, FileText, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
-import { useToastManager } from 'reka-ui'
-import type { AdminCaseDeletion, AdminCaseSummary, AdminOption, AdminPage, CaseReviewAction, CaseStatus } from '~/types/admin'
+import type { CaseListAction } from '~/components/AdminCaseActionDialog.vue'
+import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/types/admin'
 
-type ListAction = CaseReviewAction | 'delete'
-
+/**
+ * 后台案例管理与纯提示词管理共用的列表工作区组件。
+ * 负责 URL 查询参数双向同步、状态/分类/来源/关键词筛选、表格与画廊视图切换、多选批量操作及分页导出。
+ */
 interface CaseFilters {
   localTestMode: boolean
   categories: AdminOption[]
@@ -79,9 +81,7 @@ const { data, error, status: loadStatus, refresh } = useAdminRead<AdminPage<Admi
 })
 const { data: filters, error: filterError, refresh: refreshFilters } = useAdminRead<CaseFilters>('/api/admin/cases/filters', { promptOnly })
 const { prefetch } = useAdminReadCache()
-const { mutate } = useAdminAuth()
 const { download, exporting } = useAdminExport()
-const { add: notify } = useToastManager()
 
 async function refreshList() {
   await Promise.all([refresh(), refreshFilters()])
@@ -117,11 +117,9 @@ function preloadCase(id: number) {
 const failedCovers = reactive(new Set<number>())
 const checkedIds = ref(new Set<number>())
 const actionOpen = ref(false)
-const pendingAction = ref<ListAction>('delete')
+const pendingAction = ref<CaseListAction>('delete')
 const actionTargets = ref<AdminCaseSummary[]>([])
 const actionBusy = ref(false)
-const actionError = ref('')
-const actionNote = ref('')
 const rows = computed(() => data.value?.items ?? [])
 const localTestMode = computed(() => filters.value?.localTestMode === true)
 const actionsFor = (status: CaseStatus) => filters.value ? caseReviewActions(status, localTestMode.value) : []
@@ -132,23 +130,12 @@ const selectedReviewActions = computed(() => caseReviewOrder.map(action => ({
   action,
   targets: selectedRows.value.filter(row => actionsFor(row.status).includes(action)),
 })).filter(item => item.targets.length))
-const actionLabel = computed(() => pendingAction.value === 'delete' ? '删除' : caseActionLabel(pendingAction.value, localTestMode.value))
-const actionTitle = computed(() => actionTargets.value.length === 1
-  ? `${actionLabel.value}${entryName.value}` : `${actionLabel.value} ${actionTargets.value.length} 件${entryName.value}`)
-const publicationPage = computed(() => promptOnly.value ? '纯提示词栏目' : '图库')
-const actionDescription = computed(() => ({
-  delete: '删除后，关联的收藏、反馈和审核记录会一并移除。',
-  submit: '所选案例将进入待审核。',
-  publish: localTestMode.value ? `所选内容将在本地测试${publicationPage.value}展示。` : `审核通过后，所选内容将在公开${publicationPage.value}展示。`,
-  reject: '驳回原因会记入每件案例的审核记录。',
-  republish: `所选内容将重新在公开${publicationPage.value}展示。`,
-  withdraw: `所选内容将从公开${publicationPage.value}下架。`,
-})[pendingAction.value])
 
-function actionVariant(action: ListAction) {
+function actionVariant(action: CaseListAction) {
   return action === 'delete' || action === 'withdraw' || action === 'reject' ? 'destructive-outline' : 'outline'
 }
 
+// 筛选条件或分页变化时清空当前勾选，避免误操作上一页遗留的 ID。
 watch([status, category, source, sourceKey, q, page, pageSize], () => { checkedIds.value = new Set() })
 
 function checkRow(id: number, checked: boolean | 'indeterminate') {
@@ -162,48 +149,16 @@ function checkPage(checked: boolean | 'indeterminate') {
   checkedIds.value = new Set(checked === true ? rows.value.map(row => row.id) : [])
 }
 
-function confirmAction(action: ListAction, targets: AdminCaseSummary[]) {
+function confirmAction(action: CaseListAction, targets: AdminCaseSummary[]) {
   if (actionBusy.value || !targets.length || loadStatus.value === 'pending') return
   pendingAction.value = action
   actionTargets.value = targets.slice()
-  actionError.value = ''
-  actionNote.value = ''
   actionOpen.value = true
 }
 
-function setActionOpen(open: boolean) {
-  if (!actionBusy.value) actionOpen.value = open
-}
-
-async function performAction() {
-  const ids = actionTargets.value.map(item => item.id)
-  const action = pendingAction.value
-  const note = actionNote.value.trim() || null
-  if (actionBusy.value || !ids.length || (action === 'reject' && !note)) return
-  actionBusy.value = true
-  actionError.value = ''
-  try {
-    let count = ids.length
-    if (action === 'delete') {
-      const result = ids.length === 1
-        ? await mutate<AdminCaseDeletion>(`/api/admin/cases/${ids[0]}`, 'DELETE')
-        : await mutate<AdminCaseDeletion>('/api/admin/cases/bulk-delete', 'POST', { ids })
-      count = result.deleted
-    } else if (ids.length === 1) {
-      await mutate(`/api/admin/cases/${ids[0]}/review`, 'POST', { action, note })
-    } else {
-      const result = await mutate<{ updated: number }>('/api/admin/cases/bulk-review', 'POST', { ids, decision: { action, note } })
-      count = result.updated
-    }
-    for (const id of ids) checkedIds.value.delete(id)
-    actionOpen.value = false
-    notify({ status: 'success', title: count ? `已${actionLabel.value} ${count} 件案例` : '所选案例已删除' })
-    await Promise.all([refreshList(), refreshNuxtData('admin-shell-counts')])
-  } catch (error) {
-    actionError.value = adminErrorMessage(error, '操作未完成，请刷新列表后重试。')
-  } finally {
-    actionBusy.value = false
-  }
+async function handleActionCompleted(ids: number[]) {
+  for (const id of ids) checkedIds.value.delete(id)
+  await Promise.all([refreshList(), refreshNuxtData('admin-shell-counts')])
 }
 
 function coverUrl(item: AdminCaseSummary) {
@@ -404,32 +359,9 @@ function exportCases(selected?: AdminCaseSummary[]) {
             </ShadcnTableCell>
           </ShadcnTableRow>
         </UiTable>
-        <ul v-else class="case-gallery" aria-label="案例画廊">
-          <li v-for="item in data.items" :key="item.id">
-            <ShadcnCheckbox class="case-gallery-check" :model-value="checkedIds.has(item.id)" :aria-label="`选择 ${item.title}`"
-                            :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkRow(item.id, $event)" />
-            <NuxtLink :to="caseLink(item.id)" class="case-gallery-card" aria-haspopup="dialog"
-                      :data-selected="checkedIds.has(item.id)"
-                      @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)">
-              <div class="case-gallery-cover">
-                <p v-if="item.promptOnly" class="line-clamp-5 p-3 text-sm leading-relaxed text-muted-foreground break-words">{{ item.originalPrompt }}</p>
-                <img v-else-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
-                     alt="" loading="lazy" @error="failedCovers.add(item.id)">
-                <span class="admin-source-chip case-source" :title="item.sourceName">
-                  <UploadCloud v-if="item.sourceType === 'IMPORTED'" aria-hidden="true" />
-                  <span>{{ item.sourceName || '—' }}</span>
-                </span>
-              </div>
-              <div class="case-gallery-body">
-                <strong :title="item.title">{{ item.title }}</strong>
-                <div class="case-gallery-meta">
-                  <span :title="item.modelName ?? undefined">{{ item.promptOnly ? '纯提示词' : item.modelName || '—' }}</span>
-                  <AdminCaseStatus :status="item.status" />
-                </div>
-              </div>
-            </NuxtLink>
-          </li>
-        </ul>
+        <AdminCaseGalleryGrid v-else :items="data.items" :checked-ids="checkedIds" :failed-covers="failedCovers"
+                              :disabled="actionBusy || loadStatus === 'pending'" :case-link="caseLink" :cover-url="coverUrl"
+                              @toggle="checkRow" @preload="preloadCase" @cover-error="failedCovers.add($event)" />
       </template>
       <AdminEmptyState v-else :title="hasFilters ? `暂无符合筛选条件的${entryName}` : `暂无${entryName}`">
         <UiButton v-if="hasFilters" type="button" variant="outline" size="sm" @click="clearFilters">清除筛选</UiButton>
@@ -442,22 +374,9 @@ function exportCases(selected?: AdminCaseSummary[]) {
                     @auto-size="useFittedPageSize" />
     </UiCard>
   </div>
-  <UiDialog :open="actionOpen" :title="actionTitle" :description="actionDescription"
-            :close-on-esc="!actionBusy" :close-on-outside="!actionBusy" @update:open="setActionOpen">
-    <p v-if="actionTargets.length === 1" class="mt-4 break-words text-sm">{{ actionTargets[0]?.title }}</p>
-    <ShadcnLabel v-if="pendingAction === 'reject'" class="mt-4 grid gap-2">驳回原因
-      <UiTextarea :model-value="actionNote" :disabled="actionBusy" maxlength="1000" rows="3" required
-                  @update:model-value="actionNote = $event ?? ''" />
-    </ShadcnLabel>
-    <p v-if="actionError" class="mt-3 text-sm text-destructive" role="alert">{{ actionError }}</p>
-    <template #footer>
-      <UiButton type="button" variant="outline" :disabled="actionBusy" @click="setActionOpen(false)">取消</UiButton>
-      <UiButton type="button" :variant="actionVariant(pendingAction) === 'destructive-outline' ? 'destructive' : 'default'"
-                :disabled="actionBusy || (pendingAction === 'reject' && !actionNote.trim())" @click="performAction">
-        {{ actionBusy ? '正在处理…' : `确认${actionLabel}` }}
-      </UiButton>
-    </template>
-  </UiDialog>
+  <AdminCaseActionDialog v-model:open="actionOpen" :action="pendingAction" :targets="actionTargets"
+                         :entry-name="entryName" :prompt-only="promptOnly" :local-test-mode="localTestMode"
+                         @busy="actionBusy = $event" @completed="handleActionCompleted" />
 </template>
 
 <style scoped>
@@ -640,8 +559,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
   background: var(--muted);
 }
 
-.case-thumb img,
-.case-gallery-cover img {
+.case-thumb img {
   display: block;
   width: 100%;
   height: 100%;
@@ -652,8 +570,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
   min-width: 0;
 }
 
-.case-work-title,
-.case-gallery-body strong {
+.case-work-title {
   font-size: 13px;
   font-weight: 600;
 }
@@ -661,9 +578,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
 .case-work-title,
 .case-prompt,
 .case-model,
-.case-source span,
-.case-gallery-body strong,
-.case-gallery-meta > span:first-child {
+.case-source span {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -712,92 +627,10 @@ function exportCases(selected?: AdminCaseSummary[]) {
   height: 12px;
 }
 
-.case-gallery {
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr));
-  align-content: start;
-  gap: 14px;
-  padding: 14px;
-  overflow: auto;
-}
-
-.case-gallery li {
-  position: relative;
-  min-width: 0;
-}
-
-.case-gallery-check {
-  position: absolute;
-  z-index: 1;
-  top: 8px;
-  right: 8px;
-  width: 22px;
-  height: 22px;
-  background: var(--card);
-}
-
-.case-gallery-card {
-  display: block;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--card);
-}
-
-.case-gallery-card:hover { background: var(--muted); }
-.case-gallery-card[data-selected='true'] { background: var(--selected); }
-
-.case-gallery-card:focus-visible {
-  outline-offset: 2px;
-}
-
-.case-gallery-cover {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  background: var(--muted);
-}
-
-.case-gallery-cover .case-source {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  max-width: calc(100% - 46px);
-  background: var(--card);
-}
-
-.case-gallery-body {
-  display: grid;
-  gap: 5px;
-  padding: 10px 12px;
-}
-
-.case-gallery-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  color: var(--muted-foreground);
-  font-size: 11px;
-}
-
-.case-loading {
-  padding: 30px 14px;
-  color: var(--muted-foreground);
-  text-align: center;
-}
-
 @media (min-width: 1080px) {
   .case-chip-group + .case-chip-group {
     padding-left: 16px;
     border-left: 1px solid var(--border);
-  }
-}
-
-@media (min-width: 1250px) {
-  .case-gallery {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 

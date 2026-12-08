@@ -1,5 +1,10 @@
 import { allowsImageApiProxy, isImageProvider } from '#shared/utils/imageProviders'
 
+/**
+ * AI 合成台服务商同源代理（/api/studio/provider）。
+ * <p>用于绕开浏览器 CORS 限制将用户自备密钥转发到受支持生图服务商：
+ * 严格校验目标主机与路径白名单、禁用重定向防 SSRF、限制请求体上限 64 MB，并且不缓存任何响应。</p>
+ */
 export default defineEventHandler(async (event) => {
   const { provider, target } = getQuery(event)
   const method = getMethod(event)

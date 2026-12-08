@@ -1,5 +1,9 @@
 type CardPosition = { insetInlineStart: string; top: string }
 
+/**
+ * 响应式瀑布流绝对定位布局 Hook。
+ * 读取容器 CSS 变量 `--gallery-columns` 与 `--gallery-gap`，配合 ResizeObserver + requestAnimationFrame 将每张卡片放入当前最矮列。
+ */
 export function useGalleryMasonry(container: Readonly<Ref<HTMLElement | null>>, entries: () => readonly unknown[]) {
   const placement = shallowRef<{ height: number; cards: Map<string, CardPosition> }>()
   const selector = ':scope > [data-gallery-card]'

@@ -1,5 +1,6 @@
 import type { ReferenceImage, ReferenceLibrary, ReferenceVariant, ReferenceView } from '~/types/reference'
 
+/** 三大参考图库元信息配置（导航、标题、引导文案共用） */
 export const referenceLibraries = [
   { key: 'pose', name: '动作姿势', navLabel: '动作姿势库', short: '姿势', description: '按动作和镜头角度检索，切换白模和深度图。' },
   { key: 'costume', name: '服装穿搭', navLabel: '服装穿搭库', short: '服装', description: '按风格、场景、单品和配色挑选一套造型。' },

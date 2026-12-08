@@ -7,12 +7,19 @@ interface CsrfToken {
   token: string
 }
 
+/**
+ * 管理后台认证态与受保护写请求 Composable。
+ * 统一处理身份探测（30 秒后台静默防抖）、CSRF 令牌获取以及写操作后关联只读缓存的精确失效。
+ */
 export function useAdminAuth() {
   const identity = useState<AdminIdentity | null>('admin-identity', () => null)
   const checkedAt = useState('admin-identity-checked-at', () => 0)
   const request = useRequestFetch()
   const cache = useAdminReadCache()
 
+  /**
+   * 校验当前管理员登录态；`background = true` 时 30 秒内跳过重复探测，且不因短暂网络波动清掉已有态。
+   */
   async function check(background = false) {
     const previousIdentity = identity.value
     if (background && Date.now() - checkedAt.value < 30_000) return
@@ -32,6 +39,9 @@ export function useAdminAuth() {
     }
   }
 
+  /**
+   * 发起需要 CSRF 校验的后台写请求，并在成功后按受影响业务域自动失效客户端只读缓存。
+   */
   async function mutate<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: URLSearchParams | FormData | object) {
     const { headerName, token } = await request<CsrfToken>('/api/admin/auth/csrf', { retry: 0 })
     const result = await request<T>(path, {

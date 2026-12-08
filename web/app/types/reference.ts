@@ -1,7 +1,11 @@
+/** 三大参考图库标识：动作姿势 / 服装穿搭 / 人像发型 */
 export type ReferenceLibrary = 'pose' | 'costume' | 'portrait'
+/** 参考图变体类型：原参考图 / 素体白模 / 深度图 */
 export type ReferenceVariant = 'reference' | 'mannequin' | 'depth'
+/** 拍摄机位视角枚举 */
 export type ReferenceView = 'front' | 'top' | 'low' | 'side' | 'three-quarter' | 'back'
 
+/** 单张参考素材配图元数据 */
 export interface ReferenceImage {
   url: string
   thumbnailUrl?: string | null

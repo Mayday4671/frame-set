@@ -4,6 +4,10 @@ import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseFields, AdminOption, AdminPrompt } from '~/types/admin'
 
+/**
+ * 后台手动新增案例与纯提示词弹窗页（/admin/cases/new 与 /admin/prompts/new 共用）。
+ * 支持 X/Twitter 帖子链接一键解析预填、本地图片或远程 HTTPS 直链校验及逐图独立提示词录入。
+ */
 definePageMeta({
   layout: 'admin',
   middleware: ['admin-auth', (route) => {

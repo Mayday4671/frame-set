@@ -1,3 +1,6 @@
+/**
+ * 支持的生图服务商默认配置表（客户端设置页与 Nuxt 服务端代理共享此定义）。
+ */
 export const imageProviders = {
   gemini: {
     label: 'Google Gemini',
@@ -86,6 +89,7 @@ export function isImageProvider(value: string): value is ImageProvider {
   return Object.hasOwn(imageProviders, value)
 }
 
+/** 允许 Nuxt 服务端代理转发的各服务商接口路径白名单（按 HTTP 方法精确匹配） */
 const routes: Partial<Record<ImageProvider, { GET: RegExp; POST: RegExp }>> = {
   gemini: { GET: /^\/v1beta\/models(?:\/[\w.-]+)?$/, POST: /^\/v1beta\/models\/[\w.-]+:generateContent$/ },
   openai: { GET: /^\/v1\/models$/, POST: /^\/v1\/images\/edits$/ },
@@ -94,6 +98,9 @@ const routes: Partial<Record<ImageProvider, { GET: RegExp; POST: RegExp }>> = {
   pixai: { GET: /^\/v2\/(?:generation-model\/[\w-]+\/size-config|task\/[\w-]+)$/, POST: /^\/(?:v1\/media\/upload|v2\/image\/create)$/ },
 }
 
+/**
+ * SSRF 防护校验：仅放行官方 HTTPS 域名（含百炼国际/区域域名）及白名单 API 路径，禁止携带端口、查询串与凭据。
+ */
 export function allowsImageApiProxy(provider: ImageProvider, url: URL, method: 'GET' | 'POST') {
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.port) return false
   const official = url.origin === new URL(imageProviders[provider].endpoint).origin
@@ -101,6 +108,9 @@ export function allowsImageApiProxy(provider: ImageProvider, url: URL, method: '
   return (official || qwenRegion) && !!routes[provider]?.[method].test(url.pathname)
 }
 
+/**
+ * 校验参考图 URL 是否属于受信任的托管参考图库图片路径，用于限制服务端中转接口的抓取范围。
+ */
 export function isHostedReferenceImage(url: URL) {
   return url.origin === 'https://ai-pose-gallery.anhao.app'
     && /^\/(?:img|thumbs)\/.+\.(?:png|jpe?g|webp)$/i.test(url.pathname)

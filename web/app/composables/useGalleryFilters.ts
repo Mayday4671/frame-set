@@ -24,6 +24,7 @@ function filtersFromQuery(query: LocationQuery = {}): GalleryFilters {
   }
 }
 
+/** 公开图库筛选条件状态（与 URL 查询参数保持同步，多选模型/标签去重并排序） */
 export function useGalleryFilters() {
   const filters = useState<{ queryKey: string; selection: GalleryFilters } | null>('gallery-filters', () => null)
 

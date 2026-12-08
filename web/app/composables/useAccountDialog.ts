@@ -1,3 +1,4 @@
+/** 控制前台登录/账号设置弹窗开关与 Google OAuth 回调错误提示 */
 export function useAccountDialog() {
   const open = useState('account-dialog-open', () => false)
   const googleError = useState<string | null>('account-dialog-google-error', () => null)

@@ -2,6 +2,10 @@ const storageKey = 'frameset:favorites'
 const legacyKey = 'frame-set-favorites'
 const validSlug = /^[a-z0-9-]{1,120}$/
 
+/**
+ * 前台收藏同步 Composable。
+ * 未登录时读写 localStorage（兼容旧版 key），登录后自动按每批 100 条把本地收藏合并入账号并清理已入库的本地项。
+ */
 export function useFavorites() {
   const slugs = useState<string[]>('favorite-slugs', () => [])
   const guestSlugs = useState<string[]>('guest-favorite-slugs', () => [])
@@ -36,6 +40,9 @@ export function useFavorites() {
     }
   }
 
+  /**
+   * 同步当前会话与收藏列表：切换登录账号或退出时自动重置内存态并执行访客收藏合并。
+   */
   async function sync() {
     if (busy.value) return
     busy.value = true
@@ -72,6 +79,9 @@ export function useFavorites() {
     }
   }
 
+  /**
+   * 切换单件作品收藏状态，或不传 slug 时清空全部收藏。
+   */
   async function update(slug?: string) {
     if (!ready.value || busy.value) return false
     const id = user.value?.id ?? null

@@ -1,9 +1,11 @@
 import type { H3Event } from 'h3'
 
+/** 后台认证相关 Cookie 名称定义 */
 const accessCookie = 'FRAMESET_ADMIN_ACCESS'
 const refreshCookie = 'FRAMESET_ADMIN_REFRESH'
 const csrfCookie = 'FRAMESET_ADMIN_CSRF'
 const authCookies = new Set([accessCookie, refreshCookie, csrfCookie])
+/** 按 Refresh Token 去重同进程内并发续期请求，避免瞬时多请求重复冲击后端刷新接口 */
 const pendingRenewals = new Map<string, Promise<string[]>>()
 
 class RenewalResponseError extends Error {
@@ -12,12 +14,15 @@ class RenewalResponseError extends Error {
   }
 }
 
+/**
+ * 解析 JWT payload 的 exp 字段，判断 Access Token 是否已过期或在 5 秒内即将过期。
+ * 仅用于决定是否触发续期，真正的签名与权限校验仍由 Spring Security 完成。
+ */
 function accessExpiresSoon(access: string | undefined) {
   if (!access) return true
   const segments = access.split('.')
   if (segments.length !== 3 || segments.some(segment => !segment)) return true
   try {
-    // This only schedules renewal. Spring Security validates the JWT for every protected request.
     const payload = atob(segments[1]!.replace(/-/g, '+').replace(/_/g, '/'))
     const claims = JSON.parse(payload) as { exp?: number } | null
     return typeof claims?.exp !== 'number' || claims.exp * 1000 <= Date.now() + 5000
@@ -70,8 +75,11 @@ async function refreshOnce(base: string, cookie: string, signal: AbortSignal) {
   return [...csrfCookies.filter(cookie => !names.has(cookieName(cookie))), ...refreshed]
 }
 
+/**
+ * 执行两阶段后台令牌续期（先拉取 CSRF Token，再带 Refresh Cookie 调用 /api/admin/auth/refresh），
+ * 最多尝试两次（8 秒 / 12 秒预算），利用后端 15 秒刷新宽限期保证重试安全。
+ */
 async function exchangeRefreshToken(base: string, cookie: string) {
-  // Spring returns the same successor token when a refresh is repeated within its rotation grace period.
   for (const timeout of [8_000, 12_000]) {
     try {
       return await refreshOnce(base, cookie, AbortSignal.timeout(timeout))
@@ -84,6 +92,9 @@ async function exchangeRefreshToken(base: string, cookie: string) {
   throw createError({ statusCode: 503, statusMessage: 'Admin token renewal unavailable' })
 }
 
+/**
+ * 当请求携带 Refresh Cookie 且 Access Cookie 缺失或即将过期时，静默换发新令牌并同步回写请求头与响应 Set-Cookie。
+ */
 export async function renewAdminCookies(event: H3Event, base: string) {
   const refresh = getCookie(event, refreshCookie)
   if (!refresh || !accessExpiresSoon(getCookie(event, accessCookie))) return []
@@ -106,13 +117,16 @@ export async function renewAdminCookies(event: H3Event, base: string) {
     return issued
   }
   const updated = mergeAdminCookies(cookie, issued)
-  // H3's proxy uses the Node headers. Nuxt's SSR fetches use the normalized Headers object.
+  // 同步更新 Node 原始请求头（供 proxyRequest 转发）与标准 Headers（供 Nuxt SSR $fetch 使用）。
   event.node.req.headers.cookie = updated
   event.headers.set('cookie', updated)
   for (const value of issued) appendResponseHeader(event, 'set-cookie', value)
   return issued
 }
 
+/**
+ * 代理响应若覆盖了 Set-Cookie 头，补回本次续期签发但上游业务接口未下发的认证 Cookie。
+ */
 export function preserveAdminRenewalCookies(event: H3Event, response: Response, issued: string[]) {
   const upstreamCookies = response.headers.getSetCookie()
   if (!upstreamCookies.length) return

@@ -4,11 +4,13 @@ import type { MaybeRefOrGetter } from 'vue'
 type Query = Record<string, MaybeRefOrGetter<string | number | boolean | null | undefined>>
 type CachedRead = { value?: unknown; until: number; pending?: Promise<unknown>; controller?: AbortController }
 
+/** 客户端后台只读接口缓存有效期（45 秒）与最大条目数（LRU 淘汰） */
 const cacheLifetime = 45_000
 const cacheLimit = 40
 const keyPrefix = 'admin-read:'
 const clientCaches = new WeakMap<NuxtApp, Map<string, CachedRead>>()
 
+/** 将查询参数按键名排序并过滤空值，生成稳定的缓存键 URL */
 function requestUrl(path: string, query?: MaybeRefOrGetter<Query>) {
   const entries = Object.entries(query ? toValue(query) : {}).sort(([left], [right]) => left.localeCompare(right))
   const params = new URLSearchParams()
@@ -20,6 +22,9 @@ function requestUrl(path: string, query?: MaybeRefOrGetter<Query>) {
   return suffix ? `${path}?${suffix}` : path
 }
 
+/**
+ * 后台客户端只读请求缓存管理器（按 NuxtApp 实例隔离）：支持并发请求去重、悬停预取与按前缀失效并中止在途请求。
+ */
 export function useAdminReadCache() {
   const app = useNuxtApp()
   const request = useRequestFetch()
@@ -94,6 +99,9 @@ export function useAdminReadCache() {
   return { cached: hydrate, invalidate, prefetch, read }
 }
 
+/**
+ * 带 45 秒短期缓存与主动刷新的后台只读数据加载 Hook。
+ */
 export function useAdminRead<T>(path: string, query?: MaybeRefOrGetter<Query>) {
   const cache = useAdminReadCache()
   const url = computed(() => requestUrl(path, query))

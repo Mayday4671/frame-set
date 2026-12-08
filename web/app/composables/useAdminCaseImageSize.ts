@@ -39,6 +39,9 @@ function readDimensions(url: string): Promise<{ width: number; height: number }>
   })
 }
 
+/**
+ * 后台手动录入/编辑案例时探测远程 HTTPS 图片自然宽高的工具（单图 8 秒超时、像素上限 2400 万，并防并发覆盖）。
+ */
 export function useAdminCaseImageSize() {
   const pending = new WeakMap<AdminCaseImageSource, Promise<boolean>>()
 

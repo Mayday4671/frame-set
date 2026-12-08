@@ -5,6 +5,10 @@ import { imageProviderModelOptions, imageProviders, isImageProvider, type ImageP
 import type { ReferenceItem, ReferenceLibrary } from '~/types/reference'
 import type { CharacterStyle } from '~/utils/characterPrompt'
 
+/**
+ * AI 角色合成台页面（/references/studio）。
+ * 将三大参考图库（人像/服装/姿势）配方自动编排为角色提示词，并支持按用户自备 API 密钥调用 6 家生图服务商生成与历史对比。
+ */
 type GeneratedEntry = NonNullable<ReturnType<typeof imageEditResult>> & {
   id: number
   createdAt: string
@@ -97,6 +101,7 @@ function selectModel(value: string) {
   }
 }
 
+/** 切换画风预设时仅原地替换提示词的风格段落，尽量保留用户的手工编辑 */
 function selectStyle(value: string) {
   const next = styleOptions.find(option => option.value === value)
   if (!next || next.value === styleKey.value || generating.value) return
@@ -135,6 +140,9 @@ function cancelGeneration() {
   notify({ status: 'default', title: '已取消本次生成' })
 }
 
+/**
+ * 发起多参考图角色合成请求（单次总超时 180 秒，支持手动取消），成功后保留最近 8 条会话内生成历史。
+ */
 async function generate() {
   if (!canGenerate.value) return
   const endpoint = apiEndpoint.value

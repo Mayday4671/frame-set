@@ -4,6 +4,9 @@ function isLoopback(url: URL) {
   return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
 }
 
+/**
+ * 规范化生图接口地址：仅允许 HTTPS 或本机回环 HTTP（如本地 ComfyUI），剔除末尾斜杠并拒绝凭据/查询串。
+ */
 export function normalizeImageApiEndpoint(value: string) {
   try {
     const url = new URL(value.trim())
@@ -23,6 +26,9 @@ function imageUrl(value: string) {
   return url
 }
 
+/**
+ * 读取参考图为 Blob（托管外链自动经由同源代理绕过 CORS），并校验图片类型与 15 MB 体积上限。
+ */
 export async function referenceImageBlob(value: string, signal: AbortSignal) {
   const url = imageUrl(value)
   const current = new URL(window.location.href)
@@ -39,6 +45,9 @@ export async function referenceImageBlob(value: string, signal: AbortSignal) {
   return blob
 }
 
+/**
+ * 将参考图转为模型可消费的输入格式：允许直传公网 URL 时原样返回，否则读取为 Data URL（Base64）。
+ */
 export async function referenceImageInput(value: string, signal: AbortSignal, useFile = false) {
   const url = imageUrl(value)
   if (!useFile && url.origin !== window.location.origin && !isLoopback(url)) return url.href
@@ -74,6 +83,9 @@ export interface ImageApiTransport {
   signal: AbortSignal
 }
 
+/**
+ * 发起生图服务商 HTTP 请求：启用代理且命中白名单时经由 `/api/studio/provider` 转发，否则浏览器直连。
+ */
 export async function requestImageApi<T>(connection: ImageApiTransport, address: string, body?: BodyInit) {
   const { provider, key, proxy, signal } = connection
   const headers = new Headers()

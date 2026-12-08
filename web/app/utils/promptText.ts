@@ -1,20 +1,27 @@
+/** 结构化 JSON 提示词拍平后的段落表示 */
 interface PromptParagraph {
   heading?: string
   body: string
 }
 
+/** 提示词可读化渲染结果（同时提供纯文本副本与结构化段落） */
 export interface PromptPresentation {
   text: string
   paragraphs: PromptParagraph[]
 }
 
+/** 识别包裹 JSON 的 Markdown 代码块围栏 */
 const jsonFence = /^\x60{3}(?:[ \t]*json\b)?[ \t]*\r?\n?([\s\S]*?)\x60{3}$/i
+/** 识别开头的 "json:" 前缀标签 */
 const jsonLabel = /^json\b\s*:?\s*(?=[{\[])/i
+/** 清理部分外部导入来源残留的特定高亮 <span> 标签 */
 const importSpans = /<\/?span(?: class="bg-blue-200 text-blue-800 px-1\.5 py-\[1px\] border border-black font-bold")?>/g
+/** 仅作为外层包装容器的键名集合，展开时直接穿透其子节点 */
 const containers = new Set([
   'generative specification', 'generation request', 'image generation prompt',
   'image request', 'creative prompt', 'prompt data', 'prompt',
 ])
+/** 正文类字段名集合，渲染时省略字段前缀直接作为自然段落输出 */
 const proseFields = new Set(['description', 'details', 'prompt', 'text prompt', 'positive prompt', 'final prompt'])
 
 const englishLabels: Record<string, string> = {
@@ -149,18 +156,23 @@ const chinesePhrases: Record<string, string> = {
   title: '主题为',
 }
 
+/**
+ * 解析单段 JSON 文本；借助 reviver 的 `context.source` 保留原始数字字面量（防止大种子号或小数精度丢失）。
+ */
 function parseDocument(source: string): unknown {
   return JSON.parse(source, (_key, value: unknown, context?: { source?: string }) =>
     typeof value === 'number' ? context?.source ?? String(value) : value,
   )
 }
 
+/**
+ * 容错解析单段或多段拼接的 JSON 提示词；若末尾缺少闭合括号会自动补齐并校验结构完整性。
+ */
 function parseDocuments(source: string): unknown[] {
   try {
     return [parseDocument(source)]
   } catch {
-    // Some imports concatenate variants or omit the last closing delimiter.
-    // Validate every complete paragraph source before using any of its fields.
+    // 部分导入来源会拼接多个 JSON 变体或截断末尾闭合括号，以下按括号栈逐段切分并做严格校验。
   }
 
   const documents: unknown[] = []
@@ -273,6 +285,12 @@ function paragraphsFrom(value: unknown, chinese: boolean): PromptParagraph[] {
   return paragraphs
 }
 
+/**
+ * 将结构化 JSON 提示词转换为易读的中/英文自然语言段落；非 JSON 或解析失败时原样回退，绝不猜测改写原文。
+ *
+ * @param text     原始提示词文本
+ * @param language 提示词语种（以 `zh` 开头时按中文标签与连接短语输出）
+ */
 export function presentPrompt(text: string, language: string): PromptPresentation {
   const trimmed = text.trim()
   const unwrapped = trimmed.startsWith('<span') && trimmed.endsWith('</span>')
@@ -291,7 +309,7 @@ export function presentPrompt(text: string, language: string): PromptPresentatio
       }
     }
   } catch {
-    // Preserve the source when its structure cannot be read without guessing.
+    // 解析失败时原样保留源文本，避免错误拆解破坏用户可复制的提示词。
   }
   return { text, paragraphs: [] }
 }

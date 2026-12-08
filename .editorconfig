@@ -1,0 +1,21 @@
+# 帧集（FrameSet）编辑器基础格式规范
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{java,xml}]
+indent_size = 4
+
+[*.{yml,yaml,json,ts,tsx,js,mjs,vue,css,scss}]
+indent_size = 2
+
+[*.sql]
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false

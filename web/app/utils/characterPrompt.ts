@@ -3,8 +3,10 @@ import { referenceViewNames } from './referenceGallery'
 
 type CharacterReference = { item: ReferenceItem; image: ReferenceImage }
 
+/** 合成台参考图固定拼接顺序：人像定脸 → 服装定穿搭 → 姿势定动作与构图 */
 export const characterReferenceOrder = ['portrait', 'costume', 'pose'] as const satisfies readonly ReferenceLibrary[]
 
+/** 合成台内置的成图风格预设 */
 export const characterStylePresets = [
   {
     value: 'realistic', label: '写实人像', output: '写实人像照片',
@@ -87,6 +89,9 @@ function styleSection(style: CharacterStyle) {
   return `成图风格\n${style.direction}输出单幅角色图，避免文字、标识、水印和拼贴边框。`
 }
 
+/**
+ * 根据已选参考图组合与目标画风，自动拼装结构化的角色合成中文提示词。
+ */
 export function buildCharacterPrompt(references: CharacterReference[], style: CharacterStyle) {
   if (!references.length) return ''
   return [
@@ -97,6 +102,9 @@ export function buildCharacterPrompt(references: CharacterReference[], style: Ch
   ].join('\n\n')
 }
 
+/**
+ * 切换成图风格时仅原地替换提示词首句与“成图风格”段落，保留用户对动作/服装/人像部分的手动修改。
+ */
 export function restyleCharacterPrompt(text: string, previous: CharacterStyle, next: CharacterStyle) {
   const opening = /^使用以下 \d+ 张参考图，[^\n]*/.exec(text)
   const updated = opening ? opening[0].replace(styleOpening(previous), styleOpening(next)) + text.slice(opening[0].length) : text

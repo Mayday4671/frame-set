@@ -1,8 +1,10 @@
+/** 公开图库基础筛选项（分类 / 模型 / 标签） */
 export interface Facet {
   slug: string
   name: string
 }
 
+/** 带关联公开作品数量的标签筛选项 */
 export interface TagFacet extends Facet {
   caseCount: number
 }
@@ -21,6 +23,7 @@ export interface Cover {
   alt: string
 }
 
+/** 图库瀑布流卡片摘要 */
 export interface CatalogCard {
   slug: string
   title: string
@@ -30,6 +33,7 @@ export interface CatalogCard {
   demo: boolean
 }
 
+/** 图库游标分页响应 */
 export interface CatalogPage {
   items: CatalogCard[]
   nextCursor: string | null
@@ -40,6 +44,7 @@ export interface CatalogImage {
   prompt: { original: string; language: string; chinese: string | null }
 }
 
+/** 图文案例公开详情响应 */
 export interface CatalogDetail {
   summary: CatalogCard
   images: CatalogImage[]
@@ -48,6 +53,7 @@ export interface CatalogDetail {
   publishedAt: string
 }
 
+/** 纯提示词页码分页响应 */
 export interface PromptPage {
   items: { slug: string; title: string; category: string; author: string | null; preview: string }[]
   page: number

@@ -10,6 +10,10 @@ interface ImageApiSettings {
   model?: string
 }
 
+/**
+ * AI 生图接口配置管理。
+ * 服务商、接口地址与模型偏好持久化在 localStorage；API 密钥仅保留在内存会话态（不落盘 localStorage），且按 endpoint 绑定。
+ */
 export function useImageApiConfig() {
   const stored = useLocalStorage<ImageApiSettings>('frameset-api-settings', {}, { initOnMounted: true, writeDefaults: false })
   const keys = useState<Partial<Record<ImageProvider, { endpoint: string; key: string }>>>('frameset-image-api-keys', () => ({}))

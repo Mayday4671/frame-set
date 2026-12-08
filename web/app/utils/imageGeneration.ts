@@ -1,22 +1,42 @@
 import type { ImageApiProfile, ImageTransfer } from '#shared/utils/imageProviders'
 import type { ReferenceLibrary } from '~/types/reference'
 
+/** 单张参与合成的参考图输入 */
 interface ReferenceInput { library: ReferenceLibrary; url: string }
 type GenerationConnection = ImageApiTransport & ImageApiProfile & { transfer: ImageTransfer }
 type StandardImageResponse = { data?: { url?: string; b64_json?: string }[] }
 type PixAiTask = { id: string; status: string; outputs?: { mediaUrls?: string[] } }
 
 const json = JSON.stringify
+/** 异步任务轮询间隔（毫秒）与最大轮询次数（约 4.8 分钟超时兜底，防止异常任务无限挂起） */
+const POLL_INTERVAL_MS = 1600
+const MAX_POLL_ATTEMPTS = 180
 
+/**
+ * 轮询退避等待，支持监听 AbortSignal 立即中断定时等待。
+ */
 async function pause(signal: AbortSignal) {
-  await new Promise<void>(resolve => setTimeout(resolve, 1600))
   signal.throwIfAborted()
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, POLL_INTERVAL_MS)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 function fileExtension(blob: Blob) {
   return blob.type === 'image/jpeg' ? 'jpg' : blob.type.slice(6)
 }
 
+/**
+ * 校验并解析 ComfyUI 导出的 API 格式工作流 JSON（须为非空节点映射且每节点含 `class_type` 与 `inputs`）。
+ */
 export function parseComfyWorkflow(source: string): Record<string, { class_type: string; inputs: Record<string, unknown> }> {
   try {
     const graph = JSON.parse(source)
@@ -26,11 +46,14 @@ export function parseComfyWorkflow(source: string): Record<string, { class_type:
       return graph
     }
   } catch {
-    // The settings page and the studio use the same workflow error.
+    // 设置页校验与合成台执行复用同一提示文案。
   }
   throw new Error('请导入 ComfyUI 导出的 API 格式工作流。')
 }
 
+/**
+ * 本地 ComfyUI 生图流程：上传参考图 → 替换工作流中的 `{{prompt}}` 与 `{{*_image}}` 占位符 → 提交并轮询 `/history`。
+ */
 async function generateComfy(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
   let graph = json(parseComfyWorkflow(config.workflow ?? ''))
   const replacements = references.map(({ library, url }) => ({ token: json('{{' + library + '_image}}'), url, library }))
@@ -48,7 +71,7 @@ async function generateComfy(config: GenerationConnection, prompt: string, refer
   graph = graph.replaceAll(json('{{prompt}}'), () => json(prompt))
   const task = await requestImageApi<{ prompt_id?: string }>(config, config.endpoint + '/prompt', json({ prompt: JSON.parse(graph) }))
   if (!task.prompt_id) throw new Error('ComfyUI 没有返回任务编号。')
-  while (true) {
+  for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
     await pause(config.signal)
     type History = { status?: { status_str?: string }; outputs?: Record<string, { images?: { filename: string; subfolder?: string; type?: string }[] }> }
     const history = await requestImageApi<Record<string, History>>(config, config.endpoint + '/history/' + encodeURIComponent(task.prompt_id))
@@ -60,8 +83,12 @@ async function generateComfy(config: GenerationConnection, prompt: string, refer
     const query = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder ?? '', type: image.type ?? 'output' })
     return imageEditResult({ data: [{ url: config.endpoint + '/view?' + query }] })
   }
+  throw new Error('ComfyUI 任务等待超时，请检查本地运行状态后重试。')
 }
 
+/**
+ * PixAI 多参考图生图流程：上传参考图获取 mediaId → 创建 Tsubaki.3 异步任务 → 轮询 `/task/{id}` 直至完成。
+ */
 async function generatePixAi(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
   if (config.model !== '2024383379556065549') throw new Error('PixAI 参考图生成请选择支持多图的 Tsubaki.3。')
   const mediaEndpoint = config.endpoint.replace(/\/v2$/, '/v1') + '/media/upload'
@@ -74,14 +101,18 @@ async function generatePixAi(config: GenerationConnection, prompt: string, refer
   const task = await requestImageApi<PixAiTask>(config, config.endpoint + '/image/create',
     json({ modelVersionId: config.model, prompt, mode: 'standard', contextImages: ids, batchSize: 1 }))
   if (!task.id) throw new Error('PixAI 没有返回任务编号。')
-  while (true) {
+  for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
     await pause(config.signal)
     const result = await requestImageApi<PixAiTask>(config, config.endpoint + '/task/' + encodeURIComponent(task.id))
     if (result.status === 'completed') return imageEditResult({ data: [{ url: result.outputs?.mediaUrls?.[0] }] })
     if (['failed', 'cancelled', 'canceled'].includes(result.status)) throw new Error('PixAI 未能生成图片，请检查服务商任务状态。')
   }
+  throw new Error('PixAI 任务等待超时，请稍后重试。')
 }
 
+/**
+ * 统一调度 6 家生图服务商（ComfyUI / PixAI / OpenAI / Gemini / Qwen / Doubao）完成多参考图角色合成。
+ */
 export async function generateProviderImage(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
   const { provider, endpoint, model, transfer, signal } = config
   if (provider === 'comfy') return await generateComfy(config, prompt, references)
