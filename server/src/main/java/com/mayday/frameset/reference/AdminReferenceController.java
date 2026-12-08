@@ -30,6 +30,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 管理后台参考素材管理接口，支持分页检索、ZIP 清单导出、单条增改删、上下架切换与批量 JSON 导入。
+ */
 @Validated
 @RestController
 @RequestMapping("/api/admin/references")
@@ -44,6 +47,9 @@ class AdminReferenceController {
         this.validator = validator;
     }
 
+    /**
+     * 按图库、关键词与发布状态分页查询全部参考素材（含草稿与敏感项）。
+     */
     @GetMapping
     AdminPage<References.Item> page(
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
@@ -54,6 +60,9 @@ class AdminReferenceController {
         return references.browse(adminBrowse(library, q, published), page, pageSize);
     }
 
+    /**
+     * 按筛选条件或指定 ID 列表导出参考素材清单 ZIP 包（按已发布/草稿分批打包为 Manifest JSON）。
+     */
     @GetMapping("/export")
     ResponseEntity<byte[]> export(
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
@@ -69,49 +78,76 @@ class AdminReferenceController {
         return new References.Browse(library, q, "", "", "", false, false, published, List.of(), false);
     }
 
+    /**
+     * 获取单条参考素材的后台完整详情。
+     */
     @GetMapping("/{id}")
     References.Item detail(@PathVariable @Min(1) long id) {
         return references.detail(id, false, false);
     }
 
+    /**
+     * 手动新增单条参考素材（默认草稿状态）。
+     */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     References.Item create(@RequestBody JsonNode body) {
         return references.create(read(body, ReferenceManifest.Item.class));
     }
 
+    /**
+     * 编辑单条参考素材的文本信息、关联图片与标签。
+     */
     @PutMapping("/{id}")
     References.Item edit(@PathVariable @Min(1) long id, @RequestBody JsonNode body) {
         return references.edit(id, read(body, ReferenceManifest.Item.class));
     }
 
+    /**
+     * 切换单条参考素材的发布/下架状态。
+     */
     @PatchMapping("/{id}/publication")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void publication(@PathVariable @Min(1) long id, @RequestBody @Valid Publication state) {
         references.setPublished(id, state.published());
     }
 
+    /**
+     * 删除单条参考素材。
+     */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@PathVariable @Min(1) long id) {
         references.delete(id);
     }
 
+    /**
+     * 批量发布或下架选中的参考素材（单次最多 48 条）。
+     */
     @PatchMapping("/bulk-publication")
     PublicationResult bulkPublication(@RequestBody @Valid PublicationSelection selection) {
         return new PublicationResult(references.setPublicationForSelection(selection.ids(), selection.published()));
     }
 
+    /**
+     * 批量删除选中的参考素材（单次最多 48 条）。
+     */
     @PostMapping("/bulk-delete")
     DeletionResult bulkDelete(@RequestBody @Valid DeleteSelection selection) {
         return new DeletionResult(references.deleteSelection(selection.ids()));
     }
 
+    /**
+     * 按 ReferenceManifest v1 格式批量导入或幂等更新参考素材。
+     */
     @PostMapping("/import")
     References.ImportResult ingest(@RequestBody JsonNode body) {
         return references.ingest(read(body, ReferenceManifest.class));
     }
 
+    /**
+     * 严格反序列化请求 JSON（拒绝未知字段与基本类型空值）并执行 Bean Validation，返回精确到字段路径的错误提示。
+     */
     private <T> T read(JsonNode body, Class<T> type) {
         final T value;
         try {

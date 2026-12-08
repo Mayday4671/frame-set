@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mayday.frameset.admin.AdminAuthGrantMapper">
+  <!-- 校验访问令牌对应的授权记录未过期且管理员账号仍处于启用状态 -->
+  <select id="findActiveUsername" resultType="string">
+    SELECT g.username
+    FROM admin_auth_grant g
+    JOIN admin_user u ON u.username = g.username
+    WHERE g.id = #{id} AND g.username = #{username} AND g.expires_at &gt; #{nowMillis} AND u.enabled = TRUE
+    LIMIT 1
+  </select>
+
+  <!-- 刷新或退出时加排他行锁，避免同一会话并发续期产生代次竞争 -->
+  <select id="lockGrant" resultType="com.mayday.frameset.admin.AdminAuthGrantMapper$Grant">
+    SELECT g.username, g.generation, g.previous_valid_until, g.expires_at, u.enabled
+    FROM admin_auth_grant g
+    JOIN admin_user u ON u.username = g.username
+    WHERE g.id = #{id}
+    FOR UPDATE
+  </select>
+</mapper>

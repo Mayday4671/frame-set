@@ -8,6 +8,11 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+/**
+ * 初始管理员账号引导组件。
+ * <p>应用启动时若通过环境变量配置了 {@code FRAMESET_ADMIN_PASSWORD} 且对应账号尚不存在，
+ * 则按 BCrypt 哈希创建初始管理员；已存在账号不会覆盖其现有口令。</p>
+ */
 @Component
 class AdminBootstrap implements ApplicationRunner {
 

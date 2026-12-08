@@ -23,9 +23,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 本地媒体文件存取与分发组件。
+ * <p>负责导入图片的去重原子落盘、路径穿越校验、安全响应头加固以及外链图片的 307 无 Referrer 重定向。</p>
+ */
 @Component
 public class MediaStorage {
 
+    /** 允许对外提供的安全位图 MIME 白名单（非演示模式禁止 SVG，防止脚本注入） */
     private static final Set<String> IMAGE_TYPES = Set.of(
             "image/jpeg", "image/png", "image/webp", "image/avif", "image/gif");
     private final Path root;
@@ -36,11 +41,20 @@ public class MediaStorage {
         this.demoEnabled = environment.acceptsProfiles(Profiles.of("demo"));
     }
 
+    /**
+     * 按内容哈希键保存导入的本地图片。
+     * <p>采用“先写临时文件再原子移动”的策略，避免并发导入或写入中断导致产生半截损坏文件；
+     * 若同哈希目标文件已存在则直接跳过（内容寻址去重）。</p>
+     *
+     * @param key     形如 {@code imports/<64位SHA-256>.(jpg|png)} 的存储键
+     * @param content 图片二进制输入流
+     */
     public void saveImport(String key, InputStream content) throws IOException {
         if (!key.matches("imports/[a-f0-9]{64}\\.(?:jpg|png)")) {
             throw new IllegalArgumentException("Invalid import storage key");
         }
         var directory = Files.createDirectories(root.resolve("imports")).toRealPath();
+        // 校验解析符号链接后的真实路径仍在媒体根目录下，防止路径逃逸。
         if (!directory.startsWith(root.toRealPath())) {
             throw new IOException("Invalid import directory");
         }
@@ -53,6 +67,7 @@ public class MediaStorage {
             try {
                 Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException error) {
+                // 部分文件系统不支持原子跨分区移动时退化为普通覆盖移动。
                 Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
@@ -60,6 +75,9 @@ public class MediaStorage {
         }
     }
 
+    /**
+     * 向客户端输出图片响应：外链返回 307 重定向，本地文件附带 nosniff 与 CSP 沙箱头返回。
+     */
     public ResponseEntity<Resource> serve(String remoteUrl, String key, String mimeType, boolean demo) {
         if (remoteUrl != null) {
             return ResponseEntity.status(HttpStatus.TEMPORARY_REDIRECT)
@@ -77,6 +95,9 @@ public class MediaStorage {
                 .body(stored.resource());
     }
 
+    /**
+     * 解析并打开本地图片资源（演示图片从 classpath 读取，正式图片校验真实路径在媒体根目录下）。
+     */
     private StoredContent open(String key, String mimeType, boolean demo) {
         try {
             var relative = Path.of(key).normalize();

@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mayday.frameset.reference.ReferenceMapper">
+  <sql id="browseWhere">
+    FROM reference_item r
+    WHERE 1 = 1
+    <if test="filter.library != null and filter.library != ''">
+      AND r.library = #{filter.library}
+    </if>
+    <if test="filter.published != null">
+      AND r.published = #{filter.published}
+    </if>
+    <if test="filter.safe">
+      AND NOT r.content_sensitive
+    </if>
+    <if test="filter.popular">
+      AND r.popularity_rank IS NOT NULL
+    </if>
+    <if test="filter.source != null and filter.source != ''">
+      AND r.source_key = #{filter.source}
+    </if>
+    <if test="q != null and q != ''">
+      AND (LOCATE(#{q}, r.title) &gt; 0
+        OR LOCATE(#{q}, r.external_id) &gt; 0
+        OR LOCATE(#{q}, r.source_name) &gt; 0
+        OR LOCATE(#{q}, r.description) &gt; 0
+        OR LOCATE(#{q}, r.prompt) &gt; 0
+        OR EXISTS (
+          SELECT 1 FROM reference_item_facet t
+          JOIN reference_facet f ON f.id = t.facet_id
+          WHERE t.item_id = r.id AND LOCATE(#{q}, f.label) &gt; 0
+        ))
+    </if>
+    <if test="(filter.variant != null and filter.variant != '') or (filter.view != null and filter.view != '')">
+      AND EXISTS (
+        SELECT 1 FROM reference_image i
+        WHERE i.item_id = r.id
+          AND (#{filter.variant} = '' OR i.variant = #{filter.variant})
+          AND (#{filter.view} = '' OR i.camera_view = #{filter.view})
+      )
+    </if>
+    <foreach collection="facetGroups" item="fg">
+      AND EXISTS (
+        SELECT 1 FROM reference_item_facet t
+        JOIN reference_facet f ON f.id = t.facet_id
+        WHERE t.item_id = r.id AND f.enabled AND f.group_key = #{fg.group}
+          AND f.value_key IN
+          <foreach collection="fg.values" item="val" open="(" separator="," close=")">#{val}</foreach>
+      )
+    </foreach>
+  </sql>
+
+  <select id="countBrowse" resultType="long">
+    SELECT COUNT(*)
+    <include refid="browseWhere"/>
+  </select>
+
+  <!--
+    服装库默认无筛选浏览时采用确定性发现混排（mixCostumes）：
+    0 档为四季/日常通勤穿搭，1 档为其他常规分类，2 档为中国历代服饰；
+    同档内按 source_key:external_id 的 CRC32 做稳定打散，避免单一来源连片出现。
+  -->
+  <select id="pageBrowse" resultType="com.mayday.frameset.reference.References$Row">
+    SELECT r.*
+    <include refid="browseWhere"/>
+    <choose>
+      <when test="filter.mixCostumes">
+        ORDER BY COALESCE((
+          SELECT MIN(CASE
+            WHEN f.value_key IN ('spring', 'summer', 'autumn', 'winter', 'spring-summer-casual', 'autumn-winter-casual', 'office') THEN 0
+            WHEN f.value_key = 'chinese-dynasties' THEN 2
+            ELSE 1 END)
+          FROM reference_item_facet t
+          JOIN reference_facet f ON f.id = t.facet_id
+          WHERE t.item_id = r.id AND f.library = r.library AND f.group_key = 'category' AND f.enabled
+        ), 1),
+        CRC32(CONCAT(r.source_key, ':', r.external_id)), r.id DESC
+      </when>
+      <when test="filter.popular">
+        ORDER BY r.popularity_rank, r.id DESC
+      </when>
+      <otherwise>
+        ORDER BY r.id DESC
+      </otherwise>
+    </choose>
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="exportChunk" resultType="com.mayday.frameset.reference.References$Row">
+    SELECT r.*
+    <include refid="browseWhere"/>
+    <if test="ids != null and !ids.isEmpty()">
+      AND r.id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </if>
+    AND r.id &lt; #{before}
+    ORDER BY r.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="findFacetCounts" resultType="com.mayday.frameset.reference.References$FacetCount">
+    SELECT f.group_key, f.value_key, f.label, COUNT(r.id) AS item_count, f.sort_order, f.content_sensitive
+    FROM reference_facet f
+    LEFT JOIN reference_item_facet t ON t.facet_id = f.id
+    LEFT JOIN reference_item r
+      ON r.id = t.item_id AND r.published AND (#{includeSensitive} OR NOT r.content_sensitive)
+    WHERE f.library = #{library}
+      AND f.enabled
+      AND f.group_key &lt;&gt; 'source'
+      AND (#{includeSensitive} OR f.library &lt;&gt; 'pose' OR NOT f.content_sensitive)
+    GROUP BY f.id, f.group_key, f.value_key, f.label, f.sort_order, f.content_sensitive
+    ORDER BY f.sort_order, f.label, f.value_key
+  </select>
+
+  <select id="findSourceCounts" resultType="com.mayday.frameset.reference.References$SourceCount">
+    WITH live_sources AS (
+      SELECT r.source_key, MAX(r.source_name) AS name, COUNT(*) AS item_count
+      FROM reference_item r
+      WHERE r.library = #{library} AND r.published = TRUE AND (#{includeSensitive} OR NOT r.content_sensitive)
+      GROUP BY r.source_key
+    )
+    SELECT f.value_key AS source_key, f.label AS name, COALESCE(s.item_count, 0) AS item_count, f.sort_order
+    FROM reference_facet f
+    LEFT JOIN live_sources s ON s.source_key = f.value_key
+    WHERE f.library = #{library} AND f.group_key = 'source' AND f.enabled
+    UNION ALL
+    SELECT s.source_key, s.name, s.item_count, 9999 AS sort_order
+    FROM live_sources s
+    WHERE NOT EXISTS (
+      SELECT 1 FROM reference_facet f
+      WHERE f.library = #{library} AND f.group_key = 'source' AND f.value_key = s.source_key
+    )
+    ORDER BY sort_order, name
+  </select>
+
+  <select id="findLibraryCounts" resultType="com.mayday.frameset.reference.References$LibraryCount">
+    SELECT library, COUNT(*) AS item_count
+    FROM reference_item
+    WHERE published = TRUE AND (#{includeSensitive} OR NOT content_sensitive)
+    GROUP BY library
+  </select>
+
+  <select id="findRandomRow" resultType="com.mayday.frameset.reference.References$Row">
+    SELECT r.*
+    FROM reference_item r
+    WHERE r.library = #{library} AND r.published = TRUE AND (#{includeSensitive} OR NOT r.content_sensitive)
+    ORDER BY r.id
+    LIMIT 1 OFFSET #{offset}
+  </select>
+
+  <select id="findRow" resultType="com.mayday.frameset.reference.References$Row">
+    SELECT r.*
+    FROM reference_item r
+    WHERE r.id = #{id}
+    <if test="publicOnly">AND r.published = TRUE</if>
+    <if test="safe">AND NOT r.content_sensitive</if>
+    <if test="lock">FOR UPDATE</if>
+  </select>
+
+  <!-- 批量导入幂等更新：已发布的素材再次导入不会回退为草稿 -->
+  <insert id="upsertItem">
+    INSERT INTO reference_item (library, source_key, external_id, title, description, prompt,
+        source_name, source_url, author, license, content_sensitive, popularity_rank, published)
+    VALUES (#{item.library}, #{item.sourceKey}, #{item.externalId}, #{item.title}, #{item.description}, #{item.prompt},
+        #{item.sourceName}, #{item.sourceUrl}, #{item.author}, #{item.license}, #{item.contentSensitive},
+        #{item.popularityRank}, #{item.published})
+    ON DUPLICATE KEY UPDATE
+        title = VALUES(title), description = VALUES(description), prompt = VALUES(prompt),
+        source_name = VALUES(source_name), source_url = VALUES(source_url), author = VALUES(author),
+        license = VALUES(license), content_sensitive = VALUES(content_sensitive),
+        popularity_rank = VALUES(popularity_rank), published = published OR VALUES(published)
+  </insert>
+
+  <select id="lockItemId" resultType="long">
+    SELECT id
+    FROM reference_item
+    WHERE library = #{library} AND source_key = #{sourceKey} AND external_id = #{externalId}
+    FOR UPDATE
+  </select>
+
+  <insert id="insertFacetIgnore">
+    INSERT INTO reference_facet (library, group_key, value_key, label)
+    VALUES (#{library}, #{groupKey}, #{valueKey}, #{label})
+    ON DUPLICATE KEY UPDATE id = id
+  </insert>
+
+  <insert id="insertItemFacet">
+    INSERT INTO reference_item_facet (item_id, facet_id)
+    SELECT #{itemId}, id
+    FROM reference_facet
+    WHERE library = #{library} AND group_key = #{groupKey} AND value_key = #{valueKey}
+  </insert>
+
+  <!-- 动作库素材若命中任意敏感标签，自动将主记录标记为 content_sensitive -->
+  <update id="markSensitivePoseIfNeeded">
+    UPDATE reference_item r
+    SET r.content_sensitive = TRUE
+    WHERE r.id = #{id} AND NOT r.content_sensitive AND EXISTS (
+      SELECT 1 FROM reference_item_facet t
+      JOIN reference_facet f ON f.id = t.facet_id
+      WHERE t.item_id = r.id AND f.library = 'pose' AND f.content_sensitive
+    )
+  </update>
+
+  <select id="findItemFacets" resultType="com.mayday.frameset.reference.ReferenceMapper$ItemFacetRow">
+    SELECT t.item_id, f.group_key, f.value_key, f.label
+    FROM reference_item_facet t
+    JOIN reference_facet f ON f.id = t.facet_id
+    WHERE t.item_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY f.group_key, f.label
+  </select>
+
+  <select id="listDictionaryOptions" resultType="com.mayday.frameset.reference.AdminReferenceDictionaryController$Option">
+    SELECT f.value_key AS `key`, f.label AS name, f.sort_order, f.enabled, f.content_sensitive,
+           CASE WHEN f.group_key = 'source'
+                THEN (SELECT COUNT(*) FROM reference_item r WHERE r.library = f.library AND r.source_key = f.value_key)
+                ELSE (SELECT COUNT(*) FROM reference_item_facet t WHERE t.facet_id = f.id)
+           END AS case_count
+    FROM reference_facet f
+    WHERE f.library = #{library} AND f.group_key = #{group}
+    ORDER BY f.sort_order, f.label, f.value_key
+  </select>
+</mapper>

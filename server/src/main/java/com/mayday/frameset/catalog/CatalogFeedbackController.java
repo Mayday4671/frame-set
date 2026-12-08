@@ -5,28 +5,27 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import com.mayday.frameset.LocalTestMode;
 
+/**
+ * 前台公开图库问题与版权反馈提交接口。
+ */
 @RestController
 class CatalogFeedbackController {
-    private final JdbcTemplate db;
+    private final CatalogMapper catalogMapper;
     private final boolean includeTest;
 
-    CatalogFeedbackController(JdbcTemplate db, LocalTestMode testMode) {
-        this.db = db;
+    CatalogFeedbackController(CatalogMapper catalogMapper, LocalTestMode testMode) {
+        this.catalogMapper = catalogMapper;
         this.includeTest = testMode.enabled();
     }
 
     @PostMapping("/api/v1/feedback")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void submit(@RequestBody @Valid Feedback input) {
-        int inserted = db.update("""
-                INSERT INTO feedback (case_id, kind, message)
-                SELECT id, ?, ? FROM prompt_case WHERE slug = ? AND status = 'PUBLISHED' AND (test_only = FALSE OR ?)
-                """, input.kind(), input.message().strip(), input.slug(), includeTest);
+        int inserted = catalogMapper.insertFeedback(input.slug(), input.kind(), input.message().strip(), includeTest);
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "案例不存在");
     }
 

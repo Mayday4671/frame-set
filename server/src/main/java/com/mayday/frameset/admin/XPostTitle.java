@@ -4,6 +4,11 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
+/**
+ * X 帖子自动拟题启发式工具。
+ * <p>优先提取帖文中显式声明的标题行；否则对提示词分句去噪（剔除生成指令前缀与画幅/参数描述），
+ * 针对人像摄影提炼场景与色调短语，或选取首个包含视觉主体词的短句并按中英文字符数合理截断。</p>
+ */
 final class XPostTitle {
     private static final Pattern EXPLICIT_TITLE = Pattern.compile(
             "(?im)^\\h*(?:[#>]+\\h*)?(?:\\*\\*)?(?:标题|作品名称|title)(?:\\*\\*)?\\h*[:：]\\h*(?:\\*\\*)?([^\\r\\n]+)");
@@ -20,6 +25,9 @@ final class XPostTitle {
 
     private XPostTitle() {}
 
+    /**
+     * 根据帖子原文、提取后的提示词与作者名生成推荐作品标题。
+     */
     static String suggest(String postText, String prompt, String author) {
         var explicit = EXPLICIT_TITLE.matcher(postText);
         if (explicit.find()) {
@@ -39,6 +47,9 @@ final class XPostTitle {
         return limit(clauses.stream().filter(part -> VISUAL_SUBJECT.matcher(part).find()).findFirst().orElse(clauses.getFirst()));
     }
 
+    /**
+     * 针对人像类提示词组合“场景位置 + 色调风格 + 人像”生成更自然的中文标题。
+     */
     private static String portrait(List<String> clauses) {
         var style = PORTRAIT_STYLE.matcher(String.join("，", clauses));
         String tone = style.find() ? style.group().replaceFirst("暖(?:色调?|光)", "暖调").replaceFirst("冷(?:色调?|光)", "冷调") : "";
@@ -53,6 +64,9 @@ final class XPostTitle {
         return tone + "人像摄影";
     }
 
+    /**
+     * 按字符脚本限制标题最大长度（含汉字不超过 36 字符，纯拉丁文本不超过 72 字符且优先在词边界截断）。
+     */
     private static String limit(String title) {
         int max = title.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN) ? 36 : 72;
         if (title.codePointCount(0, title.length()) <= max) return title;

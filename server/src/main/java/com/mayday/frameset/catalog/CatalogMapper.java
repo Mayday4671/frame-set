@@ -2,13 +2,18 @@ package com.mayday.frameset.catalog;
 
 import java.util.List;
 
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.mayday.frameset.entity.PromptCaseEntity;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import static com.mayday.frameset.catalog.CatalogModels.*;
 
+/**
+ * 公开图库与纯提示词只读查询 Mapper，对应 CatalogMapper.xml。
+ */
 @Mapper
-interface CatalogMapper {
+interface CatalogMapper extends BaseMapper<PromptCaseEntity> {
 
     List<CardRow> findCards(@Param("filter") Filter filter, @Param("anchor") Anchor anchor,
                             @Param("limit") int limit, @Param("includeTest") boolean includeTest);
@@ -45,4 +50,7 @@ interface CatalogMapper {
 
     StoredImage findMedia(@Param("slug") String slug, @Param("position") int position,
                          @Param("includeTest") boolean includeTest);
+
+    int insertFeedback(@Param("slug") String slug, @Param("kind") String kind,
+                       @Param("message") String message, @Param("includeTest") boolean includeTest);
 }

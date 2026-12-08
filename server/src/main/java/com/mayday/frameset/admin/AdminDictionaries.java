@@ -3,6 +3,11 @@ package com.mayday.frameset.admin;
 import java.util.List;
 import java.util.Optional;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.mayday.frameset.entity.CategoryEntity;
+import com.mayday.frameset.entity.ModelDictEntity;
+import com.mayday.frameset.entity.SourceDictEntity;
+import com.mayday.frameset.entity.TagEntity;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -11,157 +16,278 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.DataClassRowMapper;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import static com.mayday.frameset.admin.ImportFiles.invalid;
 
+/**
+ * 后台字典管理服务，覆盖分类、来源、模型与标签四类词典的增改启停与导入校验。
+ */
 @Service
 class AdminDictionaries {
-    private final JdbcTemplate db;
+    private final CategoryMapper categoryMapper;
+    private final SourceDictMapper sourceDictMapper;
+    private final ModelDictMapper modelDictMapper;
+    private final TagMapper tagMapper;
+    private final AdminDictionaryMapper dictionaryMapper;
 
-    AdminDictionaries(JdbcTemplate db) {
-        this.db = db;
+    AdminDictionaries(CategoryMapper categoryMapper, SourceDictMapper sourceDictMapper,
+                      ModelDictMapper modelDictMapper, TagMapper tagMapper,
+                      AdminDictionaryMapper dictionaryMapper) {
+        this.categoryMapper = categoryMapper;
+        this.sourceDictMapper = sourceDictMapper;
+        this.modelDictMapper = modelDictMapper;
+        this.tagMapper = tagMapper;
+        this.dictionaryMapper = dictionaryMapper;
     }
 
+    /**
+     * 查询分类、来源、模型、标签四类全量词典及各自关联的案例数量。
+     */
     @Transactional(readOnly = true)
     Index list() {
-        var categories = db.query("""
-                SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-                FROM category d LEFT JOIN prompt_case c ON c.category_id = d.id
-                GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled ORDER BY d.sort_order, d.id
-                """, new DataClassRowMapper<>(Option.class));
-        var sources = db.query("""
-                SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-                FROM source_dict d LEFT JOIN prompt_case c ON c.source_dict_key = d.slug
-                GROUP BY d.slug, d.name, d.sort_order, d.enabled
-                HAVING d.slug NOT LIKE 'legacy:%' OR COUNT(c.id) > 0
-                ORDER BY d.sort_order, d.name, d.slug
-                """, new DataClassRowMapper<>(Option.class));
-        var models = db.query("""
-                SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-                FROM model_dict d LEFT JOIN prompt_case c ON c.model_id = d.id
-                GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled ORDER BY d.sort_order, d.name, d.id
-                """, new DataClassRowMapper<>(Option.class));
-        var tags = db.query("""
-                SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(ct.case_id) AS case_count, d.enabled
-                FROM tag d LEFT JOIN prompt_case_tag ct ON ct.tag_id = d.id
-                GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled ORDER BY d.sort_order, d.name, d.id
-                """, new DataClassRowMapper<>(Option.class));
-        return new Index(categories, sources, models, tags);
+        return new Index(dictionaryMapper.listCategories(), dictionaryMapper.listSources(),
+                dictionaryMapper.listModels(), dictionaryMapper.listTags());
     }
 
+    /**
+     * 新增指定词典分组的条目，编码重复时返回 409 冲突。
+     */
     void create(String section, Create input) {
         var dictionary = Dictionary.forSection(section);
+        String name = dictionary.checkedName(input.name());
         try {
-            db.update("INSERT INTO " + dictionary.table + " (slug, name, sort_order) VALUES (?, ?, ?)",
-                    input.key(), dictionary.checkedName(input.name()), input.sortOrder());
+            switch (dictionary) {
+                case CATEGORY -> {
+                    var entity = new CategoryEntity();
+                    entity.setSlug(input.key());
+                    entity.setName(name);
+                    entity.setSortOrder(input.sortOrder());
+                    categoryMapper.insert(entity);
+                }
+                case SOURCE -> {
+                    var entity = new SourceDictEntity();
+                    entity.setSlug(input.key());
+                    entity.setName(name);
+                    entity.setSortOrder(input.sortOrder());
+                    sourceDictMapper.insert(entity);
+                }
+                case MODEL -> {
+                    var entity = new ModelDictEntity();
+                    entity.setSlug(input.key());
+                    entity.setName(name);
+                    entity.setSortOrder(input.sortOrder());
+                    modelDictMapper.insert(entity);
+                }
+                case TAG -> {
+                    var entity = new TagEntity();
+                    entity.setSlug(input.key());
+                    entity.setName(name);
+                    entity.setSortOrder(input.sortOrder());
+                    tagMapper.insert(entity);
+                }
+            }
         } catch (DuplicateKeyException error) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该编码已存在");
         }
     }
 
+    /**
+     * 修改指定词典项的名称与排序权重，不存在时返回 404。
+     */
     void edit(String section, String key, Edit input) {
         var dictionary = Dictionary.forSection(section);
-        int matched = db.update("UPDATE " + dictionary.table + " SET name = ?, sort_order = ? WHERE slug = ?",
-                dictionary.checkedName(input.name()), input.sortOrder(), key);
+        String name = dictionary.checkedName(input.name());
+        int matched = switch (dictionary) {
+            case CATEGORY -> categoryMapper.update(null, Wrappers.<CategoryEntity>lambdaUpdate()
+                    .set(CategoryEntity::getName, name)
+                    .set(CategoryEntity::getSortOrder, input.sortOrder())
+                    .eq(CategoryEntity::getSlug, key));
+            case SOURCE -> sourceDictMapper.update(null, Wrappers.<SourceDictEntity>lambdaUpdate()
+                    .set(SourceDictEntity::getName, name)
+                    .set(SourceDictEntity::getSortOrder, input.sortOrder())
+                    .eq(SourceDictEntity::getSlug, key));
+            case MODEL -> modelDictMapper.update(null, Wrappers.<ModelDictEntity>lambdaUpdate()
+                    .set(ModelDictEntity::getName, name)
+                    .set(ModelDictEntity::getSortOrder, input.sortOrder())
+                    .eq(ModelDictEntity::getSlug, key));
+            case TAG -> tagMapper.update(null, Wrappers.<TagEntity>lambdaUpdate()
+                    .set(TagEntity::getName, name)
+                    .set(TagEntity::getSortOrder, input.sortOrder())
+                    .eq(TagEntity::getSlug, key));
+        };
         checkUpdated(dictionary, key, matched);
     }
 
+    /**
+     * 切换指定词典项的启用/停用状态。
+     */
     void setEnabled(String section, String key, Status input) {
         var dictionary = Dictionary.forSection(section);
-        int matched = db.update("UPDATE " + dictionary.table + " SET enabled = ? WHERE slug = ?",
-                input.enabled(), key);
+        int matched = switch (dictionary) {
+            case CATEGORY -> categoryMapper.update(null, Wrappers.<CategoryEntity>lambdaUpdate()
+                    .set(CategoryEntity::getEnabled, input.enabled())
+                    .eq(CategoryEntity::getSlug, key));
+            case SOURCE -> sourceDictMapper.update(null, Wrappers.<SourceDictEntity>lambdaUpdate()
+                    .set(SourceDictEntity::getEnabled, input.enabled())
+                    .eq(SourceDictEntity::getSlug, key));
+            case MODEL -> modelDictMapper.update(null, Wrappers.<ModelDictEntity>lambdaUpdate()
+                    .set(ModelDictEntity::getEnabled, input.enabled())
+                    .eq(ModelDictEntity::getSlug, key));
+            case TAG -> tagMapper.update(null, Wrappers.<TagEntity>lambdaUpdate()
+                    .set(TagEntity::getEnabled, input.enabled())
+                    .eq(TagEntity::getSlug, key));
+        };
         checkUpdated(dictionary, key, matched);
     }
 
+    /**
+     * 查询案例编辑器可选分类列表（包含已启用分类及当前案例正在使用的历史分类）。
+     */
+    List<AdminCases.Dictionary> caseCategories(String current) {
+        return categoryMapper.selectList(Wrappers.<CategoryEntity>lambdaQuery()
+                        .select(CategoryEntity::getSlug, CategoryEntity::getName)
+                        .eq(CategoryEntity::getEnabled, true)
+                        .or()
+                        .eq(CategoryEntity::getSlug, current)
+                        .orderByAsc(CategoryEntity::getSortOrder, CategoryEntity::getId))
+                .stream()
+                .map(row -> new AdminCases.Dictionary(row.getSlug(), row.getName()))
+                .toList();
+    }
+
+    /**
+     * 查询案例编辑器可选来源列表（仅已启用且排除 {@code legacy:} 历史占位来源）。
+     */
     List<AdminCases.Dictionary> caseSources() {
-        return db.query("""
-                SELECT slug AS `key`, name FROM source_dict
-                WHERE enabled = TRUE AND slug NOT LIKE 'legacy:%'
-                ORDER BY sort_order, name, slug
-                """, new DataClassRowMapper<>(AdminCases.Dictionary.class));
+        return sourceDictMapper.selectList(Wrappers.<SourceDictEntity>lambdaQuery()
+                        .select(SourceDictEntity::getSlug, SourceDictEntity::getName)
+                        .eq(SourceDictEntity::getEnabled, true)
+                        .notLikeRight(SourceDictEntity::getSlug, "legacy:")
+                        .orderByAsc(SourceDictEntity::getSortOrder, SourceDictEntity::getName, SourceDictEntity::getSlug))
+                .stream()
+                .map(row -> new AdminCases.Dictionary(row.getSlug(), row.getName()))
+                .toList();
     }
 
+    /**
+     * 查询案例编辑器可选模型列表（包含已启用模型及当前案例正在使用的旧模型）。
+     */
     List<AdminCases.Dictionary> caseModels(String current) {
-        return db.query("""
-                SELECT slug AS `key`, name FROM model_dict
-                WHERE enabled = TRUE OR slug = ? ORDER BY sort_order, name, id
-                """, new DataClassRowMapper<>(AdminCases.Dictionary.class), current);
+        return modelDictMapper.selectList(Wrappers.<ModelDictEntity>lambdaQuery()
+                        .select(ModelDictEntity::getSlug, ModelDictEntity::getName)
+                        .eq(ModelDictEntity::getEnabled, true)
+                        .or()
+                        .eq(ModelDictEntity::getSlug, current)
+                        .orderByAsc(ModelDictEntity::getSortOrder, ModelDictEntity::getName, ModelDictEntity::getId))
+                .stream()
+                .map(row -> new AdminCases.Dictionary(row.getSlug(), row.getName()))
+                .toList();
     }
 
+    /**
+     * 按关键词检索已启用标签，前缀匹配优先，最多返回 24 条。
+     */
     List<AdminCases.Dictionary> searchCaseTags(String search) {
-        String query = search.strip();
-        return db.query("""
-                SELECT slug AS `key`, name FROM tag
-                WHERE enabled = TRUE AND (LOCATE(?, name) > 0 OR LOCATE(?, slug) > 0)
-                ORDER BY (LOCATE(?, name) = 1 OR LOCATE(?, slug) = 1) DESC, sort_order, name, id LIMIT 24
-                """, new DataClassRowMapper<>(AdminCases.Dictionary.class), query, query, query, query);
+        return dictionaryMapper.searchCaseTags(search.strip());
     }
 
+    /**
+     * 若 UPDATE 影响行数为 0（值未变或记录不存在），通过存在性查询区分“无变更”与“404 不存在”。
+     */
     private void checkUpdated(Dictionary dictionary, String key, int matched) {
-        if (matched == 0 && db.queryForList("SELECT slug FROM " + dictionary.table + " WHERE slug = ?", String.class, key).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "字典项不存在");
-        }
+        if (matched > 0) return;
+        boolean exists = switch (dictionary) {
+            case CATEGORY -> categoryMapper.exists(Wrappers.<CategoryEntity>lambdaQuery().eq(CategoryEntity::getSlug, key));
+            case SOURCE -> sourceDictMapper.exists(Wrappers.<SourceDictEntity>lambdaQuery().eq(SourceDictEntity::getSlug, key));
+            case MODEL -> modelDictMapper.exists(Wrappers.<ModelDictEntity>lambdaQuery().eq(ModelDictEntity::getSlug, key));
+            case TAG -> tagMapper.exists(Wrappers.<TagEntity>lambdaQuery().eq(TagEntity::getSlug, key));
+        };
+        if (!exists) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "字典项不存在");
     }
 
+    /**
+     * 导入预览时解析来源展示名；若非已完成的历史批次且来源已被停用则拒绝导入。
+     */
     String previewSourceName(ImportManifest.Source source, boolean batchComplete) {
         var existing = source(source.key(), false).orElseGet(() -> new Source(source.name(), true));
         if (!batchComplete && !existing.enabled()) throw invalid("来源已停用：" + source.key());
         return existing.name();
     }
 
+    /**
+     * 导入或新增入库时自动注册缺失来源并加共享锁校验其处于启用状态。
+     */
     String registerSource(ImportManifest.Source source) {
         if (source(source.key(), false).isEmpty()) {
-            db.update("INSERT INTO source_dict (slug, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = slug",
-                    source.key(), source.name());
+            dictionaryMapper.insertSourceIgnore(source.key(), source.name());
         }
         var existing = source(source.key(), true).orElseThrow();
         if (!existing.enabled()) throw invalid("来源已停用：" + source.key());
         return existing.name();
     }
 
+    /**
+     * 预览阶段校验导入清单中的分类未被停用。
+     */
     void validateImportCategory(String key) {
         category(key, false).ifPresent(category -> checkCategoryEnabled(key, category));
     }
 
+    /**
+     * 导入入库时自动注册缺失分类并加共享锁确认未停用，返回分类主键 ID。
+     */
     long registerCategory(String key, String name) {
         if (category(key, false).isEmpty()) {
-            db.update("INSERT INTO category (slug, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE slug = slug",
-                    key, name == null ? key : name);
+            dictionaryMapper.insertCategoryIgnore(key, name == null ? key : name);
         }
         var category = category(key, true).orElseThrow();
         checkCategoryEnabled(key, category);
         return category.id();
     }
 
+    /**
+     * 编辑/新增案例时校验目标分类存在；若切换了分类则要求新分类处于启用状态（保留原停用分类允许通过）。
+     */
     long categoryForEdit(String key, long currentCategoryId) {
         var category = category(key, true).orElseThrow(() -> invalid("未知分类：" + key));
         if (category.id() != currentCategoryId) checkCategoryEnabled(key, category);
         return category.id();
     }
 
+    /**
+     * 编辑案例切换来源覆盖项时加共享锁校验新来源已启用且非 legacy 来源。
+     */
     String sourceForEdit(String key) {
-        return db.queryForList("""
-                SELECT slug FROM source_dict
-                WHERE slug = ? AND enabled = TRUE AND slug NOT LIKE 'legacy:%'
-                LOCK IN SHARE MODE
-                """, String.class, key).stream().findFirst().orElseThrow(() -> invalid("该来源不可选：" + key));
+        String matched = dictionaryMapper.findEditableSourceForShare(key);
+        if (matched == null) throw invalid("该来源不可选：" + key);
+        return matched;
     }
 
     private Optional<Category> category(String key, boolean lock) {
-        String sql = "SELECT id, enabled FROM category WHERE slug = ?";
-        return db.query(sql + (lock ? " LOCK IN SHARE MODE" : ""), new DataClassRowMapper<>(Category.class), key)
-                .stream().findFirst();
+        if (lock) {
+            var locked = dictionaryMapper.findCategoryForShare(key);
+            return locked == null ? Optional.empty() : Optional.of(new Category(locked.id(), locked.enabled()));
+        }
+        var entity = categoryMapper.selectOne(Wrappers.<CategoryEntity>lambdaQuery()
+                .select(CategoryEntity::getId, CategoryEntity::getEnabled)
+                .eq(CategoryEntity::getSlug, key));
+        return entity == null ? Optional.empty()
+                : Optional.of(new Category(entity.getId(), Boolean.TRUE.equals(entity.getEnabled())));
     }
 
     private Optional<Source> source(String key, boolean lock) {
-        String sql = "SELECT name, enabled FROM source_dict WHERE slug = ?";
-        return db.query(sql + (lock ? " LOCK IN SHARE MODE" : ""), new DataClassRowMapper<>(Source.class), key)
-                .stream().findFirst();
+        if (lock) {
+            var locked = dictionaryMapper.findSourceForShare(key);
+            return locked == null ? Optional.empty() : Optional.of(new Source(locked.name(), locked.enabled()));
+        }
+        var entity = sourceDictMapper.selectOne(Wrappers.<SourceDictEntity>lambdaQuery()
+                .select(SourceDictEntity::getName, SourceDictEntity::getEnabled)
+                .eq(SourceDictEntity::getSlug, key));
+        return entity == null ? Optional.empty()
+                : Optional.of(new Source(entity.getName(), Boolean.TRUE.equals(entity.getEnabled())));
     }
 
     private static void checkCategoryEnabled(String key, Category category) {
@@ -169,16 +295,14 @@ class AdminDictionaries {
     }
 
     private enum Dictionary {
-        CATEGORY("category", 100),
-        SOURCE("source_dict", 180),
-        MODEL("model_dict", 100),
-        TAG("tag", 100);
+        CATEGORY(100),
+        SOURCE(180),
+        MODEL(100),
+        TAG(100);
 
-        private final String table;
         private final int maxNameLength;
 
-        Dictionary(String table, int maxNameLength) {
-            this.table = table;
+        Dictionary(int maxNameLength) {
             this.maxNameLength = maxNameLength;
         }
 

@@ -13,14 +13,24 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.session.jdbc.MySqlJdbcIndexedSessionRepositoryCustomizer;
 import org.springframework.util.ClassUtils;
 
+/**
+ * Spring Session JDBC 与定时任务配置。
+ * <p>为 MariaDB 适配会话持久化仓储，并兼容历史上由旧包名 {@code studio.frameset} 序列化的用户会话主体。</p>
+ */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 class SessionConfiguration {
+    /**
+     * 使用 MySQL/MariaDB 专用会话仓储自定义器，适配 MariaDB SQL 语法。
+     */
     @Bean
     MySqlJdbcIndexedSessionRepositoryCustomizer mariadbSessionRepositoryCustomizer() {
         return new MySqlJdbcIndexedSessionRepositoryCustomizer();
     }
 
+    /**
+     * 自定义会话属性反序列化器，将历史包名映射到当前 {@code com.mayday.frameset} 包下的会话用户类。
+     */
     @Bean
     GenericConversionService springSessionConversionService() {
         var conversions = new GenericConversionService();
@@ -30,7 +40,7 @@ class SessionConfiguration {
             try (var stream = new ConfigurableObjectInputStream(input, loader) {
                 @Override
                 protected Class<?> resolveClass(ObjectStreamClass descriptor) throws IOException, ClassNotFoundException {
-                    // Sessions written before the package move contain the original principal class name.
+                    // 兼容包名重构前写入数据库的用户会话，避免老用户升级后反序列化失败。
                     if ("studio.frameset.account.Accounts$SessionUser".equals(descriptor.getName())) {
                         return ClassUtils.forName("com.mayday.frameset.account.Accounts$SessionUser", loader);
                     }

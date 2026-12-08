@@ -1,12 +1,5 @@
 package com.mayday.frameset.reference;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
-import com.mayday.frameset.admin.AdminPage;
-import com.mayday.frameset.reference.ReferenceManifest.Facet;
-import com.mayday.frameset.reference.ReferenceManifest.Image;
-import com.mayday.frameset.reference.ReferenceManifest.Source;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -15,129 +8,78 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
+import com.mayday.frameset.admin.AdminPage;
+import com.mayday.frameset.entity.ReferenceImageEntity;
+import com.mayday.frameset.entity.ReferenceItemEntity;
+import com.mayday.frameset.entity.ReferenceItemFacetEntity;
+import com.mayday.frameset.reference.ReferenceManifest.Facet;
+import com.mayday.frameset.reference.ReferenceManifest.Image;
+import com.mayday.frameset.reference.ReferenceManifest.Source;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.DataClassRowMapper;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 参考图库核心业务服务，覆盖三大参考库（动作/服装/人像）的浏览、随机抽取、批量导入导出与后台维护。
+ */
 @Service
 class References {
-    private static final String VISIBLE = " WHERE r.library = :library AND r.published = TRUE AND (:includeSensitive OR NOT r.content_sensitive)";
-    private static final String COSTUME_DISCOVERY_ORDER = """
-             ORDER BY COALESCE((SELECT MIN(CASE
-                 WHEN f.value_key IN ('spring', 'summer', 'autumn', 'winter', 'spring-summer-casual', 'autumn-winter-casual', 'office') THEN 0
-                 WHEN f.value_key = 'chinese-dynasties' THEN 2
-                 ELSE 1 END)
-                 FROM reference_item_facet t JOIN reference_facet f ON f.id = t.facet_id
-                 WHERE t.item_id = r.id AND f.library = r.library AND f.group_key = 'category' AND f.enabled), 1),
-                 CRC32(CONCAT(r.source_key, ':', r.external_id)), r.id DESC
-            """;
-    private static final String INSERT = """
-            INSERT INTO reference_item (library, source_key, external_id, title, description, prompt,
-                source_name, source_url, author, license, content_sensitive, popularity_rank, published)
-            VALUES (:library, :sourceKey, :externalId, :title, :description, :prompt,
-                :sourceName, :sourceUrl, :author, :license, :sensitive, :rank, :publish)
-            """;
-    private static final String UPSERT = INSERT + """
-            ON DUPLICATE KEY UPDATE title = VALUES(title), description = VALUES(description), prompt = VALUES(prompt),
-                source_name = VALUES(source_name), source_url = VALUES(source_url), author = VALUES(author),
-                license = VALUES(license), content_sensitive = VALUES(content_sensitive), popularity_rank = VALUES(popularity_rank),
-                published = published OR VALUES(published)
-            """;
-    private static final String IDENTITY = "library = :library AND source_key = :sourceKey AND external_id = :externalId";
-    private static final DataClassRowMapper<Row> ROW = new DataClassRowMapper<>(Row.class);
-    private final NamedParameterJdbcTemplate db;
+    private final ReferenceItemMapper itemMapper;
+    private final ReferenceImageMapper imageMapper;
+    private final ReferenceItemFacetMapper itemFacetMapper;
+    private final ReferenceMapper referenceMapper;
     private final ObjectWriter manifestWriter;
 
-    References(NamedParameterJdbcTemplate db, ObjectMapper json) {
-        this.db = db;
-        this.manifestWriter = json.copy().setSerializationInclusion(JsonInclude.Include.NON_NULL).writerFor(ReferenceManifest.class);
+    References(ReferenceItemMapper itemMapper, ReferenceImageMapper imageMapper,
+               ReferenceItemFacetMapper itemFacetMapper, ReferenceMapper referenceMapper,
+               ObjectMapper json) {
+        this.itemMapper = itemMapper;
+        this.imageMapper = imageMapper;
+        this.itemFacetMapper = itemFacetMapper;
+        this.referenceMapper = referenceMapper;
+        this.manifestWriter = json.copy().setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL)
+                .writerFor(ReferenceManifest.class);
     }
 
+    /**
+     * 按多维条件分页浏览参考素材，并批量拼装每条素材的关联图片与筛选标签（避免 N+1 查询）。
+     */
     @Transactional(readOnly = true)
     AdminPage<Item> browse(Browse filter, int requestedPage, int pageSize) {
-        var params = new MapSqlParameterSource();
-        String where = browseWhere(filter, params);
-        long total = Objects.requireNonNull(db.queryForObject("SELECT COUNT(*)" + where, params, Long.class));
+        var facetGroups = selectedFacets(filter);
+        String term = filter.q().strip();
+        long total = referenceMapper.countBrowse(filter, term, facetGroups);
         int page = AdminPage.clamp(requestedPage, pageSize, total);
         if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
-        String order = " ORDER BY r.id DESC";
-        if (filter.popular()) order = " ORDER BY r.popularity_rank, r.id DESC";
-        if (filter.mixCostumes()) order = COSTUME_DISCOVERY_ORDER;
-        params.addValue("limit", pageSize).addValue("offset", AdminPage.offset(page, pageSize));
-        return new AdminPage<>(withRelations(db.query("SELECT r.*" + where + order + " LIMIT :limit OFFSET :offset", params, ROW)),
-                page, pageSize, total);
+        var rows = referenceMapper.pageBrowse(filter, term, facetGroups, pageSize, AdminPage.offset(page, pageSize));
+        return new AdminPage<>(withRelations(rows), page, pageSize, total);
     }
 
-    private static String browseWhere(Browse filter, MapSqlParameterSource params) {
-        var where = new StringBuilder(" FROM reference_item r WHERE 1 = 1");
-        if (!filter.library().isEmpty()) {
-            where.append(" AND r.library = :library");
-            params.addValue("library", filter.library());
-        }
-        if (filter.published() != null) {
-            where.append(" AND r.published = :published");
-            params.addValue("published", filter.published());
-        }
-        if (filter.safe()) where.append(" AND NOT r.content_sensitive");
-        if (filter.popular()) where.append(" AND r.popularity_rank IS NOT NULL");
-        if (!filter.source().isEmpty()) {
-            where.append(" AND r.source_key = :source");
-            params.addValue("source", filter.source());
-        }
-        if (!filter.q().isBlank()) {
-            where.append("""
-                     AND (LOCATE(:q, r.title) > 0 OR LOCATE(:q, r.external_id) > 0 OR LOCATE(:q, r.source_name) > 0
-                          OR LOCATE(:q, r.description) > 0 OR LOCATE(:q, r.prompt) > 0 OR EXISTS (
-                            SELECT 1 FROM reference_item_facet t JOIN reference_facet f ON f.id = t.facet_id
-                            WHERE t.item_id = r.id AND LOCATE(:q, f.label) > 0))
-                    """);
-            params.addValue("q", filter.q().strip());
-        }
-        if (!filter.variant().isEmpty() || !filter.view().isEmpty()) {
-            where.append("""
-                     AND EXISTS (SELECT 1 FROM reference_image i WHERE i.item_id = r.id
-                         AND (:variant = '' OR i.variant = :variant) AND (:camera = '' OR i.camera_view = :camera))
-                    """);
-            params.addValue("variant", filter.variant()).addValue("camera", filter.view());
-        }
-        int index = 0;
-        for (var entry : selectedFacets(filter).entrySet()) {
-            String group = "group" + index;
-            String values = "values" + index++;
-            where.append("""
-                     AND EXISTS (SELECT 1 FROM reference_item_facet t JOIN reference_facet f ON f.id = t.facet_id
-                         WHERE t.item_id = r.id AND f.enabled AND f.group_key = :%s AND f.value_key IN (:%s))
-                    """.formatted(group, values));
-            params.addValue(group, entry.getKey()).addValue(values, entry.getValue());
-        }
-        return where.toString();
-    }
-
+    /**
+     * 按主键游标每批 200 条导出参考素材，并按已发布/草稿拆分为多个 Manifest JSON 写入 ZIP 包。
+     */
     @Transactional(readOnly = true)
     byte[] export(Browse filter, List<Long> ids) throws IOException {
-        var params = new MapSqlParameterSource();
-        String where = browseWhere(filter, params);
-        if (ids != null && !ids.isEmpty()) {
-            where += " AND r.id IN (:ids)";
-            params.addValue("ids", ids);
-        }
-        String sql = "SELECT r.*" + where + " AND r.id < :before ORDER BY r.id DESC LIMIT 200";
+        var facetGroups = selectedFacets(filter);
+        String term = filter.q().strip();
         var contents = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(contents)) {
             long before = Long.MAX_VALUE;
             int batch = 0;
             while (true) {
-                var rows = db.query(sql, params.addValue("before", before), ROW);
+                var rows = referenceMapper.exportChunk(filter, term, facetGroups, ids, before, 200);
                 if (rows.isEmpty()) break;
                 before = rows.getLast().id();
                 var items = withRelations(rows);
@@ -155,75 +97,67 @@ class References {
         return contents.toByteArray();
     }
 
+    /**
+     * 查询指定图库的筛选标签计数及来源分布（来源融合字典定义与线上实时数据）。
+     */
     @Transactional(readOnly = true)
     Facets facets(String library, boolean safe) {
-        var params = new MapSqlParameterSource("library", library).addValue("includeSensitive", !safe);
-        var values = db.query("""
-                SELECT f.group_key, f.value_key, f.label, COUNT(r.id) AS item_count, f.sort_order, f.content_sensitive
-                FROM reference_facet f LEFT JOIN reference_item_facet t ON t.facet_id = f.id
-                LEFT JOIN reference_item r ON r.id = t.item_id AND r.published AND (:includeSensitive OR NOT r.content_sensitive)
-                WHERE f.library = :library AND f.enabled AND f.group_key <> 'source'
-                    AND (:includeSensitive OR f.library <> 'pose' OR NOT f.content_sensitive)
-                GROUP BY f.id, f.group_key, f.value_key, f.label, f.sort_order, f.content_sensitive
-                ORDER BY f.sort_order, f.label, f.value_key
-                """, params, new DataClassRowMapper<>(FacetCount.class));
-        var sources = db.query("""
-                WITH live_sources AS (
-                    SELECT r.source_key, MAX(r.source_name) AS name, COUNT(*) AS item_count
-                    FROM reference_item r
-                """ + VISIBLE + """
-                    GROUP BY r.source_key
-                )
-                SELECT f.value_key AS source_key, f.label AS name, COALESCE(s.item_count, 0) AS item_count, f.sort_order
-                FROM reference_facet f LEFT JOIN live_sources s ON s.source_key = f.value_key
-                WHERE f.library = :library AND f.group_key = 'source' AND f.enabled
-                UNION ALL
-                SELECT s.source_key, s.name, s.item_count, 9999 AS sort_order FROM live_sources s
-                WHERE NOT EXISTS (SELECT 1 FROM reference_facet f
-                    WHERE f.library = :library AND f.group_key = 'source' AND f.value_key = s.source_key)
-                ORDER BY sort_order, name
-                """, params, new DataClassRowMapper<>(SourceCount.class));
-        return new Facets(values, sources);
+        return new Facets(referenceMapper.findFacetCounts(library, !safe),
+                referenceMapper.findSourceCounts(library, !safe));
     }
 
+    /**
+     * 统计三大参考图库各自的已发布素材数量。
+     */
     @Transactional(readOnly = true)
     List<LibraryCount> counts(boolean safe) {
-        return db.query("""
-                SELECT library, COUNT(*) AS item_count
-                FROM reference_item WHERE published = TRUE AND (:includeSensitive OR NOT content_sensitive)
-                GROUP BY library
-                """, Map.of("includeSensitive", !safe), new DataClassRowMapper<>(LibraryCount.class));
+        return referenceMapper.findLibraryCounts(!safe);
     }
 
+    /**
+     * 在当前可见集合内均匀随机抽取一条参考素材。
+     */
     @Transactional(readOnly = true)
     Item random(String library, boolean safe) {
-        var params = new MapSqlParameterSource("library", library).addValue("includeSensitive", !safe);
-        long count = Objects.requireNonNull(db.queryForObject("SELECT COUNT(*) FROM reference_item r" + VISIBLE, params, Long.class));
+        long count = itemMapper.selectCount(Wrappers.<ReferenceItemEntity>lambdaQuery()
+                .eq(ReferenceItemEntity::getLibrary, library)
+                .eq(ReferenceItemEntity::getPublished, true)
+                .eq(safe, ReferenceItemEntity::getContentSensitive, false));
         if (count == 0) throw missing();
-        params.addValue("offset", ThreadLocalRandom.current().nextLong(count));
-        return withRelations(db.query("SELECT r.* FROM reference_item r" + VISIBLE + " ORDER BY r.id LIMIT 1 OFFSET :offset", params, ROW))
-                .getFirst();
+        long offset = ThreadLocalRandom.current().nextLong(count);
+        var row = referenceMapper.findRandomRow(library, !safe, offset);
+        if (row == null) throw missing();
+        return withRelations(List.of(row)).getFirst();
     }
 
+    /**
+     * 查询单条参考素材详情（前台调用开启 {@code publicOnly} 仅允许访问已发布素材）。
+     */
     @Transactional(readOnly = true)
     Item detail(long id, boolean publicOnly, boolean safe) {
         return withRelations(List.of(find(id, publicOnly, safe, false))).getFirst();
     }
 
+    /**
+     * 新增单条参考素材（默认草稿状态），同步写入图片与标签关联。
+     */
     @Transactional
     Item create(ReferenceManifest.Item item) {
         validate(item);
-        var params = fields(item, false);
+        var entity = toEntity(item, false);
         try {
-            db.update(INSERT, params);
+            itemMapper.insert(entity);
         } catch (DuplicateKeyException error) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该来源编号已存在，可使用批量导入更新");
         }
-        long id = findId(params);
+        long id = Objects.requireNonNull(entity.getId());
         replaceRelations(id, item);
         return withRelations(List.of(find(id, false, false, false))).getFirst();
     }
 
+    /**
+     * 编辑单条参考素材：加排他锁校验自然主键（图库/来源编码/原站编号）未被篡改，随后更新主表与关联关系。
+     */
     @Transactional
     Item edit(long id, ReferenceManifest.Item item) {
         validate(item);
@@ -231,15 +165,25 @@ class References {
         if (!identity(item).equals(new Identity(row.library(), row.sourceKey(), row.externalId()))) {
             throw invalid("已入库素材的图库、来源编码和原站编号固定");
         }
-        db.update("""
-                UPDATE reference_item SET title = :title, description = :description, prompt = :prompt,
-                  source_name = :sourceName, source_url = :sourceUrl, author = :author, license = :license,
-                  content_sensitive = :sensitive, popularity_rank = :rank WHERE id = :id
-                """, fields(item, false).addValue("id", id));
+        // 使用 LambdaUpdateWrapper 显式写入，确保可空字段（简介、提示词、作者、授权、热度排名）可被清空。
+        itemMapper.update(null, Wrappers.<ReferenceItemEntity>lambdaUpdate()
+                .set(ReferenceItemEntity::getTitle, item.title().strip())
+                .set(ReferenceItemEntity::getDescription, blankToNull(item.description()))
+                .set(ReferenceItemEntity::getPrompt, blankToNull(item.prompt()))
+                .set(ReferenceItemEntity::getSourceName, item.source().name().strip())
+                .set(ReferenceItemEntity::getSourceUrl, item.source().url())
+                .set(ReferenceItemEntity::getAuthor, blankToNull(item.author()))
+                .set(ReferenceItemEntity::getLicense, blankToNull(item.license()))
+                .set(ReferenceItemEntity::getContentSensitive, Boolean.TRUE.equals(item.sensitive()))
+                .set(ReferenceItemEntity::getPopularityRank, item.popularityRank())
+                .eq(ReferenceItemEntity::getId, id));
         replaceRelations(id, item);
         return withRelations(List.of(find(id, false, false, false))).getFirst();
     }
 
+    /**
+     * 批量导入参考素材清单：先全量校验并按自然主键排序防并发死锁，再逐条幂等 Upsert 并重建图片/标签关联。
+     */
     @Transactional
     ImportResult ingest(ReferenceManifest manifest) {
         var unique = new HashSet<Identity>();
@@ -257,9 +201,9 @@ class References {
         boolean publish = Boolean.TRUE.equals(manifest.publish());
         var ids = new ArrayList<Long>(items.size());
         for (var item : items) {
-            var params = fields(item, publish);
-            db.update(UPSERT, params);
-            ids.add(findId(params));
+            var entity = toEntity(item, publish);
+            referenceMapper.upsertItem(entity);
+            ids.add(Objects.requireNonNull(referenceMapper.lockItemId(entity.getLibrary(), entity.getSourceKey(), entity.getExternalId())));
         }
         for (int i = 0; i < items.size(); i++) replaceRelations(ids.get(i), items.get(i));
         return new ImportResult(items.size(), publish ? items.size() : 0);
@@ -268,111 +212,100 @@ class References {
     @Transactional
     void setPublished(long id, boolean published) {
         find(id, false, false, true);
-        db.update("UPDATE reference_item SET published = :published WHERE id = :id", Map.of("id", id, "published", published));
+        itemMapper.update(null, Wrappers.<ReferenceItemEntity>lambdaUpdate()
+                .set(ReferenceItemEntity::getPublished, published)
+                .eq(ReferenceItemEntity::getId, id));
     }
 
     @Transactional
     void delete(long id) {
-        if (db.update("DELETE FROM reference_item WHERE id = :id", Map.of("id", id)) == 0) throw missing();
+        if (itemMapper.deleteById(id) == 0) throw missing();
     }
 
     @Transactional
     int setPublicationForSelection(List<Long> ids, boolean published) {
-        return db.update("UPDATE reference_item SET published = :published WHERE id IN (:ids) AND published <> :published",
-                Map.of("ids", ids, "published", published));
+        return itemMapper.update(null, Wrappers.<ReferenceItemEntity>lambdaUpdate()
+                .set(ReferenceItemEntity::getPublished, published)
+                .in(ReferenceItemEntity::getId, ids)
+                .ne(ReferenceItemEntity::getPublished, published));
     }
 
     @Transactional
     int deleteSelection(List<Long> ids) {
-        return db.update("DELETE FROM reference_item WHERE id IN (:ids)", Map.of("ids", ids));
+        return itemMapper.deleteByIds(ids);
     }
 
     private Row find(long id, boolean publicOnly, boolean safe, boolean lock) {
-        String sql = "SELECT r.* FROM reference_item r WHERE r.id = :id"
-                + (publicOnly ? " AND r.published = TRUE" : "")
-                + (safe ? " AND NOT r.content_sensitive" : "")
-                + (lock ? " FOR UPDATE" : "");
-        return db.query(sql, Map.of("id", id), ROW).stream().findFirst().orElseThrow(References::missing);
+        var row = referenceMapper.findRow(id, publicOnly, safe, lock);
+        if (row == null) throw missing();
+        return row;
     }
 
-    private long findId(MapSqlParameterSource params) {
-        return Objects.requireNonNull(db.queryForObject("SELECT id FROM reference_item WHERE " + IDENTITY + " FOR UPDATE", params, Long.class));
-    }
-
+    /**
+     * 重建指定参考素材的图片列表与标签关联；若属于动作库且命中敏感标签，自动提升主记录为敏感内容。
+     */
     private void replaceRelations(long id, ReferenceManifest.Item item) {
-        var key = Map.of("id", id);
-        db.update("DELETE FROM reference_image WHERE item_id = :id", key);
-        db.update("DELETE FROM reference_item_facet WHERE item_id = :id", key);
+        imageMapper.delete(Wrappers.<ReferenceImageEntity>lambdaQuery().eq(ReferenceImageEntity::getItemId, id));
+        itemFacetMapper.delete(Wrappers.<ReferenceItemFacetEntity>lambdaQuery().eq(ReferenceItemFacetEntity::getItemId, id));
         int position = 0;
         for (var image : item.images()) {
-            db.update("""
-                    INSERT INTO reference_image (item_id, position, url, thumbnail_url, variant, camera_view, alt, width, height)
-                    VALUES (:id, :position, :url, :thumbnail, :variant, :camera, :alt, :width, :height)
-                    """, new MapSqlParameterSource("id", id).addValue("position", ++position)
-                    .addValue("url", image.url()).addValue("thumbnail", image.thumbnailUrl())
-                    .addValue("variant", image.variant()).addValue("camera", image.view())
-                    .addValue("alt", blankToNull(image.alt())).addValue("width", image.width()).addValue("height", image.height()));
+            var entity = new ReferenceImageEntity();
+            entity.setItemId(id);
+            entity.setPosition(++position);
+            entity.setUrl(image.url());
+            entity.setThumbnailUrl(image.thumbnailUrl());
+            entity.setVariant(image.variant());
+            entity.setCameraView(image.view());
+            entity.setAlt(blankToNull(image.alt()));
+            entity.setWidth(image.width());
+            entity.setHeight(image.height());
+            imageMapper.insert(entity);
         }
         for (var facet : facetsOf(item).stream().sorted(Comparator.comparing(Facet::group).thenComparing(Facet::key)).toList()) {
-            var params = Map.of("id", id, "library", item.library(), "facetGroup", facet.group(), "facetKey", facet.key(),
-                    "label", facet.label().strip());
-            db.update("""
-                    INSERT INTO reference_facet (library, group_key, value_key, label)
-                    VALUES (:library, :facetGroup, :facetKey, :label)
-                    ON DUPLICATE KEY UPDATE id = id
-                    """, params);
-            db.update("""
-                    INSERT INTO reference_item_facet (item_id, facet_id)
-                    SELECT :id, id FROM reference_facet WHERE library = :library AND group_key = :facetGroup AND value_key = :facetKey
-                    """, params);
+            referenceMapper.insertFacetIgnore(item.library(), facet.group(), facet.key(), facet.label().strip());
+            referenceMapper.insertItemFacet(id, item.library(), facet.group(), facet.key());
         }
         if (item.library().equals("pose")) {
-            db.update("""
-                    UPDATE reference_item r
-                    SET r.content_sensitive = TRUE
-                    WHERE r.id = :id AND NOT r.content_sensitive AND EXISTS (
-                        SELECT 1 FROM reference_item_facet t
-                        JOIN reference_facet f ON f.id = t.facet_id
-                        WHERE t.item_id = r.id AND f.library = 'pose' AND f.content_sensitive
-                    )
-                    """, key);
+            referenceMapper.markSensitivePoseIfNeeded(id);
         }
     }
 
+    /**
+     * 批量加载素材主记录对应的图片与标签，组装为完整的 {@link Item} 响应对象列表。
+     */
     private List<Item> withRelations(List<Row> rows) {
         if (rows.isEmpty()) return List.of();
-        var params = Map.of("ids", rows.stream().map(Row::id).toList());
+        var ids = rows.stream().map(Row::id).toList();
         var images = new LinkedHashMap<Long, List<Image>>();
-        db.query("""
-                SELECT * FROM reference_image WHERE item_id IN (:ids) ORDER BY item_id, position
-                """, params, rs -> {
-            images.computeIfAbsent(rs.getLong("item_id"), ignored -> new ArrayList<>()).add(new Image(
-                    rs.getString("url"), rs.getString("thumbnail_url"), rs.getString("variant"), rs.getString("camera_view"),
-                    rs.getString("alt"), rs.getObject("width", Integer.class), rs.getObject("height", Integer.class)));
-        });
+        for (var img : imageMapper.selectList(Wrappers.<ReferenceImageEntity>lambdaQuery()
+                .in(ReferenceImageEntity::getItemId, ids)
+                .orderByAsc(ReferenceImageEntity::getItemId, ReferenceImageEntity::getPosition))) {
+            images.computeIfAbsent(img.getItemId(), ignored -> new ArrayList<>()).add(new Image(
+                    img.getUrl(), img.getThumbnailUrl(), img.getVariant(), img.getCameraView(),
+                    img.getAlt(), img.getWidth(), img.getHeight()));
+        }
         var facets = new LinkedHashMap<Long, List<Facet>>();
-        db.query("""
-                SELECT t.item_id, f.group_key, f.value_key, f.label FROM reference_item_facet t
-                JOIN reference_facet f ON f.id = t.facet_id WHERE t.item_id IN (:ids) ORDER BY f.group_key, f.label
-                """, params, rs -> {
-            facets.computeIfAbsent(rs.getLong("item_id"), ignored -> new ArrayList<>()).add(
-                    new Facet(rs.getString("group_key"), rs.getString("value_key"), rs.getString("label")));
-        });
+        for (var facet : referenceMapper.findItemFacets(ids)) {
+            facets.computeIfAbsent(facet.itemId(), ignored -> new ArrayList<>())
+                    .add(new Facet(facet.groupKey(), facet.valueKey(), facet.label()));
+        }
         return rows.stream().map(row -> new Item(row.id(), row.library(), row.externalId(), row.title(), row.description(), row.prompt(),
                 new Source(row.sourceKey(), row.sourceName(), row.sourceUrl()), row.author(), row.license(), row.contentSensitive(),
                 row.popularityRank(), facets.getOrDefault(row.id(), List.of()), images.getOrDefault(row.id(), List.of()), row.published())).toList();
     }
 
-    private static Map<String, List<String>> selectedFacets(Browse filter) {
+    private static List<ReferenceMapper.FacetGroup> selectedFacets(Browse filter) {
         var groups = new LinkedHashMap<String, List<String>>();
-        if (filter.facets() == null) return groups;
+        if (filter.facets() == null) return List.of();
         for (String facet : filter.facets()) {
             String[] parts = facet.split(":", -1);
-            if (parts.length != 2 || !ReferenceManifest.GROUPS.getOrDefault(filter.library(), java.util.Set.of()).contains(parts[0])
+            if (parts.length != 2 || !ReferenceManifest.GROUPS.getOrDefault(filter.library(), Set.of()).contains(parts[0])
                     || parts[1].length() > 80 || !parts[1].matches(ReferenceManifest.KEY)) throw invalid("筛选项格式有误");
             groups.computeIfAbsent(parts[0], key -> new ArrayList<>()).add(parts[1]);
         }
-        return groups;
+        return groups.entrySet().stream()
+                .map(entry -> new ReferenceMapper.FacetGroup(entry.getKey(), entry.getValue()))
+                .toList();
     }
 
     private static void validate(ReferenceManifest.Item item) {
@@ -395,7 +328,7 @@ class References {
             if (url.getHost() != null && url.getUserInfo() == null
                     && ("http".equals(url.getScheme()) || "https".equals(url.getScheme()))) return;
         } catch (IllegalArgumentException ignored) {
-            // Return the same validation message for malformed and unsupported addresses.
+            // 格式错误或非 HTTP/HTTPS 协议统一返回相同提示。
         }
         throw invalid(label + "地址必须为有效的 HTTP 或 HTTPS URL");
     }
@@ -412,13 +345,22 @@ class References {
         return value == null || value.isBlank() ? null : value.strip();
     }
 
-    private static MapSqlParameterSource fields(ReferenceManifest.Item item, boolean publish) {
-        return new MapSqlParameterSource("library", item.library()).addValue("sourceKey", item.source().key())
-                .addValue("externalId", item.externalId().strip()).addValue("title", item.title().strip())
-                .addValue("description", blankToNull(item.description())).addValue("prompt", blankToNull(item.prompt()))
-                .addValue("sourceName", item.source().name().strip()).addValue("sourceUrl", item.source().url())
-                .addValue("author", blankToNull(item.author())).addValue("license", blankToNull(item.license()))
-                .addValue("sensitive", Boolean.TRUE.equals(item.sensitive())).addValue("rank", item.popularityRank()).addValue("publish", publish);
+    private static ReferenceItemEntity toEntity(ReferenceManifest.Item item, boolean publish) {
+        var entity = new ReferenceItemEntity();
+        entity.setLibrary(item.library());
+        entity.setSourceKey(item.source().key());
+        entity.setExternalId(item.externalId().strip());
+        entity.setTitle(item.title().strip());
+        entity.setDescription(blankToNull(item.description()));
+        entity.setPrompt(blankToNull(item.prompt()));
+        entity.setSourceName(item.source().name().strip());
+        entity.setSourceUrl(item.source().url());
+        entity.setAuthor(blankToNull(item.author()));
+        entity.setLicense(blankToNull(item.license()));
+        entity.setContentSensitive(Boolean.TRUE.equals(item.sensitive()));
+        entity.setPopularityRank(item.popularityRank());
+        entity.setPublished(publish);
+        return entity;
     }
 
     static ResponseStatusException invalid(String message) {

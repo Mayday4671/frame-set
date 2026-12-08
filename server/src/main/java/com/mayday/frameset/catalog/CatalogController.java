@@ -17,6 +17,9 @@ import com.mayday.frameset.media.MediaStorage;
 
 import static com.mayday.frameset.catalog.CatalogModels.*;
 
+/**
+ * 公开图库与纯提示词只读 REST 接口（无需登录，仅返回已发布内容）。
+ */
 @RestController
 @RequestMapping("/api/v1")
 class CatalogController {
@@ -29,6 +32,9 @@ class CatalogController {
         this.storage = storage;
     }
 
+    /**
+     * 瀑布流游标分页浏览图文案例，支持关键词、分类、多模型、多标签及最新/热度排序。
+     */
     @GetMapping("/cases")
     GalleryPage browse(
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
@@ -43,6 +49,9 @@ class CatalogController {
         return catalog.browse(filter, optional(cursor), limit);
     }
 
+    /**
+     * 游标分页浏览纯提示词列表。
+     */
     @GetMapping("/prompts")
     PromptPage prompts(@RequestParam(defaultValue = "") @Size(max = 120) String q,
                        @RequestParam(defaultValue = "") @Size(max = 120) String cursor,
@@ -50,6 +59,9 @@ class CatalogController {
         return catalog.browsePrompts(optional(q), optional(cursor), limit);
     }
 
+    /**
+     * 页码分页浏览纯提示词列表（当请求携带 {@code page} 参数时命中）。
+     */
     @GetMapping(value = "/prompts", params = "page")
     NumberedPromptPage promptPage(@RequestParam(defaultValue = "") @Size(max = 120) String q,
                                   @RequestParam @Min(1) int page,
@@ -57,47 +69,74 @@ class CatalogController {
         return catalog.pagePrompts(optional(q), page, limit);
     }
 
+    /**
+     * 获取单条纯提示词详情。
+     */
     @GetMapping("/prompts/{slug:[a-z0-9-]+}")
     PromptDetail prompt(@PathVariable @Size(max = 120) String slug) {
         return catalog.prompt(slug);
     }
 
+    /**
+     * 获取单件图文案例详情（含组图及逐图提示词）。
+     */
     @GetMapping("/cases/{slug:[a-z0-9-]+}")
     Detail detail(@PathVariable @Size(max = 120) String slug) {
         return catalog.detail(slug);
     }
 
+    /**
+     * 获取同分类下的相关推荐案例。
+     */
     @GetMapping("/cases/{slug:[a-z0-9-]+}/related")
     List<Card> related(@PathVariable @Size(max = 120) String slug) {
         return catalog.related(slug);
     }
 
+    /**
+     * 按 slug 列表批量查询已收藏作品卡片（用于访客本地收藏或已登录收藏页回显）。
+     */
     @GetMapping("/saved-cases")
     List<Card> saved(@RequestParam(defaultValue = "")
                      @Size(max = 24) List<@Pattern(regexp = "[a-z0-9-]{1,120}") String> slugs) {
         return catalog.saved(slugs);
     }
 
+    /**
+     * 获取公开图库可用的全量筛选项（分类、模型、标签及作品计数）。
+     */
     @GetMapping("/facets")
     Facets facets() {
         return catalog.facets();
     }
 
+    /**
+     * 获取公开可用分类列表。
+     */
     @GetMapping("/categories")
     List<Facet> categories() {
         return catalog.facets().categories();
     }
 
+    /**
+     * 获取公开可用模型列表。
+     */
     @GetMapping("/models")
     List<Facet> models() {
         return catalog.facets().models();
     }
 
+    /**
+     * 获取公开可用标签列表及关联案例数。
+     */
     @GetMapping("/tags")
     List<TagFacet> tags() {
         return catalog.facets().tags();
     }
 
+    /**
+     * 按作品 slug 与图序（从 1 开始）读取公开案例图片。
+     */
     @GetMapping("/media/{slug:[a-z0-9-]+}/{position}")
     ResponseEntity<Resource> image(@PathVariable @Size(max = 120) String slug,
                                    @PathVariable @Min(1) int position) {

@@ -17,6 +17,8 @@ import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.mayday.frameset.entity.AdminAuthGrantEntity;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,7 +27,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -43,6 +44,11 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * 后台无状态双令牌管理组件。
+ * <p>签发短期 JWT Access Token（默认 5 分钟）与可轮换的 HMAC Refresh Token（闲置 30 分钟失效），
+ * 签名密钥和授权代次持久化在数据库中，并通过 15 秒宽限期兼容多标签页并发续期。</p>
+ */
 @Component
 @DependsOnDatabaseInitialization
 class AdminTokens {
@@ -58,26 +64,25 @@ class AdminTokens {
     private static final Duration REFRESH_GRACE = Duration.ofSeconds(15);
     private static final String HMAC = "HmacSHA256";
 
-    private final JdbcTemplate db;
+    private final AdminAuthGrantMapper grantMapper;
     private final Duration accessLifetime;
     private final boolean secure;
     private final SecretKey refreshKey;
     private final JwtEncoder encoder;
     private final NimbusJwtDecoder decoder;
 
-    AdminTokens(JdbcTemplate db,
+    AdminTokens(AdminAuthKeyMapper keyMapper, AdminAuthGrantMapper grantMapper,
                 @Value("${frameset.admin.access-token-seconds:300}") long accessSeconds,
                 @Value("${server.servlet.session.cookie.secure}") boolean secure) {
-        this.db = db;
+        this.grantMapper = grantMapper;
         this.accessLifetime = Duration.ofSeconds(accessSeconds);
         if (accessSeconds < 1 || accessLifetime.compareTo(REFRESH_LIFETIME) >= 0) {
             throw new IllegalArgumentException("Admin access token lifetime must be positive and shorter than the refresh lifetime");
         }
         this.secure = secure;
-        var keys = db.queryForObject("SELECT signing_key, refresh_key FROM admin_auth_key WHERE id = 1",
-                (rs, row) -> new TokenKeys(rs.getBytes("signing_key"), rs.getBytes("refresh_key")));
-        var signingKey = new SecretKeySpec(keys.signingKey(), HMAC);
-        this.refreshKey = new SecretKeySpec(keys.refreshKey(), HMAC);
+        var keys = Objects.requireNonNull(keyMapper.selectById(1), "Admin auth keys are missing");
+        var signingKey = new SecretKeySpec(keys.getSigningKey(), HMAC);
+        this.refreshKey = new SecretKeySpec(keys.getRefreshKey(), HMAC);
         this.encoder = new NimbusJwtEncoder(new ImmutableSecret<>(signingKey));
         this.decoder = NimbusJwtDecoder.withSecretKey(signingKey).macAlgorithm(MacAlgorithm.HS256).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
@@ -89,75 +94,88 @@ class AdminTokens {
                 new JwtClaimValidator<Instant>("iat", Objects::nonNull)));
     }
 
+    /**
+     * 登录成功后创建持久化授权记录并同时写入 Access/Refresh HttpOnly Cookie。
+     */
     void login(String username, HttpServletResponse response) {
         Instant now = Instant.now();
         String id = UUID.randomUUID().toString();
-        db.update("INSERT INTO admin_auth_grant (id, username, generation, previous_valid_until, expires_at) VALUES (?, ?, 0, 0, ?)",
-                id, username, now.plus(REFRESH_LIFETIME).toEpochMilli());
+        var grant = new AdminAuthGrantEntity();
+        grant.setId(id);
+        grant.setUsername(username);
+        grant.setGeneration(0L);
+        grant.setPreviousValidUntil(0L);
+        grant.setExpiresAt(now.plus(REFRESH_LIFETIME).toEpochMilli());
+        grantMapper.insert(grant);
         issue(id, username, 0, now, response);
     }
 
+    /**
+     * 定时清理已过期的后台刷新授权记录，每 15 分钟执行一次。
+     */
     @Scheduled(initialDelay = 15, fixedDelay = 15, timeUnit = TimeUnit.MINUTES)
     void deleteExpiredGrants() {
-        db.update("DELETE FROM admin_auth_grant WHERE expires_at <= ?", Instant.now().toEpochMilli());
+        grantMapper.delete(Wrappers.<AdminAuthGrantEntity>lambdaQuery()
+                .le(AdminAuthGrantEntity::getExpiresAt, Instant.now().toEpochMilli()));
     }
 
+    /**
+     * 校验请求中的 Access Token Cookie，并确认对应数据库授权未过期且管理员未被停用。
+     */
     String authenticate(HttpServletRequest request) {
         Jwt access = readAccess(request);
         if (access == null) return null;
-        return db.query("""
-                SELECT g.username FROM admin_auth_grant g JOIN admin_user u ON u.username = g.username
-                WHERE g.id = ? AND g.username = ? AND g.expires_at > ? AND u.enabled = TRUE
-                """, (rs, row) -> rs.getString(1), access.getClaimAsString("sid"), access.getSubject(),
-                Instant.now().toEpochMilli()).stream().findFirst().orElse(null);
+        return grantMapper.findActiveUsername(access.getClaimAsString("sid"), access.getSubject(),
+                Instant.now().toEpochMilli());
     }
 
+    /**
+     * 使用 Refresh Token Cookie 续期并轮换代次；若请求落在 15 秒宽限期内则复用同一新代次。
+     */
     @Transactional
     public boolean refresh(HttpServletRequest request, HttpServletResponse response) {
         RefreshToken token = readRefresh(request);
         if (token == null) return false;
-        Grant grant = lockGrant(token.id());
+        AdminAuthGrantMapper.Grant grant = grantMapper.lockGrant(token.id());
         Instant now = Instant.now();
         long nowMillis = now.toEpochMilli();
-        if (grant == null || !grant.enabled() || !grant.accepts(token, nowMillis)) return false;
+        if (grant == null || !grant.enabled() || !grant.accepts(token.id(), token.generation(), nowMillis)) return false;
 
         long generation = grant.generation();
         long previousValidUntil = grant.previousValidUntil();
-        // Exchanges in the grace period all return the same successor token.
+        // 宽限期内的并发刷新返回同一代新令牌，避免前端多请求同时续期互相挤下线。
         if (previousValidUntil <= nowMillis) {
             generation++;
             previousValidUntil = now.plus(REFRESH_GRACE).toEpochMilli();
         }
-        db.update("UPDATE admin_auth_grant SET generation = ?, previous_valid_until = ?, expires_at = ? WHERE id = ?",
-                generation, previousValidUntil, now.plus(REFRESH_LIFETIME).toEpochMilli(), token.id());
+        grantMapper.update(null, Wrappers.<AdminAuthGrantEntity>lambdaUpdate()
+                .set(AdminAuthGrantEntity::getGeneration, generation)
+                .set(AdminAuthGrantEntity::getPreviousValidUntil, previousValidUntil)
+                .set(AdminAuthGrantEntity::getExpiresAt, now.plus(REFRESH_LIFETIME).toEpochMilli())
+                .eq(AdminAuthGrantEntity::getId, token.id()));
         issue(token.id(), grant.username(), generation, now, response);
         return true;
     }
 
+    /**
+     * 退出登录：删除对应的数据库授权记录并立即令浏览器清除 Access/Refresh Cookie。
+     */
     @Transactional
     public void logout(HttpServletRequest request, HttpServletResponse response) {
         RefreshToken token = readRefresh(request);
-        Grant grant = token == null ? null : lockGrant(token.id());
-        if (grant != null && grant.accepts(token, Instant.now().toEpochMilli())) {
-            db.update("DELETE FROM admin_auth_grant WHERE id = ?", token.id());
+        AdminAuthGrantMapper.Grant grant = token == null ? null : grantMapper.lockGrant(token.id());
+        if (grant != null && grant.accepts(token.id(), token.generation(), Instant.now().toEpochMilli())) {
+            grantMapper.deleteById(token.id());
         } else {
             Jwt access = readAccess(request);
             if (access != null) {
-                db.update("DELETE FROM admin_auth_grant WHERE id = ? AND username = ?",
-                        access.getClaimAsString("sid"), access.getSubject());
+                grantMapper.delete(Wrappers.<AdminAuthGrantEntity>lambdaQuery()
+                        .eq(AdminAuthGrantEntity::getId, access.getClaimAsString("sid"))
+                        .eq(AdminAuthGrantEntity::getUsername, access.getSubject()));
             }
         }
         setCookie(response, ACCESS_COOKIE, "", Duration.ZERO);
         setCookie(response, REFRESH_COOKIE, "", Duration.ZERO);
-    }
-
-    private Grant lockGrant(String id) {
-        return db.query("""
-                SELECT g.username, g.generation, g.previous_valid_until, g.expires_at, u.enabled
-                FROM admin_auth_grant g JOIN admin_user u ON u.username = g.username WHERE g.id = ? FOR UPDATE
-                """, (rs, row) -> new Grant(rs.getString("username"), rs.getLong("generation"),
-                rs.getLong("previous_valid_until"), rs.getLong("expires_at"), rs.getBoolean("enabled")), id)
-                .stream().findFirst().orElse(null);
     }
 
     private void issue(String grant, String username, long generation, Instant now, HttpServletResponse response) {
@@ -191,7 +209,7 @@ class AdminTokens {
         return new RefreshToken(id, generation);
     }
 
-    // The separate key makes refresh tokens reproducible for concurrent exchanges without storing them in the database.
+    // 使用独立密钥按 grantId + generation 确定性派生刷新令牌，无需明文落库即可兼容并发续期。
     private String refreshValue(String id, long generation) {
         String prefix = id + "." + generation;
         try {
@@ -215,14 +233,5 @@ class AdminTokens {
                 .path("/").httpOnly(true).secure(secure).sameSite("Lax").maxAge(maxAge).build().toString());
     }
 
-    private record TokenKeys(byte[] signingKey, byte[] refreshKey) { }
-
     private record RefreshToken(String id, long generation) { }
-
-    private record Grant(String username, long generation, long previousValidUntil, long expiresAt, boolean enabled) {
-        boolean accepts(RefreshToken token, long now) {
-            return expiresAt > now && (token.generation() == generation
-                    || token.generation() == generation - 1 && previousValidUntil > now);
-        }
-    }
 }

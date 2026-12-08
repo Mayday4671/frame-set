@@ -17,6 +17,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import com.mayday.frameset.media.MediaStorage;
 
+/**
+ * 后台素材导入、案例/纯提示词 CRUD、审核流转、CSV 导出及编辑器字典选项接口。
+ */
 @RestController
 @RequestMapping("/api/admin")
 class AdminCatalogController {
@@ -39,34 +42,52 @@ class AdminCatalogController {
         this.xPosts = xPosts;
     }
 
+    /**
+     * 获取最近 100 条素材导入批次列表（非分页兼容接口）。
+     */
     @GetMapping(value = "/imports", params = "!page")
     List<AdminImports.Batch> listImports() {
         return imports.batches();
     }
 
+    /**
+     * 分页查询素材导入历史批次。
+     */
     @GetMapping(value = "/imports", params = "page")
     AdminPage<AdminImports.Batch> pageImports(@RequestParam @Min(1) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int pageSize) {
         return imports.page(page, pageSize);
     }
 
+    /**
+     * 流式导出全部导入批次历史为 UTF-8 CSV。
+     */
     @GetMapping("/imports/export")
     void exportImports(HttpServletResponse response) throws java.io.IOException {
         imports.writeExport(AdminCsv.download(response, "frameset-import-history.csv"));
     }
 
+    /**
+     * 校验上传的 Manifest 清单与图片附件并生成去重预览结果（不写入数据库）。
+     */
     @PostMapping(value = "/imports/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     AdminImports.Preview preview(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images) {
         return imports.preview(files.read(manifest, images, false));
     }
 
+    /**
+     * 执行素材批量导入并按清单指纹保证幂等。
+     */
     @PostMapping(value = "/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     AdminImports.Batch importCases(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images, Principal user) {
         return imports.save(files.read(manifest, images, false), user.getName());
     }
 
+    /**
+     * 按主键游标拉取案例摘要列表（非页码分页接口）。
+     */
     @GetMapping(value = "/cases", params = "!page")
     AdminCases.Listing listCases(@RequestParam(defaultValue = "")
             @Pattern(regexp = CASE_STATUS) String status,
@@ -75,6 +96,9 @@ class AdminCatalogController {
         return cases.list(status, before, promptOnly);
     }
 
+    /**
+     * 多条件筛选并分页查询图文案例或纯提示词。
+     */
     @GetMapping(value = "/cases", params = "page")
     AdminPage<AdminCases.CaseRow> pageCases(@RequestParam @Min(1) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int pageSize,
@@ -87,6 +111,9 @@ class AdminCatalogController {
         return cases.page(status, category, source, sourceKey, q, promptOnly, page, pageSize);
     }
 
+    /**
+     * 按当前筛选条件或指定 ID 集合流式导出案例/纯提示词为 CSV。
+     */
     @GetMapping("/cases/export")
     void exportCases(HttpServletResponse response,
             @RequestParam(defaultValue = "") @Pattern(regexp = CASE_STATUS) String status,
@@ -100,21 +127,33 @@ class AdminCatalogController {
         cases.writeExport(AdminCsv.download(response, filename), status, category, source, sourceKey, q, promptOnly, ids);
     }
 
+    /**
+     * 获取案例管理页顶部筛选器的分类、各状态计数与来源计数。
+     */
     @GetMapping("/cases/filters")
     AdminCases.Filters caseFilters(@RequestParam(required = false) Boolean promptOnly) {
         return cases.filters(promptOnly);
     }
 
+    /**
+     * 解析公开 X/Twitter 帖子链接，辅助后台快速填充标题、提示词与配图。
+     */
     @GetMapping("/cases/x-post-preview")
     XPostPreview.Preview xPostPreview(@RequestParam @Size(max = 2048) String url) {
         return xPosts.read(url);
     }
 
+    /**
+     * 获取单件案例的完整后台编辑与审核详情。
+     */
     @GetMapping("/cases/{id}")
     AdminCases.Detail caseDetail(@PathVariable @Min(1) long id) {
         return cases.detail(id);
     }
 
+    /**
+     * 手动录入单件图文案例或纯提示词（支持附带本地上传图片）。
+     */
     @PostMapping(value = "/cases", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     AdminCases.Created createCase(@RequestPart("manifest") MultipartFile manifest,
@@ -122,54 +161,84 @@ class AdminCatalogController {
         return cases.create(files.read(manifest, images, true));
     }
 
+    /**
+     * 删除单件案例及其关联反馈、图片、标签和审核记录。
+     */
     @DeleteMapping("/cases/{id}")
     AdminCases.Deletion deleteCase(@PathVariable @Min(1) long id) {
         return cases.delete(List.of(id));
     }
 
+    /**
+     * 批量删除选中的案例（单次最多 50 件）。
+     */
     @PostMapping("/cases/bulk-delete")
     AdminCases.Deletion deleteCases(@RequestBody @Valid AdminCases.DeleteSelection input) {
         return cases.delete(input.ids());
     }
 
+    /**
+     * 保存案例基础信息、来源覆盖、标签与图片顺序/逐图提示词修改。
+     */
     @PutMapping("/cases/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void edit(@PathVariable @Min(1) long id, @RequestBody @Valid AdminCases.Edit input) {
         cases.edit(id, input);
     }
 
+    /**
+     * 对单件案例执行审核状态流转（送审、发布、驳回、下架、重新上架）。
+     */
     @PostMapping("/cases/{id}/review")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void review(@PathVariable @Min(1) long id, @RequestBody @Valid AdminCases.Decision input, Principal user) {
         cases.transition(List.of(id), input, user.getName());
     }
 
+    /**
+     * 批量执行审核状态流转（单次最多 50 件，全量校验通过后原子提交）。
+     */
     @PostMapping("/cases/bulk-review")
     AdminCases.ReviewResult reviewCases(@RequestBody @Valid AdminCases.ReviewSelection input, Principal user) {
         return cases.transition(input.ids(), input.decision(), user.getName());
     }
 
+    /**
+     * 后台预览任意状态案例的指定位置图片（含未发布草稿）。
+     */
     @GetMapping("/cases/{id}/media/{position}")
     ResponseEntity<Resource> caseImage(@PathVariable @Min(1) long id, @PathVariable @Min(1) int position) {
         var record = cases.image(id, position);
         return media.serve(record.remoteUrl(), record.storageKey(), record.mimeType(), record.demo());
     }
 
+    /**
+     * 获取编辑器可选分类列表（包含当前已选但可能已停用的旧值）。
+     */
     @GetMapping("/categories")
     List<AdminCases.Dictionary> categories(@RequestParam(defaultValue = "") @Size(max = 80) String current) {
         return cases.categories(current);
     }
 
+    /**
+     * 获取编辑器可选的已启用来源列表（排除 legacy 历史来源）。
+     */
     @GetMapping("/case-sources")
     List<AdminCases.Dictionary> caseSources() {
         return dictionaries.caseSources();
     }
 
+    /**
+     * 获取编辑器可选模型列表（包含当前已选旧值）。
+     */
     @GetMapping("/case-models")
     List<AdminCases.Dictionary> caseModels(@RequestParam(defaultValue = "") @Size(max = 80) String current) {
         return dictionaries.caseModels(current);
     }
 
+    /**
+     * 按关键词模糊检索已启用标签（最多返回 24 条）。
+     */
     @GetMapping("/case-tags")
     List<AdminCases.Dictionary> caseTags(@RequestParam(defaultValue = "") @Size(max = 100) String q) {
         return dictionaries.searchCaseTags(q);

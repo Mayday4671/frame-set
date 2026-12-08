@@ -11,15 +11,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * 参考图库数据交付与导入/导出共用的 Manifest v1 契约模型及合法值约定。
+ */
 record ReferenceManifest(
         @NotNull @Min(1) @Max(1) Integer version,
         Boolean publish,
         @NotNull @Size(min = 1, max = 200) List<@NotNull @Valid Item> items) {
 
+    /** 支持的三大参考图库标识 */
     static final String LIBRARY = "pose|costume|portrait";
+    /** 来源与筛选值编码规范 */
     static final String KEY = "[a-z0-9]+(?:-[a-z0-9]+)*";
+    /** 参考图变体类型（原参考图 / 人偶素体图 / 深度图） */
     static final String VARIANT = "reference|mannequin|depth";
+    /** 机位视角枚举 */
     static final String VIEW = "front|top|low|side|three-quarter|back";
+    /** 各参考图库允许使用的筛选维度分组白名单 */
     static final Map<String, Set<String>> GROUPS = Map.of(
             "pose", Set.of("body", "action"),
             "costume", Set.of("style", "category", "garment", "color"),

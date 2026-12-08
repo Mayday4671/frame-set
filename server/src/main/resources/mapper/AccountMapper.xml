@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mayday.frameset.account.AccountMapper">
+  <!-- 仅查询头像是否已上传的布尔标记，避免高频鉴权请求加载 MEDIUMBLOB 字节数据 -->
+  <sql id="accountSelect">
+    SELECT id, email, password_hash, google_subject, enabled, session_version, display_name, bio,
+           avatar_bytes IS NOT NULL AS uploaded_avatar, avatar_version, google_avatar_url, show_google_avatar
+    FROM site_user
+  </sql>
+
+  <sql id="userFilters">
+    FROM site_user u
+    <where>
+      <if test="enabled != null">AND u.enabled = #{enabled}</if>
+      <if test="login == 'PASSWORD'">AND u.password_hash IS NOT NULL</if>
+      <if test="login == 'GOOGLE'">AND u.google_subject IS NOT NULL</if>
+      <if test="!q.isEmpty()">AND (LOCATE(#{q}, u.email) &gt; 0 OR LOCATE(#{q}, u.display_name) &gt; 0)</if>
+    </where>
+  </sql>
+
+  <select id="findById" resultType="com.mayday.frameset.account.AccountMapper$Account">
+    <include refid="accountSelect"/>
+    WHERE id = #{id}
+  </select>
+
+  <select id="findByEmail" resultType="com.mayday.frameset.account.AccountMapper$Account">
+    <include refid="accountSelect"/>
+    WHERE email = #{email}
+  </select>
+
+  <select id="findByGoogleSubject" resultType="com.mayday.frameset.account.AccountMapper$Account">
+    <include refid="accountSelect"/>
+    WHERE google_subject = #{subject}
+  </select>
+
+  <!-- Google 首次登录或关联时仅补齐尚未手动设置的昵称，并刷新最新 Google 头像链接 -->
+  <update id="updateGoogleProfile">
+    UPDATE site_user
+    SET display_name = COALESCE(display_name, #{name,jdbcType=VARCHAR}),
+        google_avatar_url = COALESCE(#{avatar,jdbcType=VARCHAR}, google_avatar_url)
+    WHERE id = #{id} AND google_subject = #{subject} AND enabled = TRUE
+  </update>
+
+  <update id="updateProfile">
+    UPDATE site_user
+    SET display_name = #{name},
+        bio = #{bio}
+        <if test="replaceAvatar">
+          , avatar_bytes = #{avatar,jdbcType=BLOB}, avatar_version = avatar_version + 1, show_google_avatar = FALSE
+        </if>
+    WHERE id = #{id} AND session_version = #{version} AND enabled = TRUE
+  </update>
+
+  <select id="favorites" resultType="string">
+    SELECT c.slug
+    FROM site_user_favorite f
+    JOIN prompt_case c ON c.id = f.case_id
+    WHERE f.user_id = #{id} AND (#{includeTest} OR NOT c.test_only)
+    ORDER BY f.saved_at DESC, f.case_id DESC
+  </select>
+
+  <insert id="saveFavorites">
+    INSERT INTO site_user_favorite (user_id, case_id)
+    SELECT #{id}, c.id
+    FROM prompt_case c
+    WHERE c.slug IN
+    <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
+      AND c.status = 'PUBLISHED' AND (#{includeTest} OR NOT c.test_only)
+    ON DUPLICATE KEY UPDATE saved_at = site_user_favorite.saved_at
+  </insert>
+
+  <select id="hasFavorite" resultType="boolean">
+    SELECT EXISTS(
+      SELECT 1
+      FROM site_user_favorite f
+      JOIN prompt_case c ON c.id = f.case_id
+      WHERE f.user_id = #{id} AND c.slug = #{slug} AND (#{includeTest} OR NOT c.test_only)
+    )
+  </select>
+
+  <delete id="removeFavorite">
+    DELETE FROM site_user_favorite
+    WHERE user_id = #{id}
+      AND case_id = (SELECT id FROM prompt_case WHERE slug = #{slug})
+  </delete>
+
+  <select id="countUsers" resultType="long">
+    SELECT COUNT(*)
+    <include refid="userFilters"/>
+  </select>
+
+  <select id="listUsers" resultType="com.mayday.frameset.account.AccountMapper$UserRow">
+    SELECT u.id, u.email, u.display_name, u.enabled,
+           u.password_hash IS NOT NULL AS password_login,
+           u.google_subject IS NOT NULL AS google_login,
+           u.created_at,
+           (SELECT COUNT(*) FROM site_user_favorite f WHERE f.user_id = u.id) AS favorite_count
+    <include refid="userFilters"/>
+    ORDER BY u.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- 切换启用状态时递增 session_version，使该用户的历史会话立即失效 -->
+  <update id="setEnabled">
+    UPDATE site_user
+    SET enabled = #{enabled}, session_version = session_version + 1
+    WHERE id = #{id} AND enabled != #{enabled}
+  </update>
+</mapper>

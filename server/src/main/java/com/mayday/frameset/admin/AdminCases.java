@@ -3,14 +3,16 @@ package com.mayday.frameset.admin;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.mayday.frameset.LocalTestMode;
+import com.mayday.frameset.entity.FeedbackEntity;
+import com.mayday.frameset.entity.PromptCaseEntity;
+import com.mayday.frameset.entity.PromptMediaEntity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -19,194 +21,112 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.DataClassRowMapper;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import com.mayday.frameset.LocalTestMode;
 
 import static com.mayday.frameset.admin.ImportFiles.invalid;
 
+/**
+ * 后台案例与纯提示词管理服务，负责筛选分页、CSV 导出、手动录入、编辑重排与审核状态流转。
+ */
 @Service
 class AdminCases {
     private static final String REVIEW_ACTION = "submit|publish|reject|withdraw|republish";
     private static final List<String> DIRECT_PUBLISH_STATUSES = List.of("DRAFT", "REJECTED");
-    private static final String SOURCE_JOIN = " LEFT JOIN source_dict s ON s.slug = c.source_dict_key ";
-    private static final String SOURCE_NAME = "COALESCE(s.name, c.source_name)";
-    private static final String CASES_FROM = """
-            FROM prompt_case c JOIN category cat ON cat.id = c.category_id
-            """ + SOURCE_JOIN + """
-            WHERE (? = '' OR c.status = ?)
-            """;
-    private static final String CASES_SELECT = """
-            SELECT c.id, c.slug, c.title, %s AS source_name, c.status, c.demo, cat.name AS category, c.prompt_only
-            """.formatted(SOURCE_NAME) + CASES_FROM;
-    private static final String PAGE_FROM = """
-            FROM prompt_case c JOIN category cat ON cat.id = c.category_id
-            LEFT JOIN model_dict md ON md.id = c.model_id
-            LEFT JOIN import_batch b ON b.id = c.import_batch_id
-            """ + SOURCE_JOIN + """
-            WHERE (? = '' OR c.status = ?)
-              AND (? = '' OR cat.slug = ?)
-              AND (? = '' OR %s = ? OR c.source_name = ?)
-              AND (? = '' OR c.source_dict_key = ?)
-            """.formatted(SOURCE_NAME);
-    private static final String SEARCH_FILTER = """
-            AND (LOCATE(?, c.title) > 0 OR LOCATE(?, md.name) > 0 OR LOCATE(?, md.slug) > 0
-                OR LOCATE(?, c.original_prompt) > 0 OR LOCATE(?, c.chinese_prompt) > 0
-                OR EXISTS (
-                    SELECT 1 FROM prompt_media m WHERE m.case_id = c.id
-                    AND (LOCATE(?, m.original_prompt) > 0 OR LOCATE(?, m.chinese_prompt) > 0)
-                ))
-            """;
-    private static final String PAGE_SELECT = """
-            SELECT c.id, c.slug, c.title, %s AS source_name, c.status, c.demo, cat.name AS category,
-                   md.name AS model_name, LEFT(c.original_prompt, 240) AS original_prompt,
-                   COALESCE(b.created_at, c.published_at) AS collected_at,
-                   CASE WHEN b.id IS NOT NULL THEN 'IMPORTED' END AS source_type,
-                   c.prompt_only,
-                   (SELECT MIN(m.position) FROM prompt_media m WHERE m.case_id = c.id) AS media_position
-            """.formatted(SOURCE_NAME);
 
-    private final JdbcTemplate db;
-    private final NamedParameterJdbcTemplate namedDb;
+    private final PromptCaseMapper promptCaseMapper;
+    private final PromptMediaMapper promptMediaMapper;
+    private final AdminFeedbackMapper feedbackMapper;
+    private final AdminCaseMapper adminCaseMapper;
     private final AdminImports imports;
     private final AdminDictionaries dictionaries;
     private final LocalTestMode testMode;
 
-    AdminCases(JdbcTemplate db, AdminImports imports, AdminDictionaries dictionaries, LocalTestMode testMode) {
-        this.db = db;
-        this.namedDb = new NamedParameterJdbcTemplate(db);
+    AdminCases(PromptCaseMapper promptCaseMapper, PromptMediaMapper promptMediaMapper,
+               AdminFeedbackMapper feedbackMapper, AdminCaseMapper adminCaseMapper,
+               AdminImports imports, AdminDictionaries dictionaries, LocalTestMode testMode) {
+        this.promptCaseMapper = promptCaseMapper;
+        this.promptMediaMapper = promptMediaMapper;
+        this.feedbackMapper = feedbackMapper;
+        this.adminCaseMapper = adminCaseMapper;
         this.imports = imports;
         this.dictionaries = dictionaries;
         this.testMode = testMode;
     }
 
+    /**
+     * 按主键游标向前翻页查询案例摘要（固定每页 40 条，多查 1 条用于判断是否还有下一页）。
+     */
     Listing list(String status, Long before, Boolean promptOnly) {
         long cursor = before == null ? Long.MAX_VALUE : before;
-        String scope = promptOnly == null ? "" : " AND c.prompt_only = ? ";
-        Object[] parameters = promptOnly == null ? new Object[] { status, status, cursor }
-                : new Object[] { status, status, promptOnly, cursor };
-        var rows = db.query(CASES_SELECT + scope + " AND c.id < ? ORDER BY c.id DESC LIMIT 41",
-                new DataClassRowMapper<>(Summary.class), parameters);
+        var rows = adminCaseMapper.listSummaries(status, cursor, promptOnly, 41);
         var page = rows.subList(0, Math.min(40, rows.size()));
         return new Listing(page, rows.size() > 40 ? page.getLast().id() : null);
     }
 
+    /**
+     * 按状态、分类、来源、关键词与纯提示词维度分页查询案例列表。
+     */
     @Transactional(readOnly = true)
     AdminPage<CaseRow> page(String status, String category, String source, String sourceKey,
-                           String search, Boolean promptOnly, int requestedPage, int pageSize) {
-        var filter = pageFilter(status, category, source, sourceKey, search, promptOnly);
-        var parameters = filter.parameters();
-        long total = db.queryForObject("SELECT COUNT(*) " + filter.from(), Long.class, parameters.toArray());
+                            String search, Boolean promptOnly, int requestedPage, int pageSize) {
+        String term = search.strip();
+        long total = adminCaseMapper.countCases(status, category, source, sourceKey, term, promptOnly);
         int page = AdminPage.clamp(requestedPage, pageSize, total);
         if (total == 0) return new AdminPage<>(List.of(), page, pageSize, 0);
-        parameters.add(pageSize);
-        parameters.add(AdminPage.offset(page, pageSize));
-        var items = db.query(PAGE_SELECT + filter.from() + "ORDER BY c.id DESC LIMIT ? OFFSET ?",
-                new DataClassRowMapper<>(CaseRow.class), parameters.toArray());
+        var items = adminCaseMapper.pageCases(status, category, source, sourceKey, term, promptOnly,
+                pageSize, AdminPage.offset(page, pageSize));
         return new AdminPage<>(items, page, pageSize, total);
     }
 
-    private static PageFilter pageFilter(String status, String category, String source, String sourceKey, String search, Boolean promptOnly) {
-        var parameters = new ArrayList<Object>(List.of(status, status, category, category, source, source, source, sourceKey, sourceKey));
-        String from = PAGE_FROM;
-        if (promptOnly != null) {
-            from += " AND c.prompt_only = ? ";
-            parameters.add(promptOnly);
-        }
-        String term = search.strip();
-        if (!term.isEmpty()) {
-            from += SEARCH_FILTER;
-            parameters.addAll(List.of(term, term, term, term, term, term, term));
-        }
-        return new PageFilter(from, parameters);
-    }
-
+    /**
+     * 按主键游标每批 500 条流式导出符合筛选条件（或指定 ID 列表）的案例为 CSV。
+     */
     @Transactional(readOnly = true)
     void writeExport(OutputStream output, String status, String category, String source, String sourceKey,
                      String search, Boolean promptOnly, List<Long> ids) throws IOException {
-        var filter = pageFilter(status, category, source, sourceKey, search, promptOnly);
-        var parameters = filter.parameters();
-        String from = filter.from();
-        if (ids != null) {
-            from += " AND c.id IN (" + String.join(",", Collections.nCopies(ids.size(), "?")) + ")";
-            parameters.addAll(ids);
-        }
-        String sql = """
-                SELECT c.id, c.slug, c.title, cat.name AS category, md.name AS model_name,
-                       %s AS source_name, c.source_url, c.author_name, c.status,
-                       c.original_language, c.original_prompt, c.chinese_prompt,
-                       COALESCE(b.created_at, c.published_at) AS collected_at
-                """.formatted(SOURCE_NAME) + from + " AND c.id < ? ORDER BY c.id DESC LIMIT 500";
-        int cursorIndex = parameters.size();
-        parameters.add(Long.MAX_VALUE);
+        String term = search.strip();
+        long before = Long.MAX_VALUE;
         var csv = new AdminCsv(output);
         csv.row("编号", "标识", "标题", "分类", "模型", "来源", "来源链接", "作者", "状态", "原文语言", "提示词原文", "中文提示词", "收录时间");
         while (true) {
-            var entries = db.queryForList(sql, parameters.toArray());
+            var entries = adminCaseMapper.exportCasesChunk(status, category, source, sourceKey, term, promptOnly, ids, before, 500);
             for (var entry : entries) {
-                csv.row(entry.get("id"), entry.get("slug"), entry.get("title"), entry.get("category"), entry.get("model_name"),
-                        entry.get("source_name"), entry.get("source_url"), entry.get("author_name"), entry.get("status"),
-                        entry.get("original_language"), entry.get("original_prompt"), entry.get("chinese_prompt"), entry.get("collected_at"));
+                csv.row(entry.id(), entry.slug(), entry.title(), entry.category(), entry.modelName(),
+                        entry.sourceName(), entry.sourceUrl(), entry.authorName(), entry.status(),
+                        entry.originalLanguage(), entry.originalPrompt(), entry.chinesePrompt(), entry.collectedAt());
             }
             if (entries.size() < 500) break;
             csv.flush();
-            parameters.set(cursorIndex, entries.getLast().get("id"));
+            before = entries.getLast().id();
         }
         csv.flush();
     }
 
-    private record PageFilter(String from, List<Object> parameters) {}
-
+    /**
+     * 汇总列表页顶部筛选器所需的分类字典、各状态计数、来源计数与本地测试模式开关。
+     */
     @Transactional(readOnly = true)
     Filters filters(Boolean promptOnly) {
-        Object[] parameters = promptOnly == null ? new Object[0] : new Object[] { promptOnly };
-        String statusScope = promptOnly == null ? "" : " WHERE prompt_only = ?";
-        var statuses = db.query("SELECT status, COUNT(*) AS count FROM prompt_case" + statusScope + " GROUP BY status",
-                new DataClassRowMapper<>(StatusCount.class), parameters);
-        String sourceScope = promptOnly == null ? "" : " AND c.prompt_only = ?";
-        var sources = db.query("""
-                SELECT c.source_dict_key AS `key`, %s AS name, COUNT(*) AS count
-                FROM prompt_case c %s
-                WHERE %s <> '' AND COALESCE(s.enabled, TRUE)%s
-                GROUP BY c.source_dict_key, %s, s.sort_order
-                ORDER BY COALESCE(s.sort_order, 0), COUNT(*) DESC, name, c.source_dict_key
-                """.formatted(SOURCE_NAME, SOURCE_JOIN, SOURCE_NAME, sourceScope, SOURCE_NAME),
-                new DataClassRowMapper<>(SourceCount.class), parameters);
+        var statuses = adminCaseMapper.countStatuses(promptOnly);
+        var sources = adminCaseMapper.countSources(promptOnly);
         return new Filters(categories(""), statuses, sources, testMode.enabled());
     }
 
     List<Dictionary> categories(String current) {
-        return db.query("""
-                SELECT slug AS `key`, name FROM category
-                WHERE enabled = TRUE OR slug = ? ORDER BY sort_order, id
-                """, new DataClassRowMapper<>(Dictionary.class), current);
+        return dictionaries.caseCategories(current);
     }
 
+    /**
+     * 查询单件案例完整详情（基本信息、关联标签、图片与逐图提示词、最近 40 条审核记录）。
+     */
     @Transactional(readOnly = true)
     Detail detail(long id) {
-        var entry = db.query("""
-                SELECT c.id, c.slug, c.title, %s AS source_name, c.source_dict_key, c.source_url, c.author_name,
-                       c.original_prompt, c.original_language, c.chinese_prompt, c.status, c.demo, c.prompt_only,
-                       c.rights_license, c.rights_evidence_url, cat.slug AS category,
-                       md.slug AS model_key, md.name AS model_name
-                FROM prompt_case c JOIN category cat ON cat.id = c.category_id
-                %s
-                LEFT JOIN model_dict md ON md.id = c.model_id WHERE c.id = ?
-                """.formatted(SOURCE_NAME, SOURCE_JOIN), new DataClassRowMapper<>(Entry.class), id)
-                .stream().findFirst().orElseThrow(AdminCases::missing);
-        var tags = db.query("""
-                SELECT t.slug AS `key`, t.name FROM tag t JOIN prompt_case_tag ct ON ct.tag_id = t.id
-                WHERE ct.case_id = ? ORDER BY t.name, t.id
-                """, new DataClassRowMapper<>(Dictionary.class), id);
-        var history = db.query("""
-                SELECT action, note, reviewed_by, created_at FROM review_record
-                WHERE case_id = ? ORDER BY id DESC LIMIT 40
-                """, new DataClassRowMapper<>(Review.class), id);
+        var entry = adminCaseMapper.findDetailEntry(id);
+        if (entry == null) throw missing();
+        var tags = adminCaseMapper.findCaseTags(id);
+        var history = adminCaseMapper.findReviewHistory(id);
         var pictures = storedImages(id).stream().map(image -> new Picture(image.position(), image.altText(),
                 image.width(), image.height(), "/api/admin/cases/" + id + "/media/" + image.position(), image.remoteUrl(),
                 image.originalPrompt(), image.originalLanguage(), image.chinesePrompt())).toList();
@@ -218,6 +138,10 @@ class AdminCases {
                 .findFirst().orElseThrow(AdminCases::missing);
     }
 
+    /**
+     * 手动录入单件图文案例或纯提示词。
+     * <p>通过 {@code manual:<UUID>} 外部编号加排他锁保证重复提交幂等，仅首次创建时写入标签与媒体。</p>
+     */
     @Transactional
     Created create(ImportFiles.Batch input) {
         var manifest = input.manifest();
@@ -236,45 +160,40 @@ class AdminCases {
         Long modelId = item.model() == null ? null : imports.modelId(item.model());
         String slug = "manual-" + item.externalId();
         String externalId = "manual:" + item.externalId();
-        db.update("""
-                INSERT INTO prompt_case
-                  (slug, title, category_id, model_id, source_name, source_url, source_key, external_id,
-                   author_name, original_prompt, original_language, chinese_prompt, rights_license, rights_evidence_url, prompt_only)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE id = id
-                """, slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(), source.key(), externalId,
-                item.author(), item.prompt().original(), item.prompt().language(), item.prompt().chinese(),
-                item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
-        var created = db.query("""
-                SELECT id FROM prompt_case WHERE slug = ? AND source_key = ? AND external_id = ? AND prompt_only = ? FOR UPDATE
-                """, new DataClassRowMapper<>(Created.class), slug, source.key(), externalId, item.promptOnly())
-                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "案例编号已被使用"));
-        if (db.queryForObject("SELECT COUNT(*) FROM prompt_media WHERE case_id = ?", Integer.class, created.id()) == 0) {
+        adminCaseMapper.insertManualCaseIgnore(slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(),
+                source.key(), externalId, item.author(), item.prompt().original(), item.prompt().language(),
+                item.prompt().chinese(), item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
+        var created = adminCaseMapper.lockManualCase(slug, source.key(), externalId, item.promptOnly());
+        if (created == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "案例编号已被使用");
+        long mediaCount = promptMediaMapper.selectCount(Wrappers.<PromptMediaEntity>lambdaQuery()
+                .eq(PromptMediaEntity::getCaseId, created.id()));
+        if (mediaCount == 0) {
             imports.replaceTags(created.id(), item.tags());
             imports.saveImages(created.id(), input, item.images());
         }
         return created;
     }
 
+    /**
+     * 批量删除案例：先按升序 ID 加排他锁避免死锁，再显式清理无级联外键的反馈记录，最后删除主表记录。
+     */
     @Transactional
     Deletion delete(List<Long> ids) {
-        var selected = Map.of("ids", ids.stream().distinct().sorted().toList());
-        var existing = namedDb.queryForList("""
-                SELECT id FROM prompt_case WHERE id IN (:ids) ORDER BY id FOR UPDATE
-                """, selected, Long.class);
+        var uniqueIds = ids.stream().distinct().sorted().toList();
+        var existing = adminCaseMapper.lockIdsForDelete(uniqueIds);
         if (existing.isEmpty()) return new Deletion(0);
-        var targets = Map.of("ids", existing);
-        namedDb.update("DELETE FROM feedback WHERE case_id IN (:ids)", targets);
-        return new Deletion(namedDb.update("DELETE FROM prompt_case WHERE id IN (:ids)", targets));
+        feedbackMapper.delete(Wrappers.<FeedbackEntity>lambdaQuery().in(FeedbackEntity::getCaseId, existing));
+        return new Deletion(promptCaseMapper.deleteByIds(existing));
     }
 
+    /**
+     * 编辑单件案例的基础字段、来源覆盖、标签与图片清单。
+     * <p>对案例行加排他锁后校验：纯提示词不可带图、图文案例必须留图、待审核/已带授权的已发布案例不可清空展示授权。</p>
+     */
     @Transactional
     void edit(long id, Edit edit) {
-        var current = db.query("""
-                SELECT category_id, status, rights_license, rights_evidence_url, original_prompt,
-                       source_dict_key, source_override_key, prompt_only FROM prompt_case
-                WHERE id = ? FOR UPDATE
-                """, new DataClassRowMapper<>(EditTarget.class), id).stream().findFirst().orElseThrow(AdminCases::missing);
+        var current = adminCaseMapper.lockForEdit(id);
+        if (current == null) throw missing();
         if (current.promptOnly() && !edit.images().isEmpty()) throw invalid("纯提示词不能包含图片");
         if (!current.promptOnly() && edit.images().isEmpty()) throw invalid("请保留案例图片");
         boolean requiresOriginal = current.promptOnly() || !current.originalPrompt().isBlank();
@@ -297,26 +216,39 @@ class AdminCases {
             sourceOverride = dictionaries.sourceForEdit(edit.sourceKey());
         }
         Long model = edit.model() == null ? null : imports.modelId(edit.model());
-        db.update("""
-                UPDATE prompt_case SET title = ?, category_id = ?, model_id = ?, source_override_key = ?, source_url = ?, author_name = ?,
-                       original_prompt = ?, original_language = ?, chinese_prompt = ?, rights_license = ?,
-                       rights_evidence_url = ? WHERE id = ?
-                """, edit.title(), categoryId, model, sourceOverride, edit.sourceUrl(), edit.author(),
-                edit.prompt().original(), edit.prompt().language(), edit.prompt().chinese(),
-                edit.rights().license(), edit.rights().evidenceUrl(), id);
+        // 使用 LambdaUpdateWrapper 显式置值，确保可空字段（如模型、作者、中文提示词、授权信息）能被清空为 NULL。
+        promptCaseMapper.update(null, Wrappers.<PromptCaseEntity>lambdaUpdate()
+                .set(PromptCaseEntity::getTitle, edit.title())
+                .set(PromptCaseEntity::getCategoryId, categoryId)
+                .set(PromptCaseEntity::getModelId, model)
+                .set(PromptCaseEntity::getSourceOverrideKey, sourceOverride)
+                .set(PromptCaseEntity::getSourceUrl, edit.sourceUrl())
+                .set(PromptCaseEntity::getAuthorName, edit.author())
+                .set(PromptCaseEntity::getOriginalPrompt, edit.prompt().original())
+                .set(PromptCaseEntity::getOriginalLanguage, edit.prompt().language())
+                .set(PromptCaseEntity::getChinesePrompt, edit.prompt().chinese())
+                .set(PromptCaseEntity::getRightsLicense, edit.rights().license())
+                .set(PromptCaseEntity::getRightsEvidenceUrl, edit.rights().evidenceUrl())
+                .eq(PromptCaseEntity::getId, id));
         imports.replaceTags(id, edit.tags());
         if (!current.promptOnly()) reorderImages(id, edit.images());
     }
 
+    /**
+     * 执行单条或批量审核状态流转，并批量追加审核日志。
+     * <p>状态机规则：
+     * <ul>
+     *   <li>{@code submit}：非测试模式下，DRAFT / REJECTED / UNPUBLISHED → PENDING_REVIEW</li>
+     *   <li>{@code publish}：PENDING_REVIEW → PUBLISHED（本地测试模式允许 DRAFT / REJECTED 直发并标记 test_only）</li>
+     *   <li>{@code reject}：PENDING_REVIEW → REJECTED（必须填写驳回原因）</li>
+     *   <li>{@code withdraw}：PUBLISHED → UNPUBLISHED</li>
+     *   <li>{@code republish}：UNPUBLISHED → PUBLISHED</li>
+     * </ul></p>
+     */
     @Transactional
     ReviewResult transition(List<Long> ids, Decision decision, String username) {
         var uniqueIds = ids.stream().distinct().sorted().toList();
-        var params = new MapSqlParameterSource("ids", uniqueIds);
-        var rows = namedDb.query("""
-                SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url, c.prompt_only, c.original_prompt,
-                       EXISTS (SELECT 1 FROM prompt_media m WHERE m.case_id = c.id) AS has_media
-                FROM prompt_case c WHERE c.id IN (:ids) ORDER BY c.id FOR UPDATE
-                """, params, new DataClassRowMapper<>(ReviewTarget.class));
+        var rows = adminCaseMapper.lockForReview(uniqueIds);
         if (rows.size() != uniqueIds.size()) {
             if (uniqueIds.size() == 1) throw missing();
             throw new ResponseStatusException(HttpStatus.CONFLICT, "所选案例已变化，请刷新后再操作");
@@ -348,23 +280,15 @@ class AdminCases {
                 requirePublicationData(row, directPublish || allowLocalRepublish);
             }
         }
-        params.addValue("status", status).addValue("action", action)
-                .addValue("localPublish", localPublish).addValue("directPublishStatuses", DIRECT_PUBLISH_STATUSES)
-                .addValue("note", decision.note() == null ? null : decision.note().strip()).addValue("username", username);
-        int updated = namedDb.update("""
-                UPDATE prompt_case
-                SET test_only = CASE WHEN :localPublish AND status IN (:directPublishStatuses) THEN TRUE ELSE test_only END,
-                       status = :status,
-                       published_at = CASE WHEN :status = 'PUBLISHED' THEN CURRENT_TIMESTAMP(6) ELSE published_at END
-                WHERE id IN (:ids)
-                """, params);
-        namedDb.update("""
-                INSERT INTO review_record (case_id, action, note, reviewed_by)
-                SELECT id, :action, :note, :username FROM prompt_case WHERE id IN (:ids) ORDER BY id
-                """, params);
+        String note = decision.note() == null ? null : decision.note().strip();
+        int updated = adminCaseMapper.updateReviewStatus(uniqueIds, status, localPublish, DIRECT_PUBLISH_STATUSES);
+        adminCaseMapper.insertReviewRecords(uniqueIds, action, note, username);
         return new ReviewResult(updated);
     }
 
+    /**
+     * 校验送审或上架所需的前置完备数据（来源链接、正文/图片内容，以及正式环境下的展示授权与依据链接）。
+     */
     private void requirePublicationData(ReviewTarget row, boolean localPublication) {
         boolean hasContent = row.promptOnly() ? !row.originalPrompt().isBlank() : row.hasMedia();
         if (row.sourceUrl() == null || !hasContent
@@ -375,14 +299,12 @@ class AdminCases {
     }
 
     private List<StoredImage> storedImages(long id) {
-        return db.query("""
-                SELECT m.position, m.storage_key, m.mime_type, m.remote_url, m.width, m.height, m.alt_text, m.original_prompt,
-                       m.original_language, m.chinese_prompt, c.demo
-                FROM prompt_media m JOIN prompt_case c ON c.id = m.case_id
-                WHERE m.case_id = ? ORDER BY m.position
-                """, new DataClassRowMapper<>(StoredImage.class), id);
+        return adminCaseMapper.findStoredImages(id);
     }
 
+    /**
+     * 按前端提交的新顺序重建案例图片列表：校验位置集合与原图一一对应，若替换了远程链接则重新校验地址与像素上限。
+     */
     private void reorderImages(long id, List<ImageEdit> edits) {
         var current = new HashMap<Integer, StoredImage>();
         for (var stored : storedImages(id)) current.put(stored.position(), stored);
@@ -392,7 +314,7 @@ class AdminCases {
             throw invalid("图片清单须包含本案例的完整图片");
         }
 
-        db.update("DELETE FROM prompt_media WHERE case_id = ?", id);
+        promptMediaMapper.delete(Wrappers.<PromptMediaEntity>lambdaQuery().eq(PromptMediaEntity::getCaseId, id));
         int position = 0;
         for (var edit : edits) {
             var file = current.get(edit.position());
@@ -406,14 +328,19 @@ class AdminCases {
             int width = edit.width() == null ? file.width() : edit.width();
             int height = edit.height() == null ? file.height() : edit.height();
             if (edit.width() != null && (long) width * height > 24_000_000) throw invalid("图片总像素最多 2400 万");
-            db.update("""
-                    INSERT INTO prompt_media
-                        (case_id, position, storage_key, mime_type, remote_url, width, height, alt_text,
-                         original_prompt, original_language, chinese_prompt)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, id, ++position, replaced ? null : file.storageKey(), replaced ? null : file.mimeType(), remoteUrl, width, height,
-                    edit.alt(), prompt == null ? null : prompt.original(), prompt == null ? null : prompt.language(),
-                    prompt == null ? null : prompt.chinese());
+            var entity = new PromptMediaEntity();
+            entity.setCaseId(id);
+            entity.setPosition(++position);
+            entity.setStorageKey(replaced ? null : file.storageKey());
+            entity.setMimeType(replaced ? null : file.mimeType());
+            entity.setRemoteUrl(remoteUrl);
+            entity.setWidth(width);
+            entity.setHeight(height);
+            entity.setAltText(edit.alt());
+            entity.setOriginalPrompt(prompt == null ? null : prompt.original());
+            entity.setOriginalLanguage(prompt == null ? null : prompt.language());
+            entity.setChinesePrompt(prompt == null ? null : prompt.chinese());
+            promptMediaMapper.insert(entity);
         }
     }
 

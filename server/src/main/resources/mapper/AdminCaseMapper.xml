@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mayday.frameset.admin.AdminCaseMapper">
+  <!-- 统一优先使用来源字典表展示名称，兼容未落字典的历史 source_name -->
+  <sql id="casePageFrom">
+    FROM prompt_case c
+    JOIN category cat ON cat.id = c.category_id
+    LEFT JOIN model_dict md ON md.id = c.model_id
+    LEFT JOIN import_batch b ON b.id = c.import_batch_id
+    LEFT JOIN source_dict s ON s.slug = c.source_dict_key
+    WHERE (#{status} = '' OR c.status = #{status})
+      AND (#{category} = '' OR cat.slug = #{category})
+      AND (#{source} = '' OR COALESCE(s.name, c.source_name) = #{source} OR c.source_name = #{source})
+      AND (#{sourceKey} = '' OR c.source_dict_key = #{sourceKey})
+      <if test="promptOnly != null">AND c.prompt_only = #{promptOnly}</if>
+      <if test="term != null and term != ''">
+        AND (LOCATE(#{term}, c.title) &gt; 0
+          OR LOCATE(#{term}, md.name) &gt; 0
+          OR LOCATE(#{term}, md.slug) &gt; 0
+          OR LOCATE(#{term}, c.original_prompt) &gt; 0
+          OR LOCATE(#{term}, c.chinese_prompt) &gt; 0
+          OR EXISTS (
+            SELECT 1 FROM prompt_media m
+            WHERE m.case_id = c.id
+              AND (LOCATE(#{term}, m.original_prompt) &gt; 0 OR LOCATE(#{term}, m.chinese_prompt) &gt; 0)
+          ))
+      </if>
+  </sql>
+
+  <select id="listSummaries" resultType="com.mayday.frameset.admin.AdminCases$Summary">
+    SELECT c.id, c.slug, c.title, COALESCE(s.name, c.source_name) AS source_name,
+           c.status, c.demo, cat.name AS category, c.prompt_only
+    FROM prompt_case c
+    JOIN category cat ON cat.id = c.category_id
+    LEFT JOIN source_dict s ON s.slug = c.source_dict_key
+    WHERE (#{status} = '' OR c.status = #{status})
+      <if test="promptOnly != null">AND c.prompt_only = #{promptOnly}</if>
+      AND c.id &lt; #{before}
+    ORDER BY c.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="countCases" resultType="long">
+    SELECT COUNT(*)
+    <include refid="casePageFrom"/>
+  </select>
+
+  <select id="pageCases" resultType="com.mayday.frameset.admin.AdminCases$CaseRow">
+    SELECT c.id, c.slug, c.title, COALESCE(s.name, c.source_name) AS source_name,
+           c.status, c.demo, cat.name AS category, md.name AS model_name,
+           LEFT(c.original_prompt, 240) AS original_prompt,
+           COALESCE(b.created_at, c.published_at) AS collected_at,
+           CASE WHEN b.id IS NOT NULL THEN 'IMPORTED' END AS source_type,
+           c.prompt_only,
+           (SELECT MIN(m.position) FROM prompt_media m WHERE m.case_id = c.id) AS media_position
+    <include refid="casePageFrom"/>
+    ORDER BY c.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="exportCasesChunk" resultType="com.mayday.frameset.admin.AdminCaseMapper$ExportRow">
+    SELECT c.id, c.slug, c.title, cat.name AS category, md.name AS model_name,
+           COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name, c.status,
+           c.original_language, c.original_prompt, c.chinese_prompt,
+           COALESCE(b.created_at, c.published_at) AS collected_at
+    <include refid="casePageFrom"/>
+    <if test="ids != null and !ids.isEmpty()">
+      AND c.id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </if>
+    AND c.id &lt; #{before}
+    ORDER BY c.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="countStatuses" resultType="com.mayday.frameset.admin.AdminCases$StatusCount">
+    SELECT status, COUNT(*) AS count
+    FROM prompt_case
+    <if test="promptOnly != null">WHERE prompt_only = #{promptOnly}</if>
+    GROUP BY status
+  </select>
+
+  <select id="countSources" resultType="com.mayday.frameset.admin.AdminCases$SourceCount">
+    SELECT c.source_dict_key AS `key`, COALESCE(s.name, c.source_name) AS name, COUNT(*) AS count
+    FROM prompt_case c
+    LEFT JOIN source_dict s ON s.slug = c.source_dict_key
+    WHERE COALESCE(s.name, c.source_name) &lt;&gt; ''
+      AND COALESCE(s.enabled, TRUE)
+      <if test="promptOnly != null">AND c.prompt_only = #{promptOnly}</if>
+    GROUP BY c.source_dict_key, COALESCE(s.name, c.source_name), s.sort_order
+    ORDER BY COALESCE(s.sort_order, 0), COUNT(*) DESC, name, c.source_dict_key
+  </select>
+
+  <select id="findDetailEntry" resultType="com.mayday.frameset.admin.AdminCases$Entry">
+    SELECT c.id, c.slug, c.title, COALESCE(s.name, c.source_name) AS source_name,
+           c.source_dict_key, c.source_url, c.author_name, c.original_prompt, c.original_language,
+           c.chinese_prompt, c.status, c.demo, c.prompt_only, c.rights_license, c.rights_evidence_url,
+           cat.slug AS category, md.slug AS model_key, md.name AS model_name
+    FROM prompt_case c
+    JOIN category cat ON cat.id = c.category_id
+    LEFT JOIN source_dict s ON s.slug = c.source_dict_key
+    LEFT JOIN model_dict md ON md.id = c.model_id
+    WHERE c.id = #{id}
+  </select>
+
+  <select id="findCaseTags" resultType="com.mayday.frameset.admin.AdminCases$Dictionary">
+    SELECT t.slug AS `key`, t.name
+    FROM tag t
+    JOIN prompt_case_tag ct ON ct.tag_id = t.id
+    WHERE ct.case_id = #{id}
+    ORDER BY t.name, t.id
+  </select>
+
+  <select id="findReviewHistory" resultType="com.mayday.frameset.admin.AdminCases$Review">
+    SELECT action, note, reviewed_by, created_at
+    FROM review_record
+    WHERE case_id = #{id}
+    ORDER BY id DESC
+    LIMIT 40
+  </select>
+
+  <select id="findStoredImages" resultType="com.mayday.frameset.admin.AdminCases$StoredImage">
+    SELECT m.position, m.storage_key, m.mime_type, m.remote_url, m.width, m.height, m.alt_text,
+           m.original_prompt, m.original_language, m.chinese_prompt, c.demo
+    FROM prompt_media m
+    JOIN prompt_case c ON c.id = m.case_id
+    WHERE m.case_id = #{id}
+    ORDER BY m.position
+  </select>
+
+  <insert id="insertManualCaseIgnore">
+    INSERT INTO prompt_case
+      (slug, title, category_id, model_id, source_name, source_url, source_key, external_id,
+       author_name, original_prompt, original_language, chinese_prompt, rights_license, rights_evidence_url, prompt_only)
+    VALUES (#{slug}, #{title}, #{categoryId}, #{modelId}, #{sourceName}, #{sourceUrl}, #{sourceKey}, #{externalId},
+            #{authorName}, #{originalPrompt}, #{originalLanguage}, #{chinesePrompt}, #{rightsLicense},
+            #{rightsEvidenceUrl}, #{promptOnly})
+    ON DUPLICATE KEY UPDATE id = id
+  </insert>
+
+  <select id="lockManualCase" resultType="com.mayday.frameset.admin.AdminCases$Created">
+    SELECT id
+    FROM prompt_case
+    WHERE slug = #{slug} AND source_key = #{sourceKey} AND external_id = #{externalId} AND prompt_only = #{promptOnly}
+    FOR UPDATE
+  </select>
+
+  <insert id="insertImportedCaseIgnore">
+    INSERT INTO prompt_case
+      (slug, title, category_id, model_id, source_name, source_url, source_key, external_id,
+       author_name, original_prompt, original_language, chinese_prompt, status,
+       rights_license, rights_evidence_url, import_batch_id, test_only, published_at)
+    VALUES (#{slug}, #{title}, #{categoryId}, #{modelId}, #{sourceName}, #{sourceUrl}, #{sourceKey}, #{externalId},
+            #{authorName}, #{originalPrompt}, #{originalLanguage}, #{chinesePrompt}, #{status},
+            #{rightsLicense}, #{rightsEvidenceUrl}, #{importBatchId}, #{testOnly},
+            CASE WHEN #{publishNow} THEN CURRENT_TIMESTAMP(6) ELSE NULL END)
+    ON DUPLICATE KEY UPDATE id = id
+  </insert>
+
+  <select id="lockImportedCase" resultType="com.mayday.frameset.admin.AdminImports$ImportedCase">
+    SELECT id, import_batch_id
+    FROM prompt_case
+    WHERE source_key = #{sourceKey} AND external_id = #{externalId}
+    FOR UPDATE
+  </select>
+
+  <insert id="insertCaseTagIgnore">
+    INSERT INTO prompt_case_tag (case_id, tag_id)
+    SELECT #{caseId}, id FROM tag WHERE slug = #{tagSlug}
+    ON DUPLICATE KEY UPDATE case_id = case_id
+  </insert>
+
+  <select id="lockIdsForDelete" resultType="long">
+    SELECT id
+    FROM prompt_case
+    WHERE id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY id
+    FOR UPDATE
+  </select>
+
+  <select id="lockForEdit" resultType="com.mayday.frameset.admin.AdminCases$EditTarget">
+    SELECT category_id, status, rights_license, rights_evidence_url, original_prompt,
+           source_dict_key, source_override_key, prompt_only
+    FROM prompt_case
+    WHERE id = #{id}
+    FOR UPDATE
+  </select>
+
+  <select id="lockForReview" resultType="com.mayday.frameset.admin.AdminCases$ReviewTarget">
+    SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url, c.prompt_only, c.original_prompt,
+           EXISTS (SELECT 1 FROM prompt_media m WHERE m.case_id = c.id) AS has_media
+    FROM prompt_case c
+    WHERE c.id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY c.id
+    FOR UPDATE
+  </select>
+
+  <!-- 本地测试模式下从草稿/驳回直接发布时自动打上 test_only 标记，避免混入正式图库 -->
+  <update id="updateReviewStatus">
+    UPDATE prompt_case
+    SET test_only = CASE
+          WHEN #{localPublish} AND status IN
+          <foreach collection="directPublishStatuses" item="s" open="(" separator="," close=")">#{s}</foreach>
+          THEN TRUE ELSE test_only END,
+        status = #{status},
+        published_at = CASE WHEN #{status} = 'PUBLISHED' THEN CURRENT_TIMESTAMP(6) ELSE published_at END
+    WHERE id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </update>
+
+  <insert id="insertReviewRecords">
+    INSERT INTO review_record (case_id, action, note, reviewed_by)
+    SELECT id, #{action}, #{note}, #{username}
+    FROM prompt_case
+    WHERE id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY id
+  </insert>
+</mapper>

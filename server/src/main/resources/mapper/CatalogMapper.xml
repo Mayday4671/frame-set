@@ -13,6 +13,7 @@
     LEFT JOIN model_dict mo ON mo.id = c.model_id
     JOIN prompt_media cover ON cover.case_id = c.id AND cover.position = 1 AND c.prompt_only = FALSE
   </sql>
+  <!-- 公开端可见性约束：仅展示已发布作品；test_only 仅在本地 demo 模式下放行 -->
   <sql id="visiblePublished">
     c.status = 'PUBLISHED' AND (c.test_only = FALSE OR #{includeTest} = TRUE)
   </sql>
@@ -50,6 +51,7 @@
         )
       )
     </if>
+    <!-- 复合游标分页：按热度或发布时间配合主键做字典序比较，避免深分页偏移与新增数据导致的重复/漏项 -->
     <if test="anchor != null">
       <choose>
         <when test="filter.popular">
@@ -87,6 +89,7 @@
            CONCAT(LEFT(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt), 600),
                   CASE WHEN CHAR_LENGTH(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt)) &gt; 600 THEN '…' ELSE '' END) AS preview
     <include refid="matchingPromptCards"/>
+    <!-- 复合游标分页：按热度或发布时间配合主键做字典序比较，避免深分页偏移与新增数据导致的重复/漏项 -->
     <if test="anchor != null">
       AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
     </if>
@@ -121,6 +124,7 @@
     WHERE c.id = #{id} AND c.status = 'PUBLISHED'
   </select>
 
+  <!-- 逐图提示词优先取单图专属提示词，未单独配置时回退到案例级主提示词 -->
   <select id="findImages" resultType="com.mayday.frameset.catalog.CatalogModels$ImageRow">
     SELECT m.position, m.width, m.height, m.alt_text,
            COALESCE(m.original_prompt, c.original_prompt) AS original_prompt,
@@ -172,4 +176,10 @@
     FROM prompt_case c JOIN prompt_media m ON m.case_id = c.id
     WHERE c.slug = #{slug} AND <include refid="visiblePublished"/> AND m.position = #{position}
   </select>
+  <insert id="insertFeedback">
+    INSERT INTO feedback (case_id, kind, message)
+    SELECT id, #{kind}, #{message}
+    FROM prompt_case
+    WHERE slug = #{slug} AND status = 'PUBLISHED' AND (test_only = FALSE OR #{includeTest})
+  </insert>
 </mapper>

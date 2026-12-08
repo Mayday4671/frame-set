@@ -12,6 +12,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 用户头像上传校验与重编码工具。
+ * <p>仅接受 5 MB 且宽高不超过 4096px 的真实 PNG/JPEG 图片，通过中心正方形裁剪并重新编码为
+ * 384×384 白底 JPEG，剥离原始 EXIF 元数据及潜在恶意载荷。</p>
+ */
 final class AvatarImages {
     private static final int MAX_BYTES = 5 * 1024 * 1024;
     private static final int MAX_DIMENSION = 4096;
@@ -19,6 +24,9 @@ final class AvatarImages {
 
     private AvatarImages() {}
 
+    /**
+     * 校验上传的头像文件并转为标准化正方形 JPEG 字节数组。
+     */
     static byte[] encode(MultipartFile file) {
         if (file.isEmpty() || file.getSize() > MAX_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择 5 MB 以内的头像图片");
@@ -48,6 +56,9 @@ final class AvatarImages {
         }
     }
 
+    /**
+     * 将源图按短边居中裁切为正方形并缩放到不超过 384px，透明通道以纯白底填充后输出 JPEG。
+     */
     private static byte[] squareJpeg(BufferedImage source) throws IOException {
         int side = Math.min(source.getWidth(), source.getHeight());
         int size = Math.min(AVATAR_SIZE, side);

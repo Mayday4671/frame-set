@@ -15,10 +15,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * X（原 Twitter）公开帖子解析服务。
+ * <p>仅从用户粘贴的链接中提取纯数字帖子 ID 并向固定元数据网关 {@code api.fxtwitter.com} 发起无重定向请求，
+ * 避免任意 URL SSRF；同时限制响应体上限（512 KiB）并对返回图片执行 {@code pbs.twimg.com} 白名单校验。</p>
+ */
 @Service
 class XPostPreview {
     private static final Set<String> POST_HOSTS = Set.of("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com");
     private static final Pattern POST_PATH = Pattern.compile("/(?:[a-zA-Z0-9_]{1,15}/status|i/web/status)/([0-9]{1,20})(?:/photo/[1-4])?/?");
+    /** 识别帖文中类似 "Prompt:" / "提示词：" 的显式分隔标记，优先截取其后的正文作为提示词 */
     private static final Pattern PROMPT_LABEL = Pattern.compile(
             "(?im)^\\h*(?:[-#>]+\\h*)?(?:\\*\\*)?(?:prompt|(?:正向)?提示词(?:原文)?)(?:\\*\\*)?\\h*(?:[:：]\\h*(?:\\*\\*)?|$)");
     private static final String LANGUAGE = "[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*";
@@ -29,9 +35,12 @@ class XPostPreview {
         this.json = json;
     }
 
+    /**
+     * 读取指定 X 帖子链接的公开元信息并返回预填预览。
+     */
     Preview read(String link) {
         String id = postId(link);
-        // Only send the numeric post ID to the fixed public metadata provider.
+        // 仅将纯数字帖子 ID 拼接到固定公开元数据接口，并禁用 HTTP 重定向，阻断 SSRF 风险。
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) URI.create("https://api.fxtwitter.com/2/status/" + id).toURL().openConnection();
@@ -56,6 +65,9 @@ class XPostPreview {
         }
     }
 
+    /**
+     * 严格校验并提取 X/Twitter 状态链接中的数字帖子 ID。
+     */
     static String postId(String link) {
         URI uri = parseUri(link.strip());
         if (uri != null && uri.getHost() != null && POST_HOSTS.contains(uri.getHost().toLowerCase(Locale.ROOT))
@@ -67,6 +79,9 @@ class XPostPreview {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请粘贴 X 或 Twitter 的帖子链接。");
     }
 
+    /**
+     * 将元数据 JSON 解析为规范化预填结果，仅保留 {@code https://pbs.twimg.com/media/...} 白名单配图（最多 8 张）。
+     */
     static Preview parse(JsonNode post, String id) {
         String author = post.path("author").path("screen_name").asText();
         if (!id.equals(post.path("id").asText()) || !author.matches("[a-zA-Z0-9_]{1,15}")) throw unavailable();

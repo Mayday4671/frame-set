@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import com.mayday.frameset.admin.AdminPage;
 
+/**
+ * 管理后台普通用户管理接口，支持按状态/登录方式/关键词分页查看及启停账号。
+ */
 @RestController
 @RequestMapping("/api/admin/users")
 class AdminAccountsController {
@@ -21,6 +24,9 @@ class AdminAccountsController {
         this.mapper = mapper;
     }
 
+    /**
+     * 分页查询前台注册用户列表及其登录方式和收藏数。
+     */
     @GetMapping
     @Transactional(readOnly = true)
     AdminPage<AccountMapper.UserRow> list(@RequestParam(defaultValue = "1") int page,
@@ -37,6 +43,9 @@ class AdminAccountsController {
                 current, pageSize, total);
     }
 
+    /**
+     * 启用或停用指定普通用户；停用会同步递增 {@code session_version} 使现有会话立即失效，但保留其收藏数据。
+     */
     @PutMapping("/{id}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void setEnabled(@PathVariable long id, @Valid @RequestBody Status status) {

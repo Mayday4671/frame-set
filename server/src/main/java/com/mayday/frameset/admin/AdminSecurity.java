@@ -28,6 +28,11 @@ import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * 管理后台安全过滤链配置（拦截 {@code /api/admin/**}）。
+ * <p>采用完全无状态策略（不创建 HttpSession）：认证凭据通过 HttpOnly JWT Access/Refresh Cookie 传递，
+ * 写请求结合 CookieCsrfTokenRepository 校验 CSRF 令牌。</p>
+ */
 @Configuration(proxyBeanMethods = false)
 class AdminSecurity {
     private static final String AUTH_PATH = "/api/admin/auth";
@@ -37,11 +42,17 @@ class AdminSecurity {
     private static final String CSRF = AUTH_PATH + "/csrf";
 
 
+    /**
+     * 全站共享的 BCrypt 密码编码器（工作因子 12），同时服务于管理员与前台邮箱用户。
+     */
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
     }
 
+    /**
+     * 按管理员用户名加载账号与 BCrypt 口令哈希，供后台表单登录认证使用。
+     */
     @Bean
     UserDetailsService adminUsers(AdminMapper mapper) {
         return username -> {
@@ -57,6 +68,9 @@ class AdminSecurity {
         };
     }
 
+    /**
+     * 构建后台安全过滤链：放行 CSRF/登录/刷新/退出端点，其余接口强制要求 {@code ROLE_ADMIN}。
+     */
     @Bean
     SecurityFilterChain adminSecurityFilterChain(HttpSecurity http, AdminTokens tokens,
             @Value("${server.servlet.session.cookie.secure}") boolean secure) throws Exception {
@@ -89,6 +103,9 @@ class AdminSecurity {
                 .build();
     }
 
+    /**
+     * 从 HttpOnly Cookie 解析后台 Access Token 并校验数据库授权记录有效性的过滤器。
+     */
     private static final class AdminAccessFilter extends OncePerRequestFilter {
         private final AdminTokens tokens;
 

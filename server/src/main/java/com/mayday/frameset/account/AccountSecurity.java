@@ -23,6 +23,11 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
+/**
+ * 前台用户安全过滤链配置（拦截 {@code /api/account/**}）。
+ * <p>使用基于数据库的持久化 HttpSession 与 CSRF 令牌，并在配置了 Google OAuth2 凭据时启用 PKCE OIDC 登录；
+ * 与后台无状态 JWT 鉴权链路完全隔离。</p>
+ */
 @Configuration(proxyBeanMethods = false)
 class AccountSecurity {
     private final String googleClientId;
@@ -44,10 +49,16 @@ class AccountSecurity {
         csrf.setSessionAttributeName("FRAMESET_USER_CSRF");
     }
 
+    /**
+     * 判断 Google OAuth2 所需的三个配置项是否均已提供。
+     */
     boolean googleEnabled() {
         return !googleClientId.isBlank() && !googleClientSecret.isBlank() && !googleRedirectUri.isBlank();
     }
 
+    /**
+     * 构建前台账号安全过滤链，配置放行端点、CSRF 校验、登出及可选的 Google OIDC 回调流程。
+     */
     @Bean
     SecurityFilterChain accountSecurityFilterChain(HttpSecurity http, Accounts accounts, AccountMapper mapper) throws Exception {
         http.securityMatcher("/api/account/**")
@@ -103,6 +114,9 @@ class AccountSecurity {
         return http.build();
     }
 
+    /**
+     * 登录后轮换 Session ID（防止会话固定攻击）、写入持久化安全上下文、设置 30 天有效期并刷新 CSRF Token。
+     */
     void saveSession(AccountMapper.Account account, HttpServletRequest request, HttpServletResponse response) {
         if (request.getSession(false) != null) request.changeSessionId();
         var context = SecurityContextHolder.createEmptyContext();
@@ -113,6 +127,9 @@ class AccountSecurity {
         csrf.saveToken(null, request, response);
     }
 
+    /**
+     * 空实现的 OAuth2 客户端令牌仓库：仅用 Google 做一次身份认证，不在本地持久保存 Google Access/Refresh Token。
+     */
     private static class NoGoogleTokenStorage implements OAuth2AuthorizedClientRepository {
         @Override
         public <T extends OAuth2AuthorizedClient> T loadAuthorizedClient(String id, Authentication principal, HttpServletRequest request) {

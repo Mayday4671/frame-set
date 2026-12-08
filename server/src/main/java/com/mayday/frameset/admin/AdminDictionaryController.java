@@ -5,6 +5,9 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * 后台词典管理接口，统一管理分类（categories）、来源（sources）、模型（models）和标签（tags）四类字典。
+ */
 @RestController
 @RequestMapping("/api/admin/dictionaries")
 class AdminDictionaryController {
@@ -14,17 +17,26 @@ class AdminDictionaryController {
         this.dictionaries = dictionaries;
     }
 
+    /**
+     * 获取四类词典的全量列表及各自关联作品计数。
+     */
     @GetMapping
     AdminDictionaries.Index list() {
         return dictionaries.list();
     }
 
+    /**
+     * 新增指定分组下的词典项。
+     */
     @PostMapping("/{section}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void create(@PathVariable String section, @RequestBody @Valid AdminDictionaries.Create input) {
         dictionaries.create(section, input);
     }
 
+    /**
+     * 修改指定词典项的名称与排序权重。
+     */
     @PutMapping("/{section}/{key}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void edit(@PathVariable String section, @PathVariable @Size(max = 80) String key,
@@ -32,6 +44,9 @@ class AdminDictionaryController {
         dictionaries.edit(section, key, input);
     }
 
+    /**
+     * 启用或停用指定词典项（停用不影响历史已发布数据展示）。
+     */
     @PutMapping("/{section}/{key}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void setEnabled(@PathVariable String section, @PathVariable @Size(max = 80) String key,

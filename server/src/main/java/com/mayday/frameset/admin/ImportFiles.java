@@ -24,8 +24,14 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import com.mayday.frameset.LocalTestMode;
 
+/**
+ * 素材导入包解析与安全校验组件。
+ * <p>负责反序列化 {@code manifest.json}、校验图片附件的真实格式与像素尺寸、核对清单引用完整性，
+ * 并基于清单原文与所有附件 SHA-256 计算批次幂等指纹。</p>
+ */
 @Component
 class ImportFiles {
+    /** 仅允许合法 FQDN 域名作为外链图片主机，拒绝裸 IP 与非法主机名 */
     private static final Pattern REMOTE_HOST = Pattern.compile(
             "(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{1,62}");
 
@@ -39,6 +45,11 @@ class ImportFiles {
         this.testMode = testMode;
     }
 
+    /**
+     * 读取并完整校验上传的清单文件及附带本地图片，返回可直接入库的批次对象与幂等指纹。
+     *
+     * @param allowPromptOnly 是否允许本次请求包含纯提示词（仅手动单条新增开启，批量导入关闭）
+     */
     Batch read(MultipartFile manifestFile, List<MultipartFile> files, boolean allowPromptOnly) {
         try {
             byte[] raw = manifestFile.getBytes();
@@ -98,6 +109,7 @@ class ImportFiles {
             }
             if (!unused.isEmpty()) throw invalid("存在未在清单中引用的图片：" + unused.stream().sorted().findFirst().orElseThrow());
 
+            // 将清单字节与按文件名排序后的附件哈希依次摘要，生成可复现的批次幂等指纹。
             var hash = digest();
             hash.update(raw);
             for (var asset : assets.values()) {
@@ -109,6 +121,9 @@ class ImportFiles {
         }
     }
 
+    /**
+     * 校验远程图片直链仅允许公开 HTTPS 443 域名且排除内网/保留后缀，防止 SSRF 与内网地址泄漏。
+     */
     static void validateRemoteAddress(String value) {
         try {
             var url = URI.create(value);
@@ -119,11 +134,15 @@ class ImportFiles {
                     && url.getPath() != null && url.getPath().length() > 1
                     && !host.toLowerCase(Locale.ROOT).matches(".*\\.(?:localhost|local|internal|lan|test|invalid|onion)")) return;
         } catch (IllegalArgumentException ignored) {
-            // Malformed addresses receive the same response as unsupported addresses.
+            // 非法格式与受限地址返回同一提示，避免暴露校验细节。
         }
         throw invalid("远程图片须使用公开的 HTTPS 图片直链");
     }
 
+    /**
+     * 解析并校验上传图片的真实文件头（仅允许 JPG/PNG 且与后缀一致）、分辨率上限（2400 万像素），
+     * 并通过降采样解码验证图片体未损坏，最后计算 SHA-256 哈希。
+     */
     private Asset inspect(MultipartFile file, String name) throws IOException {
         byte[] bytes = file.getBytes();
         try (var image = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
