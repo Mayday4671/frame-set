@@ -29,8 +29,8 @@ export interface AdminCaseDeletion {
 
 /** 案例生命周期状态 */
 export type CaseStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'UNPUBLISHED'
-/** 案例审核流转动作 */
-export type CaseReviewAction = 'submit' | 'publish' | 'reject' | 'withdraw' | 'republish'
+/** 案例上下架流转动作 */
+export type CaseReviewAction = 'publish' | 'withdraw'
 
 /** 后台案例列表行摘要 */
 export interface AdminCaseSummary {
@@ -64,7 +64,6 @@ export interface AdminPage<T> {
 
 /** 后台案例编辑与审核详情响应 */
 export interface AdminCaseDetail {
-  localTestMode: boolean
   entry: AdminCaseSummary & {
     sourceDictKey: string
     sourceUrl: string | null

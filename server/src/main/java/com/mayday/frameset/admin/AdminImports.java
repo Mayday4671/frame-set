@@ -15,13 +15,11 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.mayday.frameset.LocalTestMode;
 import com.mayday.frameset.entity.ImportBatchEntity;
 import com.mayday.frameset.entity.ModelDictEntity;
 import com.mayday.frameset.entity.PromptCaseEntity;
 import com.mayday.frameset.entity.PromptCaseTagEntity;
 import com.mayday.frameset.entity.PromptMediaEntity;
-import com.mayday.frameset.entity.ReviewRecordEntity;
 import com.mayday.frameset.media.MediaStorage;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,29 +37,24 @@ class AdminImports {
     private final PromptCaseMapper promptCaseMapper;
     private final PromptMediaMapper promptMediaMapper;
     private final PromptCaseTagMapper promptCaseTagMapper;
-    private final ReviewRecordMapper reviewRecordMapper;
     private final ModelDictMapper modelDictMapper;
     private final AdminDictionaryMapper dictionaryMapper;
     private final AdminCaseMapper adminCaseMapper;
     private final MediaStorage media;
-    private final LocalTestMode testMode;
     private final AdminDictionaries dictionaries;
 
     AdminImports(ImportBatchMapper importBatchMapper, PromptCaseMapper promptCaseMapper,
                  PromptMediaMapper promptMediaMapper, PromptCaseTagMapper promptCaseTagMapper,
-                 ReviewRecordMapper reviewRecordMapper, ModelDictMapper modelDictMapper,
-                 AdminDictionaryMapper dictionaryMapper, AdminCaseMapper adminCaseMapper,
-                 MediaStorage media, LocalTestMode testMode, AdminDictionaries dictionaries) {
+                 ModelDictMapper modelDictMapper, AdminDictionaryMapper dictionaryMapper,
+                 AdminCaseMapper adminCaseMapper, MediaStorage media, AdminDictionaries dictionaries) {
         this.importBatchMapper = importBatchMapper;
         this.promptCaseMapper = promptCaseMapper;
         this.promptMediaMapper = promptMediaMapper;
         this.promptCaseTagMapper = promptCaseTagMapper;
-        this.reviewRecordMapper = reviewRecordMapper;
         this.modelDictMapper = modelDictMapper;
         this.dictionaryMapper = dictionaryMapper;
         this.adminCaseMapper = adminCaseMapper;
         this.media = media;
-        this.testMode = testMode;
         this.dictionaries = dictionaries;
     }
 
@@ -106,7 +99,7 @@ class AdminImports {
 
         int imported = 0;
         for (var item : manifest.cases().stream().sorted(Comparator.comparing(ImportManifest.Item::externalId)).toList()) {
-            if (saveCase(input, batch.id(), item, categoryIds.get(item.category()), username)) imported++;
+            if (saveCase(input, batch.id(), item, categoryIds.get(item.category()))) imported++;
         }
 
         importBatchMapper.update(null, Wrappers.<ImportBatchEntity>lambdaUpdate()
@@ -158,9 +151,9 @@ class AdminImports {
     }
 
     /**
-     * 保存单条导入案例：通过 {@code (source_key, external_id)} 唯一键防重，若为新入库则继续写入标签、图片及测试自动审核日志。
+     * 保存单条导入案例：通过 {@code (source_key, external_id)} 唯一键防重，若为新入库则继续写入标签与图片。
      */
-    private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId, String username) {
+    private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId) {
         var source = input.manifest().source();
         Long model = item.model() == null ? null : modelId(item.model());
         var prefix = HexFormat.of().formatHex(ImportFiles.digest()
@@ -168,20 +161,12 @@ class AdminImports {
         adminCaseMapper.insertImportedCaseIgnore(source.key() + "-" + prefix, item.title(), categoryId, model,
                 source.name(), item.sourceUrl(), source.key(), item.externalId(), item.author(),
                 item.prompt().original(), item.prompt().language(), item.prompt().chinese(), status(item),
-                item.rights().license(), item.rights().evidenceUrl(), batch, testMode.enabled(), testMode.enabled());
+                item.rights().license(), item.rights().evidenceUrl(), batch);
         var row = adminCaseMapper.lockImportedCase(source.key(), item.externalId());
         if (!Objects.equals(row.importBatchId(), batch)) return false;
 
         replaceTags(row.id(), item.tags());
         saveImages(row.id(), input, item.images());
-        if (testMode.enabled()) {
-            var review = new ReviewRecordEntity();
-            review.setCaseId(row.id());
-            review.setAction("publish");
-            review.setNote("本地测试导入自动通过");
-            review.setReviewedBy(username);
-            reviewRecordMapper.insert(review);
-        }
         return true;
     }
 
@@ -250,18 +235,17 @@ class AdminImports {
             if (!seen.add(item.externalId())) throw invalid("清单中的来源编号重复：" + item.externalId());
             validatePublicUrl(item.sourceUrl());
             if (item.rights().evidenceUrl() != null) validatePublicUrl(item.rights().evidenceUrl());
-            if (!testMode.enabled() && !item.rights().complete() && item.images().stream().anyMatch(image -> image.file() != null)) {
+            if (!item.rights().complete() && item.images().stream().anyMatch(image -> image.file() != null)) {
                 throw invalid("有本地图片的案例须填写展示授权：" + item.title());
             }
         }
     }
 
     /**
-     * 计算导入案例初始状态：本地测试模式直接发布；正式环境授权完备进入待审核，否则进入草稿待补齐授权。
+     * 计算导入案例初始状态：统一进入草稿，由管理员按需上架。
      */
     private String status(ImportManifest.Item item) {
-        if (testMode.enabled()) return "PUBLISHED";
-        return item.rights().complete() ? "PENDING_REVIEW" : "DRAFT";
+        return "DRAFT";
     }
 
     /**

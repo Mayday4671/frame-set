@@ -12,10 +12,19 @@ export default defineEventHandler(async (event) => {
   try { url = new URL(value) } catch { throw createError({ statusCode: 400 }) }
   if (!isHostedReferenceImage(url)) throw createError({ statusCode: 403 })
 
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
+  let response: Response
+  try {
+    response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
+  } catch (error) {
+    console.error(`[studio/reference-image] fetch failed (${url.href}):`, error)
+    throw createError({ statusCode: 502 })
+  }
   const type = response.headers.get('content-type') ?? ''
   const limit = 15 * 1024 * 1024
-  if (!response.ok || !response.body || !/^image\/(png|webp|jpeg)$/.test(type)) throw createError({ statusCode: 502 })
+  if (!response.ok || !response.body || !/^image\/(png|webp|jpeg)$/.test(type)) {
+    console.error(`[studio/reference-image] invalid response (${url.href}): status=${response.status} content-type=${type}`)
+    throw createError({ statusCode: 502 })
+  }
   if (Number(response.headers.get('content-length')) > limit) throw createError({ statusCode: 413 })
   const chunks: Uint8Array[] = []
   let length = 0

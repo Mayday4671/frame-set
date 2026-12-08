@@ -2,9 +2,10 @@
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 
-const props = defineProps<{ src: string; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean }>()
+const props = defineProps<{ src: string; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean; fill?: boolean }>()
 const emit = defineEmits<{ step: [direction: -1 | 1]; size: [width: number, height: number] }>()
 const stage = useTemplateRef<HTMLElement>('stage')
+const imageEl = useTemplateRef<HTMLImageElement>('imageEl')
 const { width: stageWidth, height: stageHeight } = useElementSize(stage)
 const imageSize = ref({ width: 0, height: 0 })
 const zoom = ref(1)
@@ -17,13 +18,17 @@ const fittedScale = computed(() => {
   const { width, height } = imageSize.value
   if (!width || !height) return 0
   const scale = Math.min(stageWidth.value / width, stageHeight.value / height)
-  return props.plain ? scale : Math.min(1, scale)
+  return props.plain || props.fill ? scale : Math.min(1, scale)
 })
 const fittedSize = computed(() => ({
   width: imageSize.value.width * fittedScale.value,
   height: imageSize.value.height * fittedScale.value,
 }))
-const maxZoom = computed(() => fittedScale.value ? Math.max(1, Math.min(4, 1 / fittedScale.value)) : 1)
+const maxZoom = computed(() => {
+  if (!fittedScale.value) return 1
+  const naturalZoom = Math.min(4, 1 / fittedScale.value)
+  return props.fill ? Math.max(3, naturalZoom) : Math.max(1, naturalZoom)
+})
 const panLimits = computed(() => ({
   x: Math.max(0, (fittedSize.value.width * zoom.value - stageWidth.value) / 2),
   y: Math.max(0, (fittedSize.value.height * zoom.value - stageHeight.value) / 2),
@@ -67,6 +72,17 @@ function readSize(event: Event) {
   emit('size', image.naturalWidth, image.naturalHeight)
 }
 
+function syncLoadedImage() {
+  const image = imageEl.value
+  if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && !imageSize.value.width) {
+    imageSize.value = { width: image.naturalWidth, height: image.naturalHeight }
+    emit('size', image.naturalWidth, image.naturalHeight)
+  }
+}
+
+onMounted(syncLoadedImage)
+watch(() => props.src, () => { nextTick(syncLoadedImage) })
+
 function wheel(event: WheelEvent) {
   if (!event.deltaY || failed.value) return
   scaleTo(zoom.value * (event.deltaY < 0 ? 1.12 : 1 / 1.12), { x: event.clientX, y: event.clientY })
@@ -105,11 +121,11 @@ function pointerEnd(event: PointerEvent) {
 </script>
 
 <template>
-  <section class="reference-preview-viewer" :class="{ 'plain-image-viewer': plain }" aria-label="图片预览">
+  <section class="reference-preview-viewer" :class="{ 'plain-image-viewer': plain, 'fill-image-viewer': fill }" aria-label="图片预览">
     <div ref="stage" class="reference-preview-stage" :data-pannable="canPan" :data-dragging="dragging"
          @wheel.prevent="wheel" @pointerdown="pointerDown" @pointermove="pointerMove"
          @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
-      <img v-if="plain || !failed" :key="src" :src="src" :alt="alt" draggable="false" :referrerpolicy="plain ? undefined : 'no-referrer'"
+      <img v-if="plain || !failed" :key="src" ref="imageEl" :src="src" :alt="alt" draggable="false" :referrerpolicy="plain ? undefined : 'no-referrer'"
            :style="{ width: `${fittedSize.width}px`, height: `${fittedSize.height}px`, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
            @load="readSize" @error="failed = true">
       <p v-else class="text-sm text-muted-foreground" role="status">图片加载失败，可尝试打开原图。</p>
@@ -175,7 +191,8 @@ function pointerEnd(event: PointerEvent) {
   border-radius: 10px;
   background: transparent;
 }
-.plain-image-viewer .reference-preview-stage { inset: 0; border-radius: inherit; }
+.plain-image-viewer .reference-preview-stage,
+.fill-image-viewer .reference-preview-stage { inset: 0; border-radius: inherit; }
 .reference-preview-toolbar {
   position: absolute;
   inset: auto 0 12px;

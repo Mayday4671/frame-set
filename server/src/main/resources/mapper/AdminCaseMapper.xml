@@ -152,8 +152,7 @@
        rights_license, rights_evidence_url, import_batch_id, test_only, published_at)
     VALUES (#{slug}, #{title}, #{categoryId}, #{modelId}, #{sourceName}, #{sourceUrl}, #{sourceKey}, #{externalId},
             #{authorName}, #{originalPrompt}, #{originalLanguage}, #{chinesePrompt}, #{status},
-            #{rightsLicense}, #{rightsEvidenceUrl}, #{importBatchId}, #{testOnly},
-            CASE WHEN #{publishNow} THEN CURRENT_TIMESTAMP(6) ELSE NULL END)
+            #{rightsLicense}, #{rightsEvidenceUrl}, #{importBatchId}, FALSE, NULL)
     ON DUPLICATE KEY UPDATE id = id
   </insert>
 
@@ -188,8 +187,9 @@
   </select>
 
   <select id="lockForReview" resultType="com.mayday.frameset.admin.AdminCases$ReviewTarget">
-    SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url, c.prompt_only, c.original_prompt,
-           EXISTS (SELECT 1 FROM prompt_media m WHERE m.case_id = c.id) AS has_media
+    SELECT c.status, c.rights_license, c.rights_evidence_url, c.source_url,
+           EXISTS (SELECT 1 FROM prompt_media m WHERE m.case_id = c.id) AS has_media,
+           c.prompt_only, c.original_prompt
     FROM prompt_case c
     WHERE c.id IN
     <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
@@ -197,14 +197,9 @@
     FOR UPDATE
   </select>
 
-  <!-- 本地测试模式下从草稿/驳回直接发布时自动打上 test_only 标记，避免混入正式图库 -->
   <update id="updateReviewStatus">
     UPDATE prompt_case
-    SET test_only = CASE
-          WHEN #{localPublish} AND status IN
-          <foreach collection="directPublishStatuses" item="s" open="(" separator="," close=")">#{s}</foreach>
-          THEN TRUE ELSE test_only END,
-        status = #{status},
+    SET status = #{status},
         published_at = CASE WHEN #{status} = 'PUBLISHED' THEN CURRENT_TIMESTAMP(6) ELSE published_at END
     WHERE id IN
     <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>

@@ -13,9 +13,9 @@
     LEFT JOIN model_dict mo ON mo.id = c.model_id
     JOIN prompt_media cover ON cover.case_id = c.id AND cover.position = 1 AND c.prompt_only = FALSE
   </sql>
-  <!-- 公开端可见性约束：仅展示已发布作品；test_only 仅在本地 demo 模式下放行 -->
+  <!-- 公开端可见性约束：仅展示已发布作品 -->
   <sql id="visiblePublished">
-    c.status = 'PUBLISHED' AND (c.test_only = FALSE OR #{includeTest} = TRUE)
+    c.status = 'PUBLISHED'
   </sql>
 
   <select id="findCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
@@ -180,6 +180,6 @@
     INSERT INTO feedback (case_id, kind, message)
     SELECT id, #{kind}, #{message}
     FROM prompt_case
-    WHERE slug = #{slug} AND status = 'PUBLISHED' AND (test_only = FALSE OR #{includeTest})
+    WHERE slug = #{slug} AND status = 'PUBLISHED'
   </insert>
 </mapper>

@@ -121,6 +121,7 @@ export async function generateProviderImage(config: GenerationConnection, prompt
     const body = new FormData()
     body.set('model', model)
     body.set('prompt', prompt)
+    if (model.startsWith('gpt-image')) body.set('moderation', 'low')
     const images = await Promise.all(references.map(ref => referenceImageBlob(ref.url, signal)))
     for (const image of images) body.append('image[]', image, 'reference.' + fileExtension(image))
     return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/edits', body))
@@ -153,6 +154,11 @@ export async function generateProviderImage(config: GenerationConnection, prompt
     return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/generations',
       json({ model, prompt, image: images.length === 1 ? images[0] : images, response_format: 'url' })))
   }
-  return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/edits',
-    json({ model, prompt, images: images.map(image_url => ({ image_url })) })))
+  const openaiPayload: Record<string, unknown> = {
+    model,
+    prompt,
+    images: images.map(image_url => ({ image_url })),
+  }
+  if (model.startsWith('gpt-image')) openaiPayload.moderation = 'low'
+  return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/edits', json(openaiPayload)))
 }

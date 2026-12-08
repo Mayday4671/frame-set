@@ -8,7 +8,6 @@ import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/typ
  * 负责 URL 查询参数双向同步、状态/分类/来源/关键词筛选、表格与画廊视图切换、多选批量操作及分页导出。
  */
 interface CaseFilters {
-  localTestMode: boolean
   categories: AdminOption[]
   statuses: { status: CaseStatus; count: number }[]
   sources: { key: string; name: string; count: number }[]
@@ -20,7 +19,7 @@ const props = defineProps<{ promptOnly?: boolean }>()
 const promptOnly = computed(() => props.promptOnly === true)
 const sectionPath = computed(() => promptOnly.value ? '/admin/prompts' : '/admin/cases')
 const entryName = computed(() => promptOnly.value ? '纯提示词' : '案例')
-const statusOrder: CaseStatus[] = ['PUBLISHED', 'PENDING_REVIEW', 'DRAFT', 'REJECTED', 'UNPUBLISHED']
+const statusOrder: CaseStatus[] = ['PUBLISHED', 'DRAFT', 'UNPUBLISHED']
 const statusOptions = [
   { value: '', label: '全部' },
   ...statusOrder.map(value => ({ value, label: caseStatusLabels[value] })),
@@ -121,8 +120,7 @@ const pendingAction = ref<CaseListAction>('delete')
 const actionTargets = ref<AdminCaseSummary[]>([])
 const actionBusy = ref(false)
 const rows = computed(() => data.value?.items ?? [])
-const localTestMode = computed(() => filters.value?.localTestMode === true)
-const actionsFor = (status: CaseStatus) => filters.value ? caseReviewActions(status, localTestMode.value) : []
+const actionsFor = (status: CaseStatus) => caseReviewActions(status)
 const selectedRows = computed(() => rows.value.filter(row => checkedIds.value.has(row.id)))
 const allChecked = computed(() => selectedRows.value.length === 0 ? false
   : selectedRows.value.length === rows.value.length ? true : 'indeterminate')
@@ -132,7 +130,7 @@ const selectedReviewActions = computed(() => caseReviewOrder.map(action => ({
 })).filter(item => item.targets.length))
 
 function actionVariant(action: CaseListAction) {
-  return action === 'delete' || action === 'withdraw' || action === 'reject' ? 'destructive-outline' : 'outline'
+  return action === 'delete' || action === 'withdraw' ? 'destructive-outline' : 'outline'
 }
 
 // 筛选条件或分页变化时清空当前勾选，避免误操作上一页遗留的 ID。
@@ -275,7 +273,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
           <template v-if="selectedRows.length">
             <UiButton v-for="item in selectedReviewActions" :key="item.action" type="button" :variant="actionVariant(item.action)" size="sm"
                       :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction(item.action, item.targets)">
-              {{ caseActionLabel(item.action, localTestMode) }} {{ item.targets.length }} 件
+              {{ caseActionLabel(item.action) }} {{ item.targets.length }} 件
             </UiButton>
             <UiButton type="button" variant="destructive-outline" size="sm" :disabled="actionBusy || loadStatus === 'pending'"
                       @click="confirmAction('delete', selectedRows)"><Trash2 aria-hidden="true" /> 删除所选</UiButton>
@@ -347,9 +345,9 @@ function exportCases(selected?: AdminCaseSummary[]) {
                 </UiButton>
                 <UiButton v-for="action in actionsFor(item.status)" :key="action" type="button"
                           :variant="actionVariant(action)" size="sm" class="h-7 px-2"
-                          :aria-label="`${caseActionLabel(action, localTestMode)} ${item.title}`" :disabled="actionBusy || loadStatus === 'pending'"
+                          :aria-label="`${caseActionLabel(action)} ${item.title}`" :disabled="actionBusy || loadStatus === 'pending'"
                           @click="confirmAction(action, [item])">
-                  {{ caseActionLabel(action, localTestMode) }}
+                  {{ caseActionLabel(action) }}
                 </UiButton>
                 <UiButton type="button" variant="destructive-outline" size="icon" class="size-7" :aria-label="`删除 ${item.title}`"
                           :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction('delete', [item])">
@@ -375,7 +373,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
     </UiCard>
   </div>
   <AdminCaseActionDialog v-model:open="actionOpen" :action="pendingAction" :targets="actionTargets"
-                         :entry-name="entryName" :prompt-only="promptOnly" :local-test-mode="localTestMode"
+                         :entry-name="entryName" :prompt-only="promptOnly"
                          @busy="actionBusy = $event" @completed="handleActionCompleted" />
 </template>
 

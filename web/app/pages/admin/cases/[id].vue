@@ -57,19 +57,11 @@ const draft = ref<Editor>()
 const activeImageTab = ref('1')
 const busy = ref(false)
 const confirmingDelete = ref(false)
-const problem = ref('')
-const notice = ref('')
-const note = ref('')
 const imagePosition = ref(1)
 const savedImages = computed(() => new Map(data.value?.images.map(image => [image.position, image]) ?? []))
 const imageTabs = computed(() => draft.value?.images.map(image => ({
   key: String(image.position), src: previewUrl(image),
 })) ?? [])
-const requiresRights = computed(() => {
-  const entry = data.value?.entry
-  return entry?.status === 'PENDING_REVIEW'
-    || (entry?.status === 'PUBLISHED' && Boolean(entry.rightsLicense && entry.rightsEvidenceUrl))
-})
 const currentImage = computed(() => data.value?.images.find(image => image.position === imagePosition.value)
   ?? data.value?.images[0])
 const prompt = computed<AdminPrompt | undefined>(() => {
@@ -105,8 +97,6 @@ function edit() {
     })),
   }
   activeImageTab.value = String(images[0]?.position ?? 1)
-  problem.value = ''
-  notice.value = ''
 }
 
 function previewUrl(image: ImageEdit) {
@@ -147,21 +137,23 @@ function moveImage(index: number, offset: number) {
   images.splice(index + offset, 0, image)
 }
 
-async function updateCase(save: () => Promise<unknown>, message: string) {
+async function updateCase(save: () => Promise<unknown>, message: string, failTitle = '操作失败') {
   if (busy.value) return
   busy.value = true
-  problem.value = ''
-  notice.value = ''
   try {
     await save()
     emit('caseUpdated')
     draft.value = undefined
-    note.value = ''
     imagePosition.value = 1
-    notice.value = message
+    notify({ status: 'success', title: message })
     await Promise.all([refresh(), refreshNuxtData('admin-shell-counts')])
   } catch (error) {
-    problem.value = adminErrorMessage(error)
+    notify({
+      status: 'error',
+      title: failTitle,
+      description: adminErrorMessage(error),
+      duration: 6000,
+    })
   } finally {
     busy.value = false
   }
@@ -196,25 +188,24 @@ function save() {
         }
       }),
     })
-  }, '已保存案例。')
+  }, '已保存案例', '保存失败')
 }
 
 function decide(action: CaseReviewAction) {
+  const label = caseActionLabel(action)
   return updateCase(() => mutate(`${endpoint}/review`, 'POST', {
-    action, note: note.value.trim() || null,
-  }), `已${caseActionLabel(action, data.value?.localTestMode === true)}。`)
+    action, note: null,
+  }), `已${label}`, `${label}失败`)
 }
 
 function askDelete(open: boolean) {
   if (busy.value) return
-  problem.value = ''
   confirmingDelete.value = open
 }
 
 async function deleteCase() {
   if (busy.value) return
   busy.value = true
-  problem.value = ''
   try {
     const result = await mutate<AdminCaseDeletion>(endpoint, 'DELETE')
     notify({ status: 'success', title: result.deleted ? '案例已删除' : '案例已移除' })
@@ -222,7 +213,12 @@ async function deleteCase() {
     dialogOpen.value = false
     await Promise.all([navigateTo(listRoute.value, { replace: true }), refreshNuxtData('admin-shell-counts')])
   } catch (error) {
-    problem.value = adminErrorMessage(error, '删除未完成，请重试。')
+    notify({
+      status: 'error',
+      title: '删除失败',
+      description: adminErrorMessage(error, '删除未完成，请重试。'),
+      duration: 6000,
+    })
   } finally {
     busy.value = false
   }
@@ -238,15 +234,14 @@ function closeDialog(open: boolean) {
 
 <template>
   <UiDialog v-if="dialogReady" :open="dialogOpen" :title="confirmingDelete ? '删除案例' : draft ? '编辑案例' : data?.entry.title ?? '案例资料'"
-            :description="confirmingDelete ? '删除后，关联的收藏、反馈和审核记录会一并移除。' : undefined"
+            :description="confirmingDelete ? '删除后，关联的收藏、反馈和操作记录会一并移除。' : undefined"
             :panel-class="draft ? 'admin-case-dialog admin-case-dialog-editor' : 'admin-case-dialog'"
             :close-on-outside="!draft && !busy" :close-on-esc="!draft && !busy" :wide="!confirmingDelete" @update:open="closeDialog">
     <div v-if="confirmingDelete" class="mt-4 text-sm">
       <p class="break-words">{{ data?.entry.title }}</p>
-      <p v-if="problem" class="mt-3 text-destructive" role="alert">{{ problem }}</p>
     </div>
     <AdminCaseEditorForm v-else-if="draft && data" ref="editor" :form-id="editorId" v-model:image="activeImageTab" title="编辑案例"
-                         :values="draft" :categories="categoryOptions" :problem="problem" :require-rights="requiresRights" :prompt-only="data.entry.promptOnly"
+                         :values="draft" :categories="categoryOptions" :prompt-only="data.entry.promptOnly"
                          :allow-blank-original="!data.entry.originalPrompt.trim()" @save="save">
       <template #source>
         <div class="admin-field">来源
@@ -320,8 +315,6 @@ function closeDialog(open: boolean) {
           </UiButton>
         </div>
       </div>
-      <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
       <CasePrompt v-if="prompt" :key="currentImage?.position" :prompt="prompt" heading="h3" in-dialog :scrollable="data.entry.promptOnly" />
       <dl class="detail-facts">
         <div><dt>创作模型</dt><dd>{{ data.entry.modelName ?? '未标注' }}</dd></div>
@@ -338,16 +331,16 @@ function closeDialog(open: boolean) {
       <div v-if="data.tags.length" class="tag-row"><UiBadge v-for="tag in data.tags" :key="tag.key">{{ tag.name }}</UiBadge></div>
       <UiCard class="admin-case-review mt-4">
         <header class="admin-card-header">
-          <h3><ClipboardCheck :size="17" aria-hidden="true" /> 审核与发布</h3>
+          <h3><ClipboardCheck :size="17" aria-hidden="true" /> 上架管理</h3>
           <div class="admin-actions">
             <UiButton v-if="data.entry.status === 'PUBLISHED'" :to="`${data.entry.promptOnly ? '/prompts' : '/p'}/${data.entry.slug}`" target="_blank"
                       rel="noopener noreferrer" variant="outline" size="sm">
               <Eye aria-hidden="true" /> {{ data.entry.promptOnly ? '查看公开提示词' : '查看公开作品' }}
             </UiButton>
-            <UiButton v-for="(action, index) in caseReviewActions(data.entry.status, data.localTestMode)" :key="action"
+            <UiButton v-for="(action, index) in caseReviewActions(data.entry.status)" :key="action"
                       type="button" size="sm" :variant="action === 'withdraw' || index > 0 ? 'outline' : 'default'"
-                      :disabled="busy || (action === 'reject' && !note.trim())" @click="decide(action)">
-              {{ caseActionLabel(action, data.localTestMode) }}
+                      :disabled="busy" @click="decide(action)">
+              {{ caseActionLabel(action) }}
             </UiButton>
           </div>
         </header>
@@ -358,17 +351,15 @@ function closeDialog(open: boolean) {
               <dd>
                 <a v-if="data.entry.rightsEvidenceUrl && data.entry.rightsLicense" :href="data.entry.rightsEvidenceUrl"
                    target="_blank" rel="noopener noreferrer">{{ data.entry.rightsLicense }}</a>
-                <UiBadge v-else variant="warning">待补授权</UiBadge>
+                <span v-else-if="data.entry.rightsLicense">{{ data.entry.rightsLicense }}</span>
+                <span v-else class="text-muted-foreground">未填写</span>
               </dd>
             </div>
           </dl>
-          <ShadcnLabel v-if="data.entry.status === 'PENDING_REVIEW'" class="admin-field grid">审核备注
-            <UiTextarea :model-value="note" maxlength="1000" rows="2" @update:model-value="note = $event ?? ''" />
-          </ShadcnLabel>
           <ol v-if="data.history.length" class="admin-history" :tabindex="data.entry.promptOnly && data.history.length > 1 ? 0 : undefined"
-              aria-label="审核记录">
+              aria-label="操作记录">
             <li v-for="(record, index) in data.history" :key="index">
-              {{ caseActionLabel(record.action, data.localTestMode) }} · {{ record.reviewedBy }} · {{ formatAdminTime(record.createdAt) }}
+              {{ caseActionLabel(record.action) }} · {{ record.reviewedBy }} · {{ formatAdminTime(record.createdAt) }}
               <p v-if="record.note">{{ record.note }}</p>
             </li>
           </ol>

@@ -39,11 +39,24 @@ export default defineEventHandler(async (event) => {
     body = new Uint8Array(raw)
   }
 
-  const response = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.timeout(180_000) })
-  if (!response.headers.get('content-type')?.includes('json')) {
+  let response: Response
+  try {
+    response = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.timeout(180_000) })
+  } catch (error) {
+    console.error(`[studio/provider] fetch failed (${provider} ${method} ${url.origin}${url.pathname}):`, error)
+    throw createError({ statusCode: 502, statusMessage: 'Failed to reach image provider' })
+  }
+  const contentType = response.headers.get('content-type') ?? ''
+  if (!contentType.includes('json')) {
+    const snippet = (await response.text().catch(() => '')).slice(0, 300)
+    console.error(`[studio/provider] non-JSON response (${provider} ${response.status} ${url.origin}${url.pathname}):`, snippet)
     throw createError({ statusCode: response.ok ? 502 : response.status, statusMessage: 'Unexpected image provider response' })
+  }
+  const payload = await response.json()
+  if (!response.ok) {
+    console.error(`[studio/provider] upstream HTTP ${response.status} (${provider} ${url.origin}${url.pathname}):`, JSON.stringify(payload).slice(0, 500))
   }
   setResponseStatus(event, response.status)
   setHeader(event, 'cache-control', 'no-store')
-  return await response.json()
+  return payload
 })

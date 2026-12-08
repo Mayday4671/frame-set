@@ -38,6 +38,8 @@ interface ReferenceMapper {
     References.Row findRow(@Param("id") long id, @Param("publicOnly") boolean publicOnly,
                            @Param("safe") boolean safe, @Param("lock") boolean lock);
 
+    List<References.Row> findPublishedByIds(@Param("ids") List<Long> ids, @Param("safe") boolean safe);
+
     void upsertItem(@Param("item") ReferenceItemEntity item);
 
     Long lockItemId(@Param("library") String library, @Param("sourceKey") String sourceKey,

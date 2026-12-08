@@ -69,6 +69,7 @@ export function useFavorites() {
           writeGuest(readGuest().filter(slug => !merged.has(slug)))
         }
       }
+      void useReferenceFavorites().sync(false)
     } catch {
       if (owner.value !== (user.value?.id ?? null)) slugs.value = []
       if (user.value === null) slugs.value = readGuest()

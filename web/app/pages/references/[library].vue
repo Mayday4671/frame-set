@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ImageOff, Lock, RotateCcw, SearchX } from '@lucide/vue'
+import { Bookmark, ImageOff, Lock, RotateCcw, SearchX } from '@lucide/vue'
 import { useIntersectionObserver, useMounted } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
@@ -14,6 +14,8 @@ const info = getReferenceLibrary(library)
 useSeoMeta({ title: info.navLabel, description: info.description })
 
 const { safe, add } = useReferenceRecipe()
+const { itemsByLibrary } = useReferenceFavorites()
+const favoriteCount = computed(() => itemsByLibrary(library).length)
 const { add: notify } = useToastManager()
 const search = ref('')
 const term = ref('')
@@ -202,6 +204,11 @@ async function loadMore() {
         <UiSelect v-else :model-value="selected('hairstyle')" size="sm" appearance="filter" :options="hairstyleOptions" label="发型"
                   class="reference-select" @update:model-value="setFacet(['hairstyle'], $event)" />
         <UiButton v-if="hasFilters || search" type="button" size="sm" variant="ghost" @click="reset"><RotateCcw aria-hidden="true" /> 重置</UiButton>
+        <UiButton :to="{ path: '/favorites', query: { tab: library } }" size="sm" variant="outline" class="ms-auto gap-1.5">
+          <Bookmark class="size-3.5" aria-hidden="true" />
+          我的{{ info.short }}收藏
+          <span v-if="favoriteCount" class="tabular-nums text-muted-foreground">({{ favoriteCount }})</span>
+        </UiButton>
       </div>
       <ReferenceNavigation :class="{ 'reference-costume-toolbar': library === 'costume' }">
         <div v-if="library === 'costume'" class="reference-chips" role="group" aria-label="服装风格">

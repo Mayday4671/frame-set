@@ -10,10 +10,12 @@ interface Overview {
   totalCases: number
   publishedCases: number
   draftCases: number
+  unpublishedCases: number
   pendingCases: number
   promptOnlyCases: number
   illustratedPublishedCases: number
   illustratedDraftCases: number
+  illustratedUnpublishedCases: number
   illustratedPendingCases: number
 }
 
@@ -27,8 +29,8 @@ useSeoMeta({ title: '运营工作台', robots: 'noindex' })
 
 const overview = useLazyFetch<Overview>('/api/admin/overview', { retry: 0, key: 'admin-shell-counts', dedupe: 'defer' })
 const trend = useAdminRead<ImportDay[]>('/api/admin/overview/trend')
-const pending = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', {
-  page: 1, pageSize: 4, status: 'PENDING_REVIEW',
+const drafts = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', {
+  page: 1, pageSize: 4, status: 'DRAFT',
 })
 const latest = useAdminRead<AdminPage<AdminCaseSummary>>('/api/admin/cases', { page: 1, pageSize: 8 })
 const imports = useAdminRead<AdminImportBatch[]>('/api/admin/imports')
@@ -37,13 +39,13 @@ const { prefetch } = useAdminReadCache()
 const days = ref(14)
 const windows = [7, 14, 30]
 const stats = [
-  { key: 'pendingCases', label: '待审核', status: 'PENDING_REVIEW', description: '点击进入审核' },
-  { key: 'publishedCases', label: '已发布', status: 'PUBLISHED', description: '已通过发布的作品' },
-  { key: 'draftCases', label: '草稿', status: 'DRAFT', description: '待完善提示词' },
+  { key: 'publishedCases', label: '已上架', status: 'PUBLISHED', description: '公开展示中的作品' },
+  { key: 'draftCases', label: '草稿', status: 'DRAFT', description: '待完善或待上架' },
+  { key: 'unpublishedCases', label: '已下架', status: 'UNPUBLISHED', description: '暂未公开展示' },
   { key: 'totalCases', label: '案例总数', status: '', description: '图文案例总数' },
 ] as const
 
-const queue = computed(() => pending.data.value?.items.slice(0, 4) ?? [])
+const queue = computed(() => drafts.data.value?.items.slice(0, 4) ?? [])
 const latestCases = computed(() => latest.data.value?.items ?? [])
 const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
 const bars = computed(() => trend.data.value?.slice(-days.value) ?? [])
@@ -67,12 +69,12 @@ const illustratedCounts = computed(() => {
     totalCases: data.totalCases - (data.promptOnlyCases ?? 0),
     publishedCases: data.illustratedPublishedCases ?? data.publishedCases,
     draftCases: data.illustratedDraftCases ?? data.draftCases,
-    pendingCases: data.illustratedPendingCases ?? data.pendingCases,
+    unpublishedCases: data.illustratedUnpublishedCases ?? data.unpublishedCases ?? 0,
   }
 })
 const publishShare = computed(() => illustratedCounts.value?.totalCases
   ? (illustratedCounts.value.publishedCases * 100 / illustratedCounts.value.totalCases).toFixed(1) : '0.0')
-const hasPendingPrompts = computed(() => (overview.data.value?.pendingCases ?? 0) > (illustratedCounts.value?.pendingCases ?? 0))
+const hasDraftPrompts = computed(() => (overview.data.value?.draftCases ?? 0) > (illustratedCounts.value?.draftCases ?? 0))
 
 function casePath(item: AdminCaseSummary) {
   return `${item.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.id}`
@@ -92,13 +94,13 @@ function casePath(item: AdminCaseSummary) {
         <NuxtLink :to="{ path: '/admin/cases', query: stat.status ? { status: stat.status } : {} }" class="dashboard-metric">
           <span class="dashboard-metric-label">{{ stat.label }}</span>
           <span class="dashboard-metric-aside">
-            <UiBadge v-if="stat.key === 'pendingCases' && illustratedCounts?.pendingCases" variant="warning" class="rounded-full">
-              <span class="dashboard-dot" /> 待处理
-            </UiBadge>
-            <template v-else-if="stat.key === 'publishedCases' && overview.data.value">
+            <template v-if="stat.key === 'publishedCases' && overview.data.value">
               <span class="dashboard-dot dashboard-dot-green" /> {{ publishShare }}%
             </template>
-            <span v-else-if="stat.key === 'draftCases'" class="dashboard-dot dashboard-dot-muted" />
+            <UiBadge v-else-if="stat.key === 'draftCases' && illustratedCounts?.draftCases" variant="warning" class="rounded-full">
+              <span class="dashboard-dot" /> 待上架
+            </UiBadge>
+            <span v-else-if="stat.key === 'unpublishedCases'" class="dashboard-dot dashboard-dot-muted" />
             <span v-else-if="stat.key === 'totalCases' && totalImported !== undefined">近 30 天 +{{ totalImported }}</span>
           </span>
           <strong v-if="illustratedCounts" class="dashboard-metric-value">{{ illustratedCounts[stat.key] }}</strong>
@@ -187,14 +189,14 @@ function casePath(item: AdminCaseSummary) {
       <div class="dashboard-column dashboard-column-side">
         <UiCard class="dashboard-queue">
           <header class="admin-card-header">
-            <h2>审核队列 <span v-if="overview.data.value" class="admin-source-chip">{{ overview.data.value.pendingCases }}</span></h2>
+            <h2>待上架草稿 <span v-if="overview.data.value" class="admin-source-chip">{{ overview.data.value.draftCases }}</span></h2>
             <div class="flex flex-wrap items-center gap-3">
-              <NuxtLink class="dashboard-more" to="/admin/cases?status=PENDING_REVIEW">查看待审案例</NuxtLink>
-              <NuxtLink v-if="hasPendingPrompts" class="dashboard-more" to="/admin/prompts?status=PENDING_REVIEW">查看待审提示词</NuxtLink>
+              <NuxtLink class="dashboard-more" to="/admin/cases?status=DRAFT">查看草稿案例</NuxtLink>
+              <NuxtLink v-if="hasDraftPrompts" class="dashboard-more" to="/admin/prompts?status=DRAFT">查看草稿提示词</NuxtLink>
             </div>
           </header>
-          <AdminEmptyState v-if="pending.error.value" title="审核队列加载失败" role="alert">
-            <UiButton type="button" variant="outline" size="sm" @click="pending.refresh()">重试</UiButton>
+          <AdminEmptyState v-if="drafts.error.value" title="草稿队列加载失败" role="alert">
+            <UiButton type="button" variant="outline" size="sm" @click="drafts.refresh()">重试</UiButton>
           </AdminEmptyState>
           <ul v-else-if="queue.length" class="dashboard-records">
             <li v-for="item in queue" :key="item.id">
@@ -202,12 +204,12 @@ function casePath(item: AdminCaseSummary) {
                   <FileText v-if="item.promptOnly" :size="18" class="shrink-0 text-muted-foreground" aria-label="纯提示词" />
                   <img v-else class="admin-record-thumb" :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="" width="32" height="32" loading="lazy">
                 <span class="admin-record-text"><strong>{{ item.title }}</strong><small>{{ item.category }}<template v-if="item.modelName"> · {{ item.modelName }}</template></small></span>
-                  <UiButton :to="`${casePath(item)}?status=PENDING_REVIEW`" size="sm">审核</UiButton>
+                  <UiButton :to="`${casePath(item)}?status=DRAFT`" size="sm">处理</UiButton>
               </div>
             </li>
           </ul>
-          <AdminLoading v-else-if="!pending.data.value" label="正在加载审核队列" variant="list" :rows="2" :columns="2" />
-          <AdminEmptyState v-else :icon="CheckCircle2" title="暂无待审核案例" />
+          <AdminLoading v-else-if="!drafts.data.value" label="正在加载待上架草稿" variant="list" :rows="2" :columns="2" />
+          <AdminEmptyState v-else :icon="CheckCircle2" title="暂无待上架草稿" />
         </UiCard>
 
         <UiCard class="dashboard-fill">

@@ -10,7 +10,7 @@ export const characterReferenceOrder = ['portrait', 'costume', 'pose'] as const 
 export const characterStylePresets = [
   {
     value: 'realistic', label: '写实人像', output: '写实人像照片',
-    direction: '采用柔和自然光和简洁背景，保留皮肤纹理及织物细节，使五官、手部和身体比例自然。',
+    direction: '采用柔和自然光和简洁背景，织物与人物细节自然真实，使五官、手部和身体比例协调。',
   },
   {
     value: 'cinematic', label: '电影剧照', output: '电影感角色剧照',
@@ -58,7 +58,7 @@ function referenceDirection({ item, image }: CharacterReference, index: number) 
       return [`${reference}只用于确定动作和镜头角度。还原身体的朝向、重心、手势和肢体位置。`,
         sentence('动作表现为' + action),
         composition && sentence(composition),
-        (image.variant === 'mannequin' || image.variant === 'depth') && '把动作示意转化为角色的姿势，按成图风格呈现身体比例和材质。',
+        (image.variant === 'mannequin' || image.variant === 'depth') && '参考图中的素体人偶仅作姿态与构图示意，成图角色须完整穿着参考服装，按成图风格自然呈现。',
         prompt && prompt !== title ? sentence(prompt) : description && sentence(description),
       ].filter(Boolean).join('')
     }
@@ -75,7 +75,7 @@ function referenceDirection({ item, image }: CharacterReference, index: number) 
       const length = item.facets.find(facet => facet.group === 'hair-length')?.label
       const appearance = hair || length || title.replace(/\s*[·・]\s*(?:标准款|标准基础款)$/, '')
       const extra = prompt || description
-      return [`以${reference}确定人物外观，保持脸型、五官比例、发型和发色一致。脸部与颈部、四肢及衣物开口处露出的皮肤沿用同一肤色和质感。`,
+      return [`以${reference}确定人物外观，保持脸型、五官比例、发型、发色与整体肤色自然一致。`,
         sentence('发型为' + appearance), extra && extra !== title && sentence(extra)].filter(Boolean).join('')
     }
   }

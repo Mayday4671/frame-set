@@ -74,6 +74,16 @@ class ReferenceController {
     }
 
     /**
+     * 批量查询收藏或组合中引用的已发布参考素材详情（单次最多 60 条）。
+     */
+    @GetMapping("/saved")
+    List<References.Item> saved(
+            @RequestParam @Size(min = 1, max = 60) List<@Min(1) Long> ids,
+            @RequestParam(defaultValue = "true") boolean safe) {
+        return references.savedByIds(ids, safe);
+    }
+
+    /**
      * 获取单条已发布参考素材详情（安全模式下自动拦截敏感素材）。
      */
     @GetMapping("/{id}")

@@ -61,8 +61,7 @@ interface AdminCaseMapper {
                                   @Param("authorName") String authorName, @Param("originalPrompt") String originalPrompt,
                                   @Param("originalLanguage") String originalLanguage, @Param("chinesePrompt") String chinesePrompt,
                                   @Param("status") String status, @Param("rightsLicense") String rightsLicense,
-                                  @Param("rightsEvidenceUrl") String rightsEvidenceUrl, @Param("importBatchId") long importBatchId,
-                                  @Param("testOnly") boolean testOnly, @Param("publishNow") boolean publishNow);
+                                  @Param("rightsEvidenceUrl") String rightsEvidenceUrl, @Param("importBatchId") long importBatchId);
 
     AdminImports.ImportedCase lockImportedCase(@Param("sourceKey") String sourceKey, @Param("externalId") String externalId);
 
@@ -74,9 +73,7 @@ interface AdminCaseMapper {
 
     List<AdminCases.ReviewTarget> lockForReview(@Param("ids") List<Long> ids);
 
-    int updateReviewStatus(@Param("ids") List<Long> ids, @Param("status") String status,
-                           @Param("localPublish") boolean localPublish,
-                           @Param("directPublishStatuses") List<String> directPublishStatuses);
+    int updateReviewStatus(@Param("ids") List<Long> ids, @Param("status") String status);
 
     void insertReviewRecords(@Param("ids") List<Long> ids, @Param("action") String action,
                              @Param("note") String note, @Param("username") String username);

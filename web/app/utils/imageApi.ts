@@ -102,7 +102,36 @@ export async function requestImageApi<T>(connection: ImageApiTransport, address:
   }
 
   const response = await fetch(target, { method, headers, body, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal })
-  if (response.status === 401 || response.status === 403) throw new Error('接口鉴权失败，请检查服务商和已保存的密钥。')
-  if (!response.ok) throw new Error(`接口返回 HTTP ${response.status}，请检查接口地址与模型配置。`)
+  if (!response.ok) {
+    let detail = ''
+    let code = ''
+    let moderationStage = ''
+    try {
+      const data = await response.json() as {
+        error?: { message?: unknown; code?: unknown; moderation_details?: { moderation_stage?: unknown } }
+        message?: unknown
+        msg?: unknown
+        detail?: unknown
+        code?: unknown
+      }
+      const raw = data?.error?.message ?? data?.message ?? data?.msg ?? data?.detail
+      if (typeof raw === 'string' && raw.trim()) detail = raw.trim().slice(0, 240)
+      const rawCode = data?.error?.code ?? data?.code
+      if (typeof rawCode === 'string') code = rawCode.trim()
+      const rawStage = data?.error?.moderation_details?.moderation_stage
+      if (typeof rawStage === 'string') moderationStage = rawStage.trim().toLowerCase()
+    } catch {
+      // 忽略非 JSON 错误体，回退到通用状态提示。
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(detail ? `接口鉴权失败（HTTP ${response.status}）：${detail}` : '接口鉴权失败，请检查服务商和已保存的密钥。')
+    }
+    if (code === 'moderation_blocked' || /safety system|safety_violations/i.test(detail)) {
+      const stageHint = moderationStage === 'input' ? '（输入阶段）'
+        : moderationStage === 'output' ? '（输出阶段）' : ''
+      throw new Error(`服务商安全审核拦截了本次生成${stageHint}，建议更换参考姿势或穿搭、微调提示词或切换画风后重试。`)
+    }
+    throw new Error(detail ? `接口返回 HTTP ${response.status}：${detail}` : `接口返回 HTTP ${response.status}，请检查接口地址与模型配置。`)
+  }
   return await response.json() as T
 }

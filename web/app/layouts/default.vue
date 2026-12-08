@@ -146,7 +146,7 @@ async function pickRandom() {
         </div>
       </header>
       <main id="main-content" class="site-content"
-            :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage, 'site-content-studio': studioPage, 'min-[821px]:pb-5': route.path === '/prompts' }"
+            :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage, 'site-content-studio': studioPage, 'min-[821px]:pb-3': route.path === '/prompts' }"
             tabindex="-1">
         <GallerySearch v-if="!galleryPage && !promptPage && !referencePage && !settingsPage" class="mb-4" />
         <div v-if="problem && route.path !== '/favorites'" class="inline-status" role="alert">

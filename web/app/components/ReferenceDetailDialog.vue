@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy, Download, ExternalLink, Link2, Plus } from '@lucide/vue'
+import { Bookmark, Check, Copy, Download, ExternalLink, Link2, Plus } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
@@ -12,6 +12,7 @@ const current = computed(() => props.item.images[imageIndex.value] ?? props.item
 const isPose = computed(() => props.item.library === 'pose')
 const isCostume = computed(() => props.item.library === 'costume')
 const { add, slots } = useReferenceRecipe()
+const { isFavorited, ready: favReady, busy: favBusy, toggleReference } = useReferenceFavorites()
 const { add: notify } = useToastManager()
 const pixelSize = ref({ width: 0, height: 0 })
 const openingImage = current.value
@@ -52,6 +53,13 @@ const facts = computed(() => [
 const garmentTags = computed(() => props.item.facets.filter(facet => facet.group === 'garment' || facet.group === 'color'))
 const picked = computed(() => slots.value[props.item.library]?.id === props.item.id
   && slots.value[props.item.library]?.imageUrl === current.value.url)
+const favorited = computed(() => isFavorited(props.item.id))
+
+async function toggleFavorite() {
+  const result = await toggleReference(props.item, current.value.url)
+  if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
+  else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+}
 
 function selectImage(image: ReferenceImage) {
   imageIndex.value = props.item.images.indexOf(image)
@@ -197,9 +205,14 @@ async function download() {
         </div>
 
         <div class="reference-preview-actions">
-          <UiButton type="button" class="col-span-2" :variant="picked ? 'secondary' : 'default'" :aria-pressed="picked" @click="pick">
+          <UiButton type="button" :variant="picked ? 'secondary' : 'default'" :aria-pressed="picked" @click="pick">
             <Check v-if="picked" aria-hidden="true" /><Plus v-else aria-hidden="true" />
-            {{ picked ? '已加入角色配方' : '加入角色配方' }}
+            {{ picked ? '已加入配方' : '加入配方' }}
+          </UiButton>
+          <UiButton type="button" :variant="favorited ? 'secondary' : 'outline'" :disabled="!favReady || favBusy"
+                    :aria-pressed="favorited" @click="toggleFavorite">
+            <Bookmark :fill="favorited ? 'currentColor' : 'none'" aria-hidden="true" />
+            {{ favorited ? '已收藏' : '收藏素材' }}
           </UiButton>
           <UiButton type="button" variant="outline" size="sm" :disabled="downloading" @click="download">
             <Download aria-hidden="true" /> {{ downloading ? '下载中…' : '下载原图' }}

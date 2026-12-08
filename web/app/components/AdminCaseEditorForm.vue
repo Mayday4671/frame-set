@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { TabsContent, TabsList, TabsRoot, TabsTrigger, useToastManager } from 'reka-ui'
 import type { AdminCaseFields } from '~/types/admin'
 
 const props = defineProps<{
@@ -7,15 +7,14 @@ const props = defineProps<{
   title: string
   values: AdminCaseFields
   categories: { value: string; label: string }[]
-  problem?: string
   requireRights?: boolean
   allowBlankOriginal?: boolean
   promptOnly?: boolean
 }>()
 const activeImage = defineModel<string>('image', { required: true })
 const emit = defineEmits<{ save: [] }>()
+const { add: notify } = useToastManager()
 const activeTab = ref('basic')
-const localProblem = ref('')
 defineExpose({ showImages: () => { activeTab.value = 'images' } })
 const tabs = computed(() => [
   { value: 'basic', label: '基本资料' },
@@ -28,7 +27,6 @@ watch(() => props.promptOnly, (promptOnly) => {
 
 async function validate(event: Event) {
   const form = event.currentTarget as HTMLFormElement
-  localProblem.value = ''
   const invalid = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:invalid, textarea:invalid')
   if (invalid) {
     activeTab.value = invalid.closest<HTMLElement>('[data-case-tab]')?.dataset.caseTab ?? 'basic'
@@ -41,7 +39,12 @@ async function validate(event: Event) {
   }
   if (!props.values.category || (props.requireRights && !props.values.rights.license.trim())) {
     activeTab.value = 'basic'
-    localProblem.value = props.values.category ? '请选择授权类型。' : '请选择分类。'
+    notify({
+      status: 'error',
+      title: '请完善必填项',
+      description: props.values.category ? '请选择授权类型。' : '请选择分类。',
+      duration: 5000,
+    })
     return
   }
   emit('save')
@@ -59,7 +62,6 @@ async function validate(event: Event) {
           </TabsTrigger>
         </TabsList>
       </div>
-      <p v-if="localProblem || problem" class="admin-error mx-4 mt-4 sm:mx-5" role="alert">{{ localProblem || problem }}</p>
       <TabsContent v-show="activeTab === 'basic'" force-mount value="basic" data-case-tab="basic" class="admin-case-editor-section">
         <AdminCaseFields :values="values" :categories="categories" :require-rights="requireRights">
           <template #source><slot name="source" /></template>

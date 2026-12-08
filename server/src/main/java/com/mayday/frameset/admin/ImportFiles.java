@@ -22,7 +22,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
-import com.mayday.frameset.LocalTestMode;
 
 /**
  * 素材导入包解析与安全校验组件。
@@ -37,12 +36,10 @@ class ImportFiles {
 
     private final ObjectMapper json;
     private final Validator validator;
-    private final LocalTestMode testMode;
 
-    ImportFiles(ObjectMapper json, Validator validator, LocalTestMode testMode) {
+    ImportFiles(ObjectMapper json, Validator validator) {
         this.json = json;
         this.validator = validator;
-        this.testMode = testMode;
     }
 
     /**
@@ -62,7 +59,7 @@ class ImportFiles {
                     .map(error -> error.getPropertyPath() + " " + error.getMessage())
                     .sorted().limit(5).toList();
             if (!errors.isEmpty()) throw invalid(String.join("、", errors));
-            if (!testMode.enabled() && manifest.cases().size() > 40) throw invalid("每批最多导入 40 条案例");
+            if (manifest.cases().size() > 40) throw invalid("每批最多导入 40 条案例");
 
             var assets = new TreeMap<String, Asset>();
             for (var file : files == null ? List.<MultipartFile>of() : files) {
@@ -78,7 +75,7 @@ class ImportFiles {
                 if (item.promptOnly() && !allowPromptOnly) throw invalid("请在新增案例中录入纯提示词");
                 if (item.promptOnly() && !item.images().isEmpty()) throw invalid("纯提示词不能包含图片");
                 if (!item.promptOnly() && item.images().isEmpty()) throw invalid("请添加至少一张图片");
-                if (!testMode.enabled() && item.prompt().original().isBlank()) {
+                if (item.prompt().original().isBlank()) {
                     throw invalid("请填写案例提示词原文：" + item.title());
                 }
                 var used = new HashSet<String>();

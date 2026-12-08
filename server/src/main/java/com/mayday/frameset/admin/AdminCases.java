@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Objects;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.mayday.frameset.LocalTestMode;
 import com.mayday.frameset.entity.FeedbackEntity;
 import com.mayday.frameset.entity.PromptCaseEntity;
 import com.mayday.frameset.entity.PromptMediaEntity;
@@ -32,8 +31,7 @@ import static com.mayday.frameset.admin.ImportFiles.invalid;
  */
 @Service
 class AdminCases {
-    private static final String REVIEW_ACTION = "submit|publish|reject|withdraw|republish";
-    private static final List<String> DIRECT_PUBLISH_STATUSES = List.of("DRAFT", "REJECTED");
+    private static final String REVIEW_ACTION = "publish|withdraw|republish";
 
     private final PromptCaseMapper promptCaseMapper;
     private final PromptMediaMapper promptMediaMapper;
@@ -41,18 +39,16 @@ class AdminCases {
     private final AdminCaseMapper adminCaseMapper;
     private final AdminImports imports;
     private final AdminDictionaries dictionaries;
-    private final LocalTestMode testMode;
 
     AdminCases(PromptCaseMapper promptCaseMapper, PromptMediaMapper promptMediaMapper,
                AdminFeedbackMapper feedbackMapper, AdminCaseMapper adminCaseMapper,
-               AdminImports imports, AdminDictionaries dictionaries, LocalTestMode testMode) {
+               AdminImports imports, AdminDictionaries dictionaries) {
         this.promptCaseMapper = promptCaseMapper;
         this.promptMediaMapper = promptMediaMapper;
         this.feedbackMapper = feedbackMapper;
         this.adminCaseMapper = adminCaseMapper;
         this.imports = imports;
         this.dictionaries = dictionaries;
-        this.testMode = testMode;
     }
 
     /**
@@ -105,13 +101,13 @@ class AdminCases {
     }
 
     /**
-     * 汇总列表页顶部筛选器所需的分类字典、各状态计数、来源计数与本地测试模式开关。
+     * 汇总列表页顶部筛选器所需的分类字典、各状态计数与来源计数。
      */
     @Transactional(readOnly = true)
     Filters filters(Boolean promptOnly) {
         var statuses = adminCaseMapper.countStatuses(promptOnly);
         var sources = adminCaseMapper.countSources(promptOnly);
-        return new Filters(categories(""), statuses, sources, testMode.enabled());
+        return new Filters(categories(""), statuses, sources);
     }
 
     List<Dictionary> categories(String current) {
@@ -130,7 +126,7 @@ class AdminCases {
         var pictures = storedImages(id).stream().map(image -> new Picture(image.position(), image.altText(),
                 image.width(), image.height(), "/api/admin/cases/" + id + "/media/" + image.position(), image.remoteUrl(),
                 image.originalPrompt(), image.originalLanguage(), image.chinesePrompt())).toList();
-        return new Detail(entry, tags, pictures, history, testMode.enabled());
+        return new Detail(entry, tags, pictures, history);
     }
 
     StoredImage image(long id, int position) {
@@ -188,7 +184,7 @@ class AdminCases {
 
     /**
      * 编辑单件案例的基础字段、来源覆盖、标签与图片清单。
-     * <p>对案例行加排他锁后校验：纯提示词不可带图、图文案例必须留图、待审核/已带授权的已发布案例不可清空展示授权。</p>
+     * <p>对案例行加排他锁后校验：纯提示词不可带图、图文案例必须留图、来源链接及可选授权依据链接合法。</p>
      */
     @Transactional
     void edit(long id, Edit edit) {
@@ -203,13 +199,6 @@ class AdminCases {
         }
         AdminImports.validatePublicUrl(edit.sourceUrl());
         if (edit.rights().evidenceUrl() != null) AdminImports.validatePublicUrl(edit.rights().evidenceUrl());
-        if (current.status().equals("PENDING_REVIEW") && !edit.rights().complete()) {
-            throw invalid("待审核案例须填写展示授权");
-        }
-        if (current.status().equals("PUBLISHED") && current.rightsLicense() != null && current.rightsEvidenceUrl() != null
-                && !edit.rights().complete()) {
-            throw invalid("已发布案例须保留完整展示授权");
-        }
         long categoryId = dictionaries.categoryForEdit(edit.category(), current.categoryId());
         String sourceOverride = current.sourceOverrideKey();
         if (edit.sourceKey() != null && !edit.sourceKey().equals(current.sourceDictKey())) {
@@ -235,14 +224,11 @@ class AdminCases {
     }
 
     /**
-     * 执行单条或批量审核状态流转，并批量追加审核日志。
-     * <p>状态机规则：
+     * 执行单条或批量上下架状态流转，并批量追加操作日志。
+     * <p>简化后的正式状态机规则（仅上架/下架，无送审环节）：
      * <ul>
-     *   <li>{@code submit}：非测试模式下，DRAFT / REJECTED / UNPUBLISHED → PENDING_REVIEW</li>
-     *   <li>{@code publish}：PENDING_REVIEW → PUBLISHED（本地测试模式允许 DRAFT / REJECTED 直发并标记 test_only）</li>
-     *   <li>{@code reject}：PENDING_REVIEW → REJECTED（必须填写驳回原因）</li>
+     *   <li>{@code publish}（兼容 {@code republish}）：DRAFT / UNPUBLISHED / PENDING_REVIEW / REJECTED → PUBLISHED</li>
      *   <li>{@code withdraw}：PUBLISHED → UNPUBLISHED</li>
-     *   <li>{@code republish}：UNPUBLISHED → PUBLISHED</li>
      * </ul></p>
      */
     @Transactional
@@ -253,48 +239,41 @@ class AdminCases {
             if (uniqueIds.size() == 1) throw missing();
             throw new ResponseStatusException(HttpStatus.CONFLICT, "所选案例已变化，请刷新后再操作");
         }
-        String action = decision.action();
-        boolean localPublish = testMode.enabled() && action.equals("publish");
+        String action = decision.action().equals("republish") ? "publish" : decision.action();
         String status = switch (action) {
-            case "submit" -> "PENDING_REVIEW";
-            case "publish", "republish" -> "PUBLISHED";
-            case "reject" -> {
-                if (decision.note() == null || decision.note().isBlank()) throw invalid("请填写驳回原因");
-                yield "REJECTED";
-            }
+            case "publish" -> "PUBLISHED";
             case "withdraw" -> "UNPUBLISHED";
-            default -> throw invalid("未知审核操作");
+            default -> throw invalid("未知操作");
         };
         for (var row : rows) {
-            boolean directPublish = localPublish && DIRECT_PUBLISH_STATUSES.contains(row.status());
             require(switch (action) {
-                case "submit" -> !testMode.enabled() && List.of("DRAFT", "REJECTED", "UNPUBLISHED").contains(row.status());
-                case "publish" -> directPublish || row.status().equals("PENDING_REVIEW");
-                case "reject" -> row.status().equals("PENDING_REVIEW");
+                case "publish" -> !row.status().equals("PUBLISHED");
                 case "withdraw" -> row.status().equals("PUBLISHED");
-                case "republish" -> row.status().equals("UNPUBLISHED");
                 default -> false;
             });
-            if (action.equals("submit") || status.equals("PUBLISHED")) {
-                boolean allowLocalRepublish = action.equals("republish") && testMode.enabled();
-                requirePublicationData(row, directPublish || allowLocalRepublish);
+            if (status.equals("PUBLISHED")) {
+                requirePublicationData(row);
             }
         }
         String note = decision.note() == null ? null : decision.note().strip();
-        int updated = adminCaseMapper.updateReviewStatus(uniqueIds, status, localPublish, DIRECT_PUBLISH_STATUSES);
+        int updated = adminCaseMapper.updateReviewStatus(uniqueIds, status);
         adminCaseMapper.insertReviewRecords(uniqueIds, action, note, username);
         return new ReviewResult(updated);
     }
 
     /**
-     * 校验送审或上架所需的前置完备数据（来源链接、正文/图片内容，以及正式环境下的展示授权与依据链接）。
+     * 校验上架所需的前置内容（来源链接，以及纯提示词的原文或图文案例的图片），仅提示实际缺失项。
      */
-    private void requirePublicationData(ReviewTarget row, boolean localPublication) {
-        boolean hasContent = row.promptOnly() ? !row.originalPrompt().isBlank() : row.hasMedia();
-        if (row.sourceUrl() == null || !hasContent
-                || (!localPublication && (row.rightsLicense() == null || row.rightsEvidenceUrl() == null))) {
-            String content = row.promptOnly() ? "提示词原文" : "图片";
-            throw invalid(localPublication ? "上架前须补齐来源和" + content : "送审或发布前须补齐来源、展示授权和" + content);
+    private void requirePublicationData(ReviewTarget row) {
+        var missing = new java.util.ArrayList<String>(2);
+        if (row.sourceUrl() == null || row.sourceUrl().isBlank()) missing.add("来源链接");
+        if (row.promptOnly()) {
+            if (row.originalPrompt() == null || row.originalPrompt().isBlank()) missing.add("提示词原文");
+        } else if (!row.hasMedia()) {
+            missing.add("图片");
+        }
+        if (!missing.isEmpty()) {
+            throw invalid("上架前须补齐：" + String.join("、", missing));
         }
     }
 
@@ -360,7 +339,7 @@ class AdminCases {
                    boolean promptOnly) {}
     record StatusCount(String status, long count) {}
     record SourceCount(String key, String name, long count) {}
-    record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources, boolean localTestMode) {}
+    record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources) {}
     record Entry(long id, String slug, String title, String sourceName, String sourceDictKey, String sourceUrl, String authorName,
                  String originalPrompt, String originalLanguage, String chinesePrompt, String status, boolean demo,
                  String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName,
@@ -372,7 +351,7 @@ class AdminCases {
     record Picture(int position, String alt, int width, int height, String url, String remoteUrl,
                    String originalPrompt, String originalLanguage, String chinesePrompt) {}
     record Review(String action, String note, String reviewedBy, LocalDateTime createdAt) {}
-    record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history, boolean localTestMode) {}
+    record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history) {}
     record StoredImage(int position, String storageKey, String mimeType, String remoteUrl, int width, int height, String altText,
                        String originalPrompt, String originalLanguage, String chinesePrompt, boolean demo) {}
     record EditTarget(long categoryId, String status, String rightsLicense, String rightsEvidenceUrl, String originalPrompt,

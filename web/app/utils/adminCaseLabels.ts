@@ -1,50 +1,43 @@
 import type { CaseReviewAction, CaseStatus } from '~/types/admin'
 
-/** 案例审核状态到中文展示文案的映射 */
+/** 案例状态到中文展示文案的映射 */
 export const caseStatusLabels = {
   DRAFT: '草稿',
   PENDING_REVIEW: '待审核',
-  PUBLISHED: '已发布',
+  PUBLISHED: '已上架',
   REJECTED: '已驳回',
   UNPUBLISHED: '已下架',
 }
 
 const caseActionLabels: Partial<Record<string, string>> = {
   submit: '提交审核',
-  publish: '通过并上架',
+  publish: '上架',
   reject: '驳回',
   withdraw: '下架',
-  republish: '重新上架',
+  republish: '上架',
 }
 
-/** 正式环境下各案例状态允许触发的审核动作 */
+/** 各案例状态允许触发的上下架动作（仅上架/下架，无提交审核） */
 const reviewActions: Record<CaseStatus, CaseReviewAction[]> = {
-  DRAFT: ['submit'],
-  PENDING_REVIEW: ['publish', 'reject'],
-  PUBLISHED: ['withdraw'],
-  REJECTED: ['submit'],
-  UNPUBLISHED: ['republish', 'submit'],
-}
-
-/** 本地测试模式下允许草稿/驳回案例跳过审核直接上架 */
-const testReviewActions: Partial<Record<CaseStatus, CaseReviewAction[]>> = {
   DRAFT: ['publish'],
+  PENDING_REVIEW: ['publish'],
+  PUBLISHED: ['withdraw'],
   REJECTED: ['publish'],
-  UNPUBLISHED: ['republish'],
+  UNPUBLISHED: ['publish'],
 }
 
-/** 返回指定状态在当前运行模式下可用的审核动作列表 */
-export function caseReviewActions(status: CaseStatus, localTestMode: boolean) {
-  return (localTestMode ? testReviewActions[status] : undefined) ?? reviewActions[status]
+/** 返回指定状态可用的上下架动作列表 */
+export function caseReviewActions(status: CaseStatus) {
+  return reviewActions[status]
 }
 
-/** 返回审核动作对应的中文按钮文案 */
-export function caseActionLabel(action: string, localTestMode: boolean) {
-  return action === 'publish' && localTestMode ? '上架' : caseActionLabels[action] ?? action
+/** 返回操作动作对应的中文按钮文案 */
+export function caseActionLabel(action: string) {
+  return caseActionLabels[action] ?? action
 }
 
 /** 批量操作栏按钮的固定展示顺序 */
-export const caseReviewOrder: CaseReviewAction[] = ['submit', 'publish', 'reject', 'republish', 'withdraw']
+export const caseReviewOrder: CaseReviewAction[] = ['publish', 'withdraw']
 
 /** 将后端 ISO 时间字符串格式化为 `YYYY-MM-DD HH:mm` */
 export function formatAdminTime(date: string) {

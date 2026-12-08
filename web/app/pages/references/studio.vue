@@ -1,22 +1,34 @@
 <script setup lang="ts">
-import { Check, Copy, Download, ExternalLink, LoaderCircle, Plus, Sparkles, Square, X } from '@lucide/vue'
+import { Bookmark, BookmarkPlus, BookMarked, Check, Copy, Download, ExternalLink, LoaderCircle, Maximize2, Plus, RefreshCw, Sparkles, Square, X } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import { imageProviderModelOptions, imageProviders, isImageProvider, type ImageProvider } from '#shared/utils/imageProviders'
-import type { ReferenceItem, ReferenceLibrary } from '~/types/reference'
+import type { StudioFavoritesTab } from '~/components/StudioFavoritesDialog.vue'
+import type { ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
 import type { CharacterStyle } from '~/utils/characterPrompt'
 
 /**
  * AI 角色合成台页面（/references/studio）。
- * 将三大参考图库（人像/服装/姿势）配方自动编排为角色提示词，并支持按用户自备 API 密钥调用 6 家生图服务商生成与历史对比。
+ * 桌面端采用「左配方控制栏 + 右首屏成图主舞台」双栏工作台布局，支持 6 家生图服务商多参考图合成、会话历史对比与高清缩放预览。
  */
 type GeneratedEntry = NonNullable<ReturnType<typeof imageEditResult>> & {
   id: number
   createdAt: string
   providerLabel: string
+  styleLabel: string
 }
 
 useSeoMeta({ title: referenceStudioLink.label })
-const { slots, safe, remove, randomizing, randomize } = useReferenceRecipe()
+const { slots, safe, pendingCustomPrompt, add: pickSlot, remove, applySavedRecipe, randomizing, randomize } = useReferenceRecipe()
+const {
+  items: refFavorites,
+  recipes: savedRecipes,
+  ready: favReady,
+  busy: favBusy,
+  isFavorited,
+  itemsByLibrary,
+  toggleReference,
+  saveRecipe,
+} = useReferenceFavorites()
 const studioLibraries = characterReferenceOrder.map(getReferenceLibrary)
 const { provider: savedProvider, profiles, profileFor, transfer, proxy, keyFor } = useImageApiConfig()
 const providerOverride = useState<ImageProvider | null>('reference-studio-provider', () => null)
@@ -41,10 +53,24 @@ const apiSettings = computed(() => ({
 }))
 const { add: notify } = useToastManager()
 const generating = useState('reference-studio-generating', () => false)
-const generationError = ref('')
-const history = ref<GeneratedEntry[]>([])
-const activeHistoryId = ref<number | null>(null)
+const history = useState<GeneratedEntry[]>('reference-studio-history', () => [])
+const activeHistoryId = useState<number | null>('reference-studio-active-history', () => null)
 const generated = computed(() => history.value.find(item => item.id === activeHistoryId.value) ?? history.value[0])
+const activeHistoryIndex = computed(() => generated.value ? history.value.findIndex(item => item.id === generated.value!.id) : -1)
+const previewOpen = ref(false)
+const lightboxRatio = ref(0.75)
+const stageRef = useTemplateRef<HTMLElement>('stageRef')
+
+function setLightboxRatio(width: number, height: number) {
+  if (width > 0 && height > 0) {
+    lightboxRatio.value = Math.min(2.4, Math.max(0.4, width / height))
+  }
+}
+
+function handleStageImageLoad(event: Event) {
+  const img = event.currentTarget as HTMLImageElement
+  setLightboxRatio(img.naturalWidth, img.naturalHeight)
+}
 const elapsedSeconds = ref(0)
 let elapsedTimer: ReturnType<typeof setInterval> | undefined
 let generationRequest: AbortController | undefined
@@ -78,7 +104,90 @@ const style = computed(() => styleOptions.find(option => option.value === styleK
 const suggested = computed(() => buildCharacterPrompt(selected.value, style.value))
 const selectionKey = computed(() => JSON.stringify(studioLibraries.map(library => slots.value[library.key])))
 const custom = ref<{ text: string; selection: string }>()
-const customNeedsReview = computed(() => custom.value && custom.value.selection !== selectionKey.value)
+const customNeedsReview = computed(() => Boolean(custom.value && custom.value.selection !== selectionKey.value))
+watch(customNeedsReview, (needs, previous) => {
+  if (needs && !previous) {
+    notify({
+      status: 'default',
+      title: '参考图已变更',
+      description: '当前使用手动提示词，可核对内容或点击「恢复默认」。',
+      duration: 4500,
+    })
+  }
+})
+watch(pendingCustomPrompt, (value) => {
+  if (value !== null) {
+    custom.value = { text: value, selection: selectionKey.value }
+    pendingCustomPrompt.value = null
+  }
+}, { immediate: true })
+const favoritesOpen = ref(false)
+const favoritesTab = ref<StudioFavoritesTab>('recipes')
+const saveRecipeOpen = ref(false)
+const saveRecipeFormId = useId()
+const recipeName = ref('')
+const savedCount = computed(() => savedRecipes.value.length + refFavorites.value.length)
+const favCountFor = (library: ReferenceLibrary) => itemsByLibrary(library).length
+
+function openFavorites(tab: StudioFavoritesTab) {
+  favoritesTab.value = tab
+  favoritesOpen.value = true
+}
+
+function defaultRecipeName() {
+  const parts = sections.value
+    .map(section => section.item?.title.split(/[·・]/)[0]?.trim())
+    .filter((value): value is string => Boolean(value))
+  return (parts.join(' · ') || '我的角色组合').slice(0, 60)
+}
+
+function openSaveRecipe() {
+  if (!selected.value.length) return
+  recipeName.value = defaultRecipeName()
+  saveRecipeOpen.value = true
+}
+
+async function confirmSaveRecipe() {
+  const name = recipeName.value.trim()
+  if (!name || !selected.value.length) return
+  const portrait = sections.value.find(section => section.key === 'portrait')
+  const costume = sections.value.find(section => section.key === 'costume')
+  const pose = sections.value.find(section => section.key === 'pose')
+  const created = await saveRecipe({
+    name,
+    portraitItemId: portrait?.item?.id ?? null,
+    portraitImageUrl: portrait?.image?.url ?? null,
+    costumeItemId: costume?.item?.id ?? null,
+    costumeImageUrl: costume?.image?.url ?? null,
+    poseItemId: pose?.item?.id ?? null,
+    poseImageUrl: pose?.image?.url ?? null,
+    styleKey: styleKey.value,
+    customPrompt: custom.value?.text?.trim() || null,
+  })
+  if (created) {
+    saveRecipeOpen.value = false
+    notify({ status: 'success', title: `已收藏组合「${created.name}」` })
+  } else {
+    notify({ status: 'error', title: '保存角色组合失败，请重试' })
+  }
+}
+
+async function toggleSlotFavorite(item: ReferenceItem, imageUrl: string) {
+  const result = await toggleReference(item, imageUrl)
+  if (result === 'added') notify({ status: 'success', title: '已收藏该素材' })
+  else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+}
+
+function handlePickFromFavorites(item: ReferenceItem, imageUrl: string) {
+  pickSlot(item, imageUrl)
+  notify({ status: 'success', title: `已选用收藏${getReferenceLibrary(item.library).short}` })
+}
+
+function handleApplyRecipe(recipe: SavedCharacterRecipe) {
+  custom.value = undefined
+  applySavedRecipe(recipe)
+  notify({ status: 'success', title: `已载入组合「${recipe.name}」` })
+}
 const prompt = computed({
   get: () => custom.value?.text ?? suggested.value,
   set: text => { custom.value = { text, selection: selectionKey.value } },
@@ -87,12 +196,33 @@ const apiEndpoint = computed(() => normalizeImageApiEndpoint(apiSettings.value.e
 const apiModel = computed(() => apiSettings.value.model.trim())
 const apiReady = computed(() => apiSettings.value.configured && !!apiEndpoint.value
   && (apiSettings.value.provider === 'comfy' ? !!apiSettings.value.workflow : !!apiModel.value))
+const missingKey = computed(() => apiReady.value && apiSettings.value.provider !== 'comfy'
+  && !keyFor(apiSettings.value.provider, apiEndpoint.value))
 const canCopyPrompt = computed(() => !!prompt.value.trim() && status.value !== 'pending' && !randomizing.value)
-const canGenerate = computed(() => apiReady.value && selected.value.length > 0 && canCopyPrompt.value
-  && status.value === 'success' && !generating.value)
+const generationBusy = computed(() => generating.value || status.value === 'pending' || randomizing.value)
+
+function notifyGenerationError(description: string, title = '生成失败') {
+  notify({ status: 'error', title, description, duration: 6000 })
+}
 
 function selectProvider(value: string) {
-  if (!generating.value && isImageProvider(value)) providerOverride.value = value
+  if (generating.value || !isImageProvider(value)) return
+  providerOverride.value = value
+  if (!apiReady.value) {
+    notify({
+      status: 'default',
+      title: '当前服务商尚未配置',
+      description: '请先在「API 接口配置」保存此服务商的连接设置。',
+      duration: 4500,
+    })
+  } else if (missingKey.value) {
+    notify({
+      status: 'default',
+      title: '未检测到 API Key',
+      description: '若该服务商需要鉴权，请先前往「API 接口配置」补填密钥。',
+      duration: 5000,
+    })
+  }
 }
 
 function selectModel(value: string) {
@@ -140,31 +270,66 @@ function cancelGeneration() {
   notify({ status: 'default', title: '已取消本次生成' })
 }
 
+function stepHistory(direction: -1 | 1) {
+  const next = history.value[activeHistoryIndex.value + direction]
+  if (next) activeHistoryId.value = next.id
+}
+
 /**
  * 发起多参考图角色合成请求（单次总超时 180 秒，支持手动取消），成功后保留最近 8 条会话内生成历史。
  */
 async function generate() {
-  if (!canGenerate.value) return
+  if (generationBusy.value) return
+  if (!selected.value.length) {
+    notify({
+      status: 'default',
+      title: '请先选择参考素材',
+      description: '至少选择人像、服装或姿势中的一项，或点击顶部「随机搭配」。',
+      duration: 4500,
+    })
+    return
+  }
+  if (!apiReady.value) {
+    notify({
+      status: 'error',
+      title: '尚未配置生图接口',
+      description: '请先前往「API 接口配置」保存当前服务商的连接设置。',
+      duration: 5000,
+    })
+    return
+  }
+  const requestPrompt = prompt.value.trim()
+  if (!requestPrompt) {
+    notify({
+      status: 'default',
+      title: '提示词不能为空',
+      description: '请输入或恢复默认配方提示词后再试。',
+      duration: 4000,
+    })
+    return
+  }
   const endpoint = apiEndpoint.value
   const model = apiModel.value
   const config = apiSettings.value
   const key = keyFor(config.provider, endpoint)
   const references = selected.value
-  const requestPrompt = prompt.value.trim()
   if (requestPrompt.length > (config.provider === 'pixai' ? 10_000 : 32_000)) {
-    generationError.value = '提示词过长，请缩短后重试。'
+    notifyGenerationError('提示词过长，请缩短后重试。', '提示词超出长度限制')
     return
   }
 
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)])
   const label = imageProviders[config.provider].label + (model ? ' · ' + model : '')
+  const currentStyleLabel = style.value.label
   generationRequest = controller
   generating.value = true
-  generationError.value = ''
   elapsedSeconds.value = 0
   stopElapsedTimer()
   elapsedTimer = setInterval(() => { elapsedSeconds.value += 1 }, 1000)
+  if (window.innerWidth < 1024) {
+    void nextTick(() => stageRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+  }
   try {
     const result = await generateProviderImage({ ...config, endpoint, model, key, signal }, requestPrompt,
       references.map(({ item, image }) => ({ library: item.library, url: image.url })))
@@ -174,16 +339,26 @@ async function generate() {
         id: Date.now(),
         createdAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
         providerLabel: label,
+        styleLabel: currentStyleLabel,
       }
       history.value = [entry, ...history.value].slice(0, 8)
       activeHistoryId.value = entry.id
+      notify({ status: 'success', title: '角色图已生成' })
     }
   } catch (error) {
     if (controller.signal.aborted) return
-    if (signal.aborted) generationError.value = '等待生成超时，请先查看服务商的任务状态。'
-    else if (error instanceof SyntaxError) generationError.value = '生成接口返回的格式有误。'
-    else if (error instanceof TypeError) generationError.value = '无法连接生成接口，请检查地址和服务商的跨域设置。'
-    else generationError.value = error instanceof Error ? error.message : '生成失败，请稍后重试。'
+    if (signal.aborted) {
+      notifyGenerationError('等待生成超时，请先查看服务商的任务状态。', '生成超时')
+    } else if (error instanceof SyntaxError) {
+      notifyGenerationError('生成接口返回的格式有误。')
+    } else if (error instanceof TypeError) {
+      notifyGenerationError('无法连接生成接口，请检查地址和服务商的跨域设置。', '连接失败')
+    } else {
+      const message = error instanceof Error ? error.message : '生成失败，请稍后重试。'
+      const title = message.includes('安全审核拦截') ? '触发安全审核'
+        : message.includes('鉴权失败') ? '接口鉴权失败' : '生成失败'
+      notifyGenerationError(message, title)
+    }
   } finally {
     if (generationRequest === controller) {
       generationRequest = undefined
@@ -203,117 +378,260 @@ function downloadGenerated() {
 </script>
 
 <template>
-  <section class="reference-workspace">
+  <section class="reference-workspace studio-workspace">
     <h1 class="sr-only">{{ referenceStudioLink.label }}</h1>
     <UiCard class="reference-studio-nav">
       <ReferenceNavigation />
     </UiCard>
-    <div class="reference-studio-layout">
-      <div class="reference-studio-grid" :aria-busy="status === 'pending'">
-        <UiCard v-for="section in sections" :key="section.key" class="reference-studio-slot">
-          <div class="reference-studio-label">
-            <h2>{{ section.short }}</h2>
-            <UiButton v-if="slots[section.key]" type="button" variant="ghost" size="icon" :disabled="generating"
-                      :aria-label="'移除' + section.short" @click="remove(section.key)">
-              <X aria-hidden="true" />
-            </UiButton>
-          </div>
-          <img v-if="section.image" :src="section.image.thumbnailUrl || section.image.url"
-               :alt="section.image.alt || section.item?.title || section.short" referrerpolicy="no-referrer">
-          <div v-else class="reference-studio-empty"><UiButton :to="'/references/' + section.key" variant="outline"><Plus aria-hidden="true" /> 选{{ section.short }}</UiButton></div>
-          <div v-if="section.item" class="reference-studio-slot-footer">
-            <strong>{{ section.item.title }}</strong>
-            <UiButton type="button" variant="ghost" size="sm" :disabled="randomizing || generating" @click="replaceReference(section.key)">换一张</UiButton>
-          </div>
-        </UiCard>
-      </div>
-      <UiCard class="reference-studio-parameters">
-        <div class="reference-studio-parameters-header">
-          <h2>模型与参数</h2>
-          <UiButton :to="{ path: '/api-settings', query: { provider: activeProvider } }" size="sm" variant="ghost">API 接口配置</UiButton>
-        </div>
-        <div class="grid gap-3 min-[550px]:grid-cols-3">
-          <div class="grid min-w-0 gap-1.5">
-            <span class="text-xs text-muted-foreground">服务商</span>
-            <UiSelect :model-value="activeProvider" :options="providerOptions" label="服务商" class="w-full"
-                      :disabled="generating" @update:model-value="selectProvider" />
-          </div>
-          <div v-if="activeProvider !== 'comfy'" class="grid min-w-0 gap-1.5">
-            <span class="text-xs text-muted-foreground">模型 ID</span>
-            <UiSelect :model-value="apiModel" :options="modelOptions" label="模型 ID" class="w-full"
-                      :disabled="generating" @update:model-value="selectModel" />
-          </div>
-          <div v-else class="grid min-w-0 gap-1.5">
-            <span class="text-xs text-muted-foreground">工作流</span>
-            <div class="flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm">
-              {{ apiSettings.workflow ? '已载入' : '未配置' }}
+
+    <div class="studio-shell">
+      <!-- 左栏：配方控制区（参考图 + 参数 + 提示词 + 生成按钮） -->
+      <div class="studio-controls">
+        <UiCard class="studio-section">
+          <div class="studio-section-header">
+            <div class="flex items-center gap-2">
+              <h2>参考配方</h2>
+              <span class="text-xs tabular-nums text-muted-foreground">{{ selected.length }} / 3</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <UiButton type="button" size="sm" variant="outline" class="h-7 gap-1 px-2 text-xs"
+                        :disabled="!selected.length || !favReady || favBusy" @click="openSaveRecipe">
+                <BookmarkPlus class="size-3.5" aria-hidden="true" /> 收藏组合
+              </UiButton>
+              <UiButton type="button" size="sm" variant="ghost" class="h-7 gap-1 px-2 text-xs"
+                        @click="openFavorites('recipes')">
+                <BookMarked class="size-3.5" aria-hidden="true" /> 我的收藏
+                <span v-if="savedCount" class="tabular-nums text-muted-foreground">({{ savedCount }})</span>
+              </UiButton>
             </div>
           </div>
-          <div class="grid min-w-0 gap-1.5">
-            <span class="text-xs text-muted-foreground">画风预设</span>
-            <UiSelect :model-value="styleKey" :options="styleOptions" label="画风预设" class="w-full"
-                      :disabled="generating" @update:model-value="selectStyle" />
+          <div class="studio-slots-grid" :aria-busy="status === 'pending'">
+            <div v-for="section in sections" :key="section.key" class="studio-slot-card">
+              <div class="studio-slot-head">
+                <span class="studio-slot-name">{{ section.short }}</span>
+                <div class="flex items-center gap-0.5">
+                  <UiButton v-if="section.item && section.image" type="button" variant="ghost" size="icon"
+                            class="size-6" :class="{ 'text-primary': isFavorited(section.item.id) }"
+                            :disabled="!favReady || favBusy" :aria-pressed="isFavorited(section.item.id)"
+                            :aria-label="(isFavorited(section.item.id) ? '取消收藏' : '收藏') + section.short"
+                            :title="isFavorited(section.item.id) ? '取消收藏' : '收藏素材'"
+                            @click="toggleSlotFavorite(section.item, section.image.url)">
+                    <Bookmark class="size-3" :fill="isFavorited(section.item.id) ? 'currentColor' : 'none'" aria-hidden="true" />
+                  </UiButton>
+                  <UiButton v-if="slots[section.key]" type="button" variant="ghost" size="icon" class="size-6"
+                            :disabled="generating" :aria-label="'移除' + section.short" @click="remove(section.key)">
+                    <X class="size-3.5" aria-hidden="true" />
+                  </UiButton>
+                </div>
+              </div>
+              <div class="studio-slot-media">
+                <img v-if="section.image" :src="section.image.thumbnailUrl || section.image.url"
+                     :alt="section.image.alt || section.item?.title || section.short"
+                     class="object-contain p-1"
+                     referrerpolicy="no-referrer">
+                <div v-else class="studio-slot-empty">
+                  <div class="grid justify-items-center gap-1.5">
+                    <UiButton :to="'/references/' + section.key" variant="outline" size="sm" class="h-7 gap-1 px-2 text-xs">
+                      <Plus class="size-3.5" aria-hidden="true" /> 选{{ section.short }}
+                    </UiButton>
+                    <UiButton v-if="favCountFor(section.key)" type="button" variant="ghost" size="sm"
+                              class="h-6 px-2 text-[11px] text-muted-foreground" @click="openFavorites(section.key)">
+                      从收藏选 ({{ favCountFor(section.key) }})
+                    </UiButton>
+                  </div>
+                </div>
+              </div>
+              <div v-if="section.item" class="studio-slot-foot">
+                <span class="studio-slot-title" :title="section.item.title">{{ section.item.title }}</span>
+                <div class="flex shrink-0 items-center gap-0.5">
+                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground"
+                            :disabled="generating" :aria-label="`从收藏选择${section.short}`"
+                            :title="`从收藏选择${section.short}`" @click="openFavorites(section.key)">
+                    <BookMarked class="size-3" aria-hidden="true" />
+                  </UiButton>
+                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground"
+                            :disabled="randomizing || generating" :aria-label="'换一张' + section.short" title="随机换一张"
+                            @click="replaceReference(section.key)">
+                    <RefreshCw class="size-3" :class="{ 'animate-spin': randomizing }" aria-hidden="true" />
+                  </UiButton>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-        <p v-if="!apiReady" class="text-xs text-muted-foreground" role="status">请先在 API 接口配置保存此服务商的连接设置。</p>
-      </UiCard>
-      <UiCard class="reference-studio-prompt">
-        <h2>配方提示词</h2>
-        <UiTextarea v-model="prompt" rows="12" class="reference-studio-editor" aria-label="配方提示词" :disabled="generating"
-                    placeholder="选择素材后自动整理提示词，也可以直接编辑。" />
-        <p v-if="customNeedsReview" class="text-xs text-muted-foreground" role="status">参考图已变更。你可以核对手动编辑的内容，或恢复自动提示词。</p>
-        <div class="reference-nav-actions">
-          <UiButton type="button" size="sm" variant="outline" :disabled="!canCopyPrompt" @click="copy(prompt.trim())"><Copy aria-hidden="true" /> 复制提示词</UiButton>
-          <UiButton type="button" size="sm" variant="outline" :disabled="!canCopyPrompt || !selected.length" @click="copyRecipe">复制配方与图链接</UiButton>
-          <UiButton v-if="custom" type="button" size="sm" variant="ghost" :disabled="generating" @click="custom = undefined">恢复自动提示词</UiButton>
-        </div>
-        <section class="grid min-w-0 gap-2.5 border-t border-border pt-3" aria-label="生成角色图" :aria-busy="generating">
-          <div class="reference-nav-actions">
-            <UiButton type="button" size="sm" :disabled="!canGenerate" @click="generate">
+        </UiCard>
+
+        <UiCard class="studio-section">
+          <div class="studio-section-header">
+            <div class="flex items-center gap-2">
+              <h2>模型与参数</h2>
+              <UiBadge v-if="!apiReady" variant="outline" class="h-5 px-1.5 text-[11px] font-normal text-muted-foreground">未配置</UiBadge>
+              <UiBadge v-else-if="missingKey" variant="outline" class="h-5 border-amber-500/40 px-1.5 text-[11px] font-normal text-amber-600 dark:text-amber-400">未填密钥</UiBadge>
+            </div>
+            <UiButton :to="{ path: '/api-settings', query: { provider: activeProvider } }" size="sm" variant="ghost" class="h-7 px-2 text-xs">
+              API 接口配置
+            </UiButton>
+          </div>
+          <div class="studio-params-grid">
+            <div class="studio-param-provider grid min-w-0 gap-1">
+              <span class="text-xs text-muted-foreground">服务商</span>
+              <UiSelect :model-value="activeProvider" :options="providerOptions" label="服务商" class="w-full"
+                        :disabled="generating" @update:model-value="selectProvider" />
+            </div>
+            <div v-if="activeProvider !== 'comfy'" class="studio-param-model grid min-w-0 gap-1">
+              <span class="text-xs text-muted-foreground">模型 ID</span>
+              <UiSelect :model-value="apiModel" :options="modelOptions" label="模型 ID" class="w-full"
+                        :disabled="generating" @update:model-value="selectModel" />
+            </div>
+            <div v-else class="studio-param-model grid min-w-0 gap-1">
+              <span class="text-xs text-muted-foreground">工作流</span>
+              <div class="flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm">
+                {{ apiSettings.workflow ? '已载入' : '未配置' }}
+              </div>
+            </div>
+            <div class="studio-param-style grid min-w-0 gap-1">
+              <span class="text-xs text-muted-foreground">画风预设</span>
+              <UiSelect :model-value="styleKey" :options="styleOptions" label="画风预设" class="w-full"
+                        :disabled="generating" @update:model-value="selectStyle" />
+            </div>
+          </div>
+        </UiCard>
+
+        <UiCard class="studio-section studio-prompt-card">
+          <div class="studio-section-header">
+            <h2>配方提示词</h2>
+            <div class="flex items-center gap-1">
+              <UiButton v-if="custom" type="button" size="sm" variant="ghost"
+                        class="h-7 px-2 text-xs" :class="{ 'text-primary': customNeedsReview }"
+                        :disabled="generating" @click="custom = undefined">恢复默认</UiButton>
+              <UiButton type="button" size="sm" variant="ghost" class="h-7 gap-1 px-2 text-xs"
+                        :disabled="!canCopyPrompt" @click="copy(prompt.trim())">
+                <Copy class="size-3" aria-hidden="true" /> 复制
+              </UiButton>
+              <UiButton type="button" size="sm" variant="ghost" class="h-7 px-2 text-xs"
+                        :disabled="!canCopyPrompt || !selected.length" @click="copyRecipe">复制配方</UiButton>
+            </div>
+          </div>
+          <UiTextarea v-model="prompt" rows="7" class="studio-prompt-editor" aria-label="配方提示词" :disabled="generating"
+                      placeholder="选择素材后自动整理提示词，也可以直接编辑。" />
+          <div class="flex items-center gap-2 pt-0.5" :aria-busy="generating">
+            <UiButton type="button" class="flex-1" :disabled="generationBusy" @click="generate">
               <LoaderCircle v-if="generating" class="animate-spin" aria-hidden="true" />
               <Sparkles v-else aria-hidden="true" />
               {{ generating ? `生成中 (${elapsedSeconds}s)` : '生成角色图' }}
             </UiButton>
-            <UiButton v-if="generating" type="button" size="sm" variant="outline" @click="cancelGeneration">
-              <Square class="size-3" aria-hidden="true" /> 取消生成
+            <UiButton v-if="generating" type="button" variant="outline" @click="cancelGeneration">
+              <Square class="size-3" aria-hidden="true" /> 取消
             </UiButton>
           </div>
-          <p v-if="generationError" role="alert" class="text-sm text-destructive">{{ generationError }}</p>
-        </section>
-      </UiCard>
-      <UiCard v-if="generating || generated" class="reference-studio-results" :aria-busy="generating">
-        <div class="flex items-center justify-between gap-2">
-          <h2>生成结果</h2>
-          <span v-if="generated" class="text-[11px] tabular-nums text-muted-foreground">{{ generated.createdAt }}</span>
+        </UiCard>
+      </div>
+
+      <!-- 右栏：首屏成图主舞台 -->
+      <UiCard ref="stageRef" class="studio-stage" :aria-busy="generating">
+        <header class="studio-stage-header">
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <h2>成图舞台</h2>
+            <template v-if="generated">
+              <UiBadge variant="secondary" class="max-w-[155px] justify-start font-normal" :title="generated.providerLabel">
+                <span class="truncate">{{ generated.providerLabel }}</span>
+              </UiBadge>
+              <UiBadge variant="outline" class="font-normal">{{ generated.styleLabel }}</UiBadge>
+              <span class="hidden text-xs tabular-nums text-muted-foreground 2xl:inline">{{ generated.createdAt }}</span>
+            </template>
+          </div>
+          <div v-if="generated" class="flex shrink-0 items-center gap-1.5">
+            <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1 px-2.5" @click="previewOpen = true">
+              <Maximize2 class="size-3.5" aria-hidden="true" /> 放大
+            </UiButton>
+            <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1 px-2.5" :disabled="generationBusy" @click="generate">
+              <RefreshCw class="size-3.5" aria-hidden="true" /> 再生成
+            </UiButton>
+            <UiButton v-if="generated.download" type="button" size="sm" class="h-8 gap-1 px-2.5" @click="downloadGenerated">
+              <Download class="size-3.5" aria-hidden="true" /> 下载
+            </UiButton>
+            <UiButton v-else :to="generated.src" external target="_blank" rel="noopener noreferrer" size="sm" class="h-8 gap-1 px-2.5">
+              <ExternalLink class="size-3.5" aria-hidden="true" /> 打开原图
+            </UiButton>
+          </div>
+        </header>
+
+        <div class="studio-stage-canvas">
+          <button v-if="generated" type="button" class="studio-stage-figure" aria-label="点击放大查看生成的角色图" @click="previewOpen = true">
+            <img :src="generated.src" alt="生成的角色图" referrerpolicy="no-referrer"
+                 @load="handleStageImageLoad"
+                 @error="notifyGenerationError('接口已返回结果，图片加载失败，请重试或点击打开原图。', '图片加载失败')">
+          </button>
+
+          <div v-else-if="!generating" class="studio-stage-empty">
+            <span class="studio-stage-empty-icon" aria-hidden="true"><Sparkles class="size-6" /></span>
+            <h3>准备合成你的专属角色</h3>
+            <p>在左侧挑选人像、服装与姿势，或点击顶部「随机搭配」一键组合，生成结果将在此实时展示。</p>
+            <div class="studio-stage-checklist" aria-label="参考图准备状态">
+              <span v-for="section in sections" :key="section.key" class="studio-stage-check" :data-ready="Boolean(section.image)">
+                <Check v-if="section.image" class="size-3" aria-hidden="true" />
+                {{ section.short }}{{ section.image ? '已选' : '未选' }}
+              </span>
+            </div>
+          </div>
+
+          <div v-if="generating" class="studio-stage-loading" role="status">
+            <div class="studio-stage-loading-card">
+              <LoaderCircle class="size-7 animate-spin text-primary" aria-hidden="true" />
+              <p class="text-sm font-semibold text-foreground">正在合成角色图…</p>
+              <p class="text-xs tabular-nums text-muted-foreground">已用时 {{ elapsedSeconds }} 秒 · {{ imageProviders[activeProvider].label }}</p>
+              <UiButton type="button" size="sm" variant="outline" class="mt-1" @click="cancelGeneration">
+                <Square class="size-3" aria-hidden="true" /> 取消生成
+              </UiButton>
+            </div>
+          </div>
         </div>
-        <div v-if="generating" class="grid place-items-center gap-2 rounded-lg border border-dashed border-border bg-muted/60 px-4 py-10 text-center" role="status">
-          <LoaderCircle class="size-6 animate-spin text-primary" aria-hidden="true" />
-          <p class="text-sm font-medium text-foreground">正在合成角色图…</p>
-          <p class="text-xs tabular-nums text-muted-foreground">已等待 {{ elapsedSeconds }} 秒，部分模型可能需要 20–90 秒</p>
-        </div>
-        <div v-if="generated" class="grid gap-2">
-          <img :src="generated.src" class="max-h-[65dvh] w-full rounded-lg bg-muted object-contain" alt="生成的角色图"
-               referrerpolicy="no-referrer" @error="generationError = '接口已返回结果，图片加载失败。'">
-          <div v-if="history.length > 1" class="flex items-center gap-1.5 overflow-x-auto py-1" role="group" aria-label="本次生成历史">
-            <UiButton v-for="(entry, index) in history" :key="entry.id" type="button" variant="outline" size="icon"
-                    class="relative size-12 overflow-hidden p-0.5"
-                    :aria-pressed="entry.id === generated.id"
+
+        <footer v-if="history.length" class="studio-stage-footer">
+          <span class="text-xs font-medium text-muted-foreground">本次生成 ({{ history.length }})</span>
+          <div class="studio-history-strip" role="group" aria-label="本次生成历史">
+            <button v-for="(entry, index) in history" :key="entry.id" type="button"
+                    class="studio-history-thumb"
+                    :data-active="entry.id === generated?.id"
+                    :aria-pressed="entry.id === generated?.id"
                     :aria-label="`查看第 ${history.length - index} 张生成结果（${entry.createdAt}）`"
                     @click="activeHistoryId = entry.id">
-              <img :src="entry.src" alt="" class="size-full rounded-sm object-cover" referrerpolicy="no-referrer">
-              <span v-if="entry.id === generated.id" class="image-picker-check" aria-hidden="true"><Check /></span>
-            </UiButton>
+              <img :src="entry.src" alt="" referrerpolicy="no-referrer">
+              <span v-if="entry.id === generated?.id" class="image-picker-check" aria-hidden="true"><Check /></span>
+            </button>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <UiButton v-if="generated.download" type="button" size="sm" variant="outline" @click="downloadGenerated">
-              <Download aria-hidden="true" /> 下载角色图
-            </UiButton>
-            <UiButton v-else :to="generated.src" external target="_blank" rel="noopener noreferrer" size="sm" variant="outline">
-              <ExternalLink aria-hidden="true" /> 打开角色图
-            </UiButton>
-          </div>
-        </div>
+        </footer>
       </UiCard>
     </div>
+
+    <UiDialog v-model:open="saveRecipeOpen" title="收藏角色组合" description="保存当前已选的人像、服装、姿势、画风预设与提示词，下次可一键套用">
+      <form :id="saveRecipeFormId" class="mt-4 grid gap-3" @submit.prevent="confirmSaveRecipe">
+        <ShadcnLabel class="grid gap-1.5">组合名称
+          <UiInput v-model="recipeName" maxlength="120" required placeholder="例如：黑夹克写实人像 · 手指镜头" />
+        </ShadcnLabel>
+        <p class="text-xs text-muted-foreground">
+          包含：{{ sections.filter(s => s.item).map(s => s.short).join(' + ') }} · {{ style.label }}
+          <template v-if="custom"> · 含自定义提示词</template>
+        </p>
+      </form>
+      <template #footer>
+        <UiButton type="button" variant="outline" :disabled="favBusy" @click="saveRecipeOpen = false">取消</UiButton>
+        <UiButton type="submit" :form="saveRecipeFormId" :disabled="favBusy || !recipeName.trim()">{{ favBusy ? '保存中…' : '保存组合' }}</UiButton>
+      </template>
+    </UiDialog>
+
+    <StudioFavoritesDialog v-model:open="favoritesOpen" :initial-tab="favoritesTab"
+                           @pick-reference="handlePickFromFavorites" @apply-recipe="handleApplyRecipe" />
+
+    <UiDialog v-model:open="previewOpen" :title="generated ? `生成结果 · ${generated.createdAt}` : '生成结果预览'"
+              description="滚轮或双指缩放查看生成细节" wide panel-class="reference-preview-dialog studio-lightbox-dialog"
+              :panel-style="{ '--studio-lightbox-ratio': String(lightboxRatio) }">
+      <div v-if="generated" class="studio-lightbox-body">
+        <ReferenceImageViewer :src="generated.src" alt="生成的角色图" fill
+                              :can-previous="activeHistoryIndex > 0"
+                              :can-next="activeHistoryIndex >= 0 && activeHistoryIndex < history.length - 1"
+                              @size="setLightboxRatio"
+                              @step="stepHistory" />
+      </div>
+    </UiDialog>
   </section>
 </template>

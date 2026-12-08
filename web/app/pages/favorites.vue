@@ -1,13 +1,54 @@
 <script setup lang="ts">
-import { Bookmark } from '@lucide/vue'
+import { Bookmark, Sparkles, Trash2 } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
 import type { CatalogCard } from '~/types/catalog'
+import type { ReferenceImage, ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
+
+type FavoriteTab = 'cases' | 'recipes' | ReferenceLibrary
 
 useSeoMeta({ title: '我的收藏', robots: 'noindex' })
 
+const route = useRoute()
+const router = useRouter()
 const { user, sessionKnown } = useUserAuth()
 const { show: showAccount } = useAccountDialog()
 const { slugs, ready, busy, problem, sync, clear } = useFavorites()
+const {
+  items: refFavItems,
+  recipes,
+  ready: refReady,
+  busy: refBusy,
+  problem: refProblem,
+  itemsByLibrary,
+  favoriteImageUrl,
+  deleteRecipe,
+  clearReferences,
+  clearRecipes,
+} = useReferenceFavorites()
+const { safe, add: pickSlot, applySavedRecipe } = useReferenceRecipe()
+const { add: notify } = useToastManager()
 const clearOpen = ref(false)
+const previewRef = ref<{ item: ReferenceItem; start: number }>()
+
+const validTabs: FavoriteTab[] = ['cases', 'recipes', 'portrait', 'costume', 'pose']
+const activeTab = computed<FavoriteTab>({
+  get: () => {
+    const raw = typeof route.query.tab === 'string' ? route.query.tab : ''
+    return validTabs.includes(raw as FavoriteTab) ? raw as FavoriteTab : 'cases'
+  },
+  set: (value) => {
+    void router.replace({ query: { ...route.query, tab: value === 'cases' ? undefined : value } })
+  },
+})
+
+const tabOptions = computed(() => [
+  { value: 'cases', label: `作品案例 (${slugs.value.length})` },
+  { value: 'recipes', label: `角色组合 (${recipes.value.length})` },
+  { value: 'portrait', label: `人像 (${itemsByLibrary('portrait').length})` },
+  { value: 'costume', label: `服装 (${itemsByLibrary('costume').length})` },
+  { value: 'pose', label: `姿势 (${itemsByLibrary('pose').length})` },
+])
+
 const favoriteKey = computed(() => 'favorite-cards:' + slugs.value.join(','))
 const { data, error, status, refresh } = useLazyAsyncData(favoriteKey, async () => {
   const wanted = [...slugs.value]
@@ -28,40 +69,231 @@ const visible = computed(() => {
   })
 })
 
-async function clearFavorites() {
-  if (await clear()) clearOpen.value = false
+const neededRefIds = computed(() => {
+  const ids = new Set<number>()
+  for (const entry of refFavItems.value) ids.add(entry.itemId)
+  for (const recipe of recipes.value) {
+    if (recipe.portraitItemId) ids.add(recipe.portraitItemId)
+    if (recipe.costumeItemId) ids.add(recipe.costumeItemId)
+    if (recipe.poseItemId) ids.add(recipe.poseItemId)
+  }
+  return [...ids]
+})
+const refFetchKey = computed(() => `favorite-refs:${safe.value}:${neededRefIds.value.join(',')}`)
+const { data: resolvedRefs, status: refStatus, error: refError, refresh: refreshRefs } = useLazyAsyncData(refFetchKey, async () => {
+  const ids = neededRefIds.value
+  if (!ids.length) return [] as ReferenceItem[]
+  const batches: Promise<ReferenceItem[]>[] = []
+  for (let offset = 0; offset < ids.length; offset += 60) {
+    batches.push($fetch<ReferenceItem[]>('/api/v1/references/saved', {
+      query: { ids: ids.slice(offset, offset + 60).join(','), safe: safe.value },
+    }))
+  }
+  return (await Promise.all(batches)).flat()
+}, { server: false, default: () => [] })
+
+const refsById = computed(() => new Map(resolvedRefs.value.map(item => [item.id, item])))
+
+const currentRefCards = computed(() => {
+  if (activeTab.value === 'cases' || activeTab.value === 'recipes') return []
+  return itemsByLibrary(activeTab.value)
+    .map(fav => {
+      const item = refsById.value.get(fav.itemId)
+      if (!item) return null
+      const preferredUrl = fav.imageUrl || favoriteImageUrl(item.id)
+      const image = item.images.find(img => img.url === preferredUrl) ?? item.images[0]
+      if (!image) return null
+      return { item, image, related: item.library === 'pose' ? item.images.filter(img => img.variant === image.variant) : [] }
+    })
+    .filter((entry): entry is { item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[] } => Boolean(entry))
+})
+
+const currentHasItems = computed(() => {
+  if (activeTab.value === 'cases') return slugs.value.length > 0
+  if (activeTab.value === 'recipes') return recipes.value.length > 0
+  return itemsByLibrary(activeTab.value).length > 0
+})
+
+const clearTitle = computed(() => {
+  if (activeTab.value === 'cases') return '清空作品收藏'
+  if (activeTab.value === 'recipes') return '清空角色组合'
+  return `清空收藏的${getReferenceLibrary(activeTab.value).short}`
+})
+
+const clearDescription = computed(() => {
+  const scope = user.value ? '此账号在所有设备上' : '当前浏览器'
+  if (activeTab.value === 'cases') return `将移除${scope}保存的全部作品案例收藏。`
+  if (activeTab.value === 'recipes') return `将移除${scope}保存的全部角色合成组合。`
+  return `将移除${scope}收藏的全部${getReferenceLibrary(activeTab.value).short}素材。`
+})
+
+function resolveRecipeThumb(itemId: number | null, preferredUrl: string | null) {
+  if (!itemId) return null
+  const item = refsById.value.get(itemId)
+  if (!item) return preferredUrl
+  const image = item.images.find(img => img.url === preferredUrl) ?? item.images[0]
+  return image?.thumbnailUrl || image?.url || preferredUrl
+}
+
+function styleLabel(styleKey: string) {
+  return characterStylePresets.find(preset => preset.value === styleKey)?.label ?? '写实人像'
+}
+
+function formatDate(iso: string) {
+  return iso ? iso.replace('T', ' ').slice(5, 16) : ''
+}
+
+function useRecipeInStudio(recipe: SavedCharacterRecipe) {
+  applySavedRecipe(recipe)
+  notify({ status: 'success', title: `已载入组合「${recipe.name}」` })
+  return navigateTo(referenceStudioLink.to)
+}
+
+async function removeRecipe(recipe: SavedCharacterRecipe) {
+  if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
+}
+
+function pickReference(item: ReferenceItem, image: ReferenceImage) {
+  pickSlot(item, image.url)
+  notify({ status: 'success', title: '已加入合成台' })
+}
+
+function openRefPreview(item: ReferenceItem, image: ReferenceImage) {
+  previewRef.value = { item, start: Math.max(0, item.images.indexOf(image)) }
+}
+
+const previewRefIndex = computed(() => previewRef.value
+  ? currentRefCards.value.findIndex(card => card.item.id === previewRef.value?.item.id)
+  : -1)
+
+function stepRefPreview(direction: -1 | 1) {
+  const next = currentRefCards.value[previewRefIndex.value + direction]
+  if (next) openRefPreview(next.item, next.image)
+}
+
+async function clearCurrent() {
+  let ok = false
+  if (activeTab.value === 'cases') ok = await clear()
+  else if (activeTab.value === 'recipes') ok = await clearRecipes()
+  else ok = await clearReferences(activeTab.value)
+  if (ok) clearOpen.value = false
 }
 </script>
 
 <template>
-  <div class="page-heading">
-    <h1>我的收藏</h1>
-    <div class="flex flex-wrap items-center gap-2">
-      <UiButton v-if="sessionKnown && !user && ready" type="button" variant="secondary" size="sm" aria-haspopup="dialog" @click="showAccount()">登录同步</UiButton>
-      <UiButton v-if="sessionKnown && slugs.length" type="button" variant="outline" size="sm" :disabled="busy" @click="clearOpen = true">清空收藏</UiButton>
+  <h1 class="sr-only">我的收藏</h1>
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="min-w-0 max-w-full overflow-x-auto">
+      <UiSegmentedControl v-model="activeTab" :options="tabOptions" label="收藏分类" />
+    </div>
+    <div v-if="sessionKnown && ((!user && ready) || currentHasItems)" class="flex shrink-0 flex-wrap items-center gap-2">
+      <UiButton v-if="!user && ready" type="button" variant="secondary" size="sm" aria-haspopup="dialog" @click="showAccount()">登录同步</UiButton>
+      <UiButton v-if="currentHasItems" type="button" variant="outline" size="sm" :disabled="busy || refBusy" @click="clearOpen = true">清空当前分类</UiButton>
     </div>
   </div>
-  <div v-if="problem && !clearOpen" class="inline-status" role="alert">
-    {{ problem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
-  </div>
-  <GalleryLoading v-if="(!ready && !problem) || (status === 'pending' && !visible.length)" label="正在读取收藏" />
-  <UiEmptyState v-else-if="error" role="alert">
-    <h2>收藏的作品暂时无法加载</h2>
-    <UiButton type="button" @click="refresh()">重试</UiButton>
-  </UiEmptyState>
-  <GalleryMasonry v-else-if="visible.length" :items="visible" />
-  <UiEmptyState v-else-if="sessionKnown">
-    <Bookmark aria-hidden="true" />
-    <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏' }}</h2>
-    <UiButton to="/">浏览作品</UiButton>
-  </UiEmptyState>
 
-  <UiDialog v-model:open="clearOpen" title="清空收藏"
-            :description="user ? '将移除此账号在所有设备上的全部收藏。' : '将移除当前浏览器保存的全部作品收藏。'">
-    <p v-if="problem" class="mt-3 text-sm text-destructive" role="alert">{{ problem }}</p>
+  <div v-if="(problem || refProblem) && !clearOpen" class="inline-status" role="alert">
+    {{ problem || refProblem }}
+    <UiButton type="button" variant="outline" size="sm" :disabled="busy || refBusy" @click="sync()">刷新收藏</UiButton>
+  </div>
+
+  <template v-if="activeTab === 'cases'">
+    <GalleryLoading v-if="(!ready && !problem) || (status === 'pending' && !visible.length)" label="正在读取收藏" />
+    <UiEmptyState v-else-if="error" role="alert">
+      <h2>收藏的作品暂时无法加载</h2>
+      <UiButton type="button" @click="refresh()">重试</UiButton>
+    </UiEmptyState>
+    <GalleryMasonry v-else-if="visible.length" :items="visible" />
+    <UiEmptyState v-else-if="sessionKnown">
+      <Bookmark aria-hidden="true" />
+      <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏作品案例' }}</h2>
+      <UiButton to="/">浏览作品</UiButton>
+    </UiEmptyState>
+  </template>
+
+  <template v-else-if="activeTab === 'recipes'">
+    <div v-if="(!refReady && !refProblem) || (refStatus === 'pending' && recipes.length && !resolvedRefs.length)"
+         class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ShadcnSkeleton v-for="idx in 3" :key="idx" class="h-64 rounded-xl" aria-hidden="true" />
+    </div>
+    <div v-else-if="recipes.length" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <UiCard v-for="recipe in recipes" :key="recipe.id" class="flex flex-col gap-3 p-3.5">
+        <div class="grid grid-cols-3 gap-2">
+          <div v-for="slot in [
+            { key: 'portrait', label: '人像', src: resolveRecipeThumb(recipe.portraitItemId, recipe.portraitImageUrl) },
+            { key: 'costume', label: '服装', src: resolveRecipeThumb(recipe.costumeItemId, recipe.costumeImageUrl) },
+            { key: 'pose', label: '姿势', src: resolveRecipeThumb(recipe.poseItemId, recipe.poseImageUrl) },
+          ]" :key="slot.key" class="relative aspect-[3/4] overflow-hidden rounded-lg border border-border bg-muted">
+            <img v-if="slot.src" :src="slot.src" :alt="slot.label"
+                 :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain p-1'"
+                 loading="lazy" referrerpolicy="no-referrer">
+            <span v-else class="grid size-full place-items-center text-xs text-muted-foreground">未选{{ slot.label }}</span>
+          </div>
+        </div>
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h2 class="truncate text-sm font-semibold" :title="recipe.name">{{ recipe.name }}</h2>
+            <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <UiBadge variant="outline" class="px-1.5 py-0 text-[11px]">{{ styleLabel(recipe.styleKey) }}</UiBadge>
+              <UiBadge v-if="recipe.customPrompt" variant="secondary" class="px-1.5 py-0 text-[11px]">自定义提示词</UiBadge>
+              <span class="tabular-nums">{{ formatDate(recipe.updatedAt) }}</span>
+            </div>
+          </div>
+          <UiButton type="button" variant="ghost" size="icon" class="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                    :disabled="refBusy" :aria-label="'删除组合 ' + recipe.name" title="删除组合" @click="removeRecipe(recipe)">
+            <Trash2 class="size-4" aria-hidden="true" />
+          </UiButton>
+        </div>
+        <UiButton type="button" size="sm" class="mt-auto w-full" @click="useRecipeInStudio(recipe)">
+          <Sparkles class="size-3.5" aria-hidden="true" /> 去合成台使用
+        </UiButton>
+      </UiCard>
+    </div>
+    <UiEmptyState v-else-if="sessionKnown">
+      <Bookmark aria-hidden="true" />
+      <h2>还没有收藏的角色组合</h2>
+      <p class="text-sm text-muted-foreground">在 AI 角色合成台搭配好人像、服装与姿势后，点击「收藏组合」即可保存在这里。</p>
+      <UiButton :to="referenceStudioLink.to">前往 AI 角色合成台</UiButton>
+    </UiEmptyState>
+  </template>
+
+  <template v-else>
+    <div v-if="(!refReady && !refProblem) || (refStatus === 'pending' && itemsByLibrary(activeTab).length && !currentRefCards.length)"
+         class="reference-grid">
+      <UiCard v-for="idx in 6" :key="idx" class="reference-card overflow-hidden">
+        <ShadcnSkeleton class="aspect-[4/5] w-full rounded-none" aria-hidden="true" />
+        <div class="grid gap-2 p-2.5">
+          <ShadcnSkeleton class="h-4 w-4/5 rounded" aria-hidden="true" />
+          <ShadcnSkeleton class="h-3 w-1/2 rounded" aria-hidden="true" />
+        </div>
+      </UiCard>
+    </div>
+    <UiEmptyState v-else-if="refError" role="alert">
+      <h2>收藏的{{ getReferenceLibrary(activeTab).short }}暂时无法加载</h2>
+      <UiButton type="button" @click="refreshRefs()">重试</UiButton>
+    </UiEmptyState>
+    <div v-else-if="currentRefCards.length" class="reference-grid">
+      <ReferenceCard v-for="entry in currentRefCards" :key="entry.item.id"
+                     :item="entry.item" :image="entry.image" :related="entry.related"
+                     @preview="openRefPreview(entry.item, $event)" @pick="pickReference(entry.item, $event)" />
+    </div>
+    <UiEmptyState v-else-if="sessionKnown">
+      <Bookmark aria-hidden="true" />
+      <h2>{{ itemsByLibrary(activeTab).length ? `收藏的${getReferenceLibrary(activeTab).short}当前不可访问或受安全模式隐藏` : `还没有收藏${getReferenceLibrary(activeTab).short}` }}</h2>
+      <UiButton :to="'/references/' + activeTab">浏览{{ getReferenceLibrary(activeTab).navLabel }}</UiButton>
+    </UiEmptyState>
+  </template>
+
+  <ReferenceDetailDialog v-if="previewRef" :item="previewRef.item" :start="previewRef.start"
+                         :can-previous="previewRefIndex > 0"
+                         :can-next="previewRefIndex >= 0 && previewRefIndex < currentRefCards.length - 1"
+                         @step="stepRefPreview" @close="previewRef = undefined" />
+
+  <UiDialog v-model:open="clearOpen" :title="clearTitle" :description="clearDescription">
+    <p v-if="problem || refProblem" class="mt-3 text-sm text-destructive" role="alert">{{ problem || refProblem }}</p>
     <template #footer>
-      <UiButton type="button" variant="outline" :disabled="busy" @click="clearOpen = false">取消</UiButton>
-      <UiButton type="button" variant="destructive" :disabled="busy" @click="clearFavorites">确认清空</UiButton>
+      <UiButton type="button" variant="outline" :disabled="busy || refBusy" @click="clearOpen = false">取消</UiButton>
+      <UiButton type="button" variant="destructive" :disabled="busy || refBusy" @click="clearCurrent">确认清空</UiButton>
     </template>
   </UiDialog>
 </template>

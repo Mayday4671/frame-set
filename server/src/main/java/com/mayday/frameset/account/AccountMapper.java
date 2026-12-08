@@ -27,13 +27,27 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
     void updateProfile(@Param("id") long id, @Param("version") int version, @Param("name") String name,
                        @Param("bio") String bio, @Param("replaceAvatar") boolean replaceAvatar, @Param("avatar") byte[] avatar);
 
-    List<String> favorites(@Param("id") long id, @Param("includeTest") boolean includeTest);
+    List<String> favorites(@Param("id") long id);
 
-    int saveFavorites(@Param("id") long id, @Param("slugs") List<String> slugs, @Param("includeTest") boolean includeTest);
+    int saveFavorites(@Param("id") long id, @Param("slugs") List<String> slugs);
 
-    boolean hasFavorite(@Param("id") long id, @Param("slug") String slug, @Param("includeTest") boolean includeTest);
+    boolean hasFavorite(@Param("id") long id, @Param("slug") String slug);
 
     void removeFavorite(@Param("id") long id, @Param("slug") String slug);
+
+    List<ReferenceFavoriteRow> referenceFavorites(@Param("id") long id);
+
+    int saveReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId, @Param("imageUrl") String imageUrl);
+
+    boolean hasReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId);
+
+    void removeReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId);
+
+    void clearReferenceFavorites(@Param("id") long id, @Param("library") String library);
+
+    String findPublishedReferenceLibrary(@Param("itemId") long itemId);
+
+    List<RecipeRow> listRecipes(@Param("id") long id);
 
     long countUsers(@Param("enabled") Boolean enabled, @Param("login") String login, @Param("q") String q);
 
@@ -48,4 +62,10 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
 
     record UserRow(long id, String email, String displayName, boolean enabled, boolean passwordLogin, boolean googleLogin,
                    LocalDateTime createdAt, long favoriteCount) {}
+
+    record ReferenceFavoriteRow(long itemId, String library, String imageUrl, LocalDateTime savedAt) {}
+
+    record RecipeRow(long id, String name, Long portraitItemId, String portraitImageUrl,
+                     Long costumeItemId, String costumeImageUrl, Long poseItemId, String poseImageUrl,
+                     String styleKey, String customPrompt, LocalDateTime createdAt, LocalDateTime updatedAt) {}
 }

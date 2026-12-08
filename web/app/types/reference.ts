@@ -69,3 +69,40 @@ export interface ReferenceImportResult {
   processed: number
   published: number
 }
+
+/** 用户收藏的单条参考素材索引（含收藏时选中的具体视角图片 URL） */
+export interface ReferenceFavorite {
+  itemId: number
+  library: ReferenceLibrary
+  imageUrl?: string | null
+  savedAt?: string
+}
+
+/** 用户收藏的角色合成组合 */
+export interface SavedCharacterRecipe {
+  id: number
+  name: string
+  portraitItemId: number | null
+  portraitImageUrl: string | null
+  costumeItemId: number | null
+  costumeImageUrl: string | null
+  poseItemId: number | null
+  poseImageUrl: string | null
+  styleKey: string
+  customPrompt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** 创建/合并角色合成组合入参 */
+export interface SaveCharacterRecipeInput {
+  name: string
+  portraitItemId?: number | null
+  portraitImageUrl?: string | null
+  costumeItemId?: number | null
+  costumeImageUrl?: string | null
+  poseItemId?: number | null
+  poseImageUrl?: string | null
+  styleKey?: string
+  customPrompt?: string | null
+}

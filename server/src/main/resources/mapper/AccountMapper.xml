@@ -55,7 +55,7 @@
     SELECT c.slug
     FROM site_user_favorite f
     JOIN prompt_case c ON c.id = f.case_id
-    WHERE f.user_id = #{id} AND (#{includeTest} OR NOT c.test_only)
+    WHERE f.user_id = #{id}
     ORDER BY f.saved_at DESC, f.case_id DESC
   </select>
 
@@ -65,7 +65,7 @@
     FROM prompt_case c
     WHERE c.slug IN
     <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
-      AND c.status = 'PUBLISHED' AND (#{includeTest} OR NOT c.test_only)
+      AND c.status = 'PUBLISHED'
     ON DUPLICATE KEY UPDATE saved_at = site_user_favorite.saved_at
   </insert>
 
@@ -74,7 +74,7 @@
       SELECT 1
       FROM site_user_favorite f
       JOIN prompt_case c ON c.id = f.case_id
-      WHERE f.user_id = #{id} AND c.slug = #{slug} AND (#{includeTest} OR NOT c.test_only)
+      WHERE f.user_id = #{id} AND c.slug = #{slug}
     )
   </select>
 
@@ -83,6 +83,61 @@
     WHERE user_id = #{id}
       AND case_id = (SELECT id FROM prompt_case WHERE slug = #{slug})
   </delete>
+
+  <select id="referenceFavorites" resultType="com.mayday.frameset.account.AccountMapper$ReferenceFavoriteRow">
+    SELECT f.reference_item_id AS item_id, r.library, f.image_url, f.saved_at
+    FROM site_user_reference_favorite f
+    JOIN reference_item r ON r.id = f.reference_item_id
+    WHERE f.user_id = #{id} AND r.published = TRUE
+    ORDER BY f.saved_at DESC, f.reference_item_id DESC
+  </select>
+
+  <insert id="saveReferenceFavorite">
+    INSERT INTO site_user_reference_favorite (user_id, reference_item_id, image_url)
+    SELECT #{id}, r.id, #{imageUrl}
+    FROM reference_item r
+    WHERE r.id = #{itemId} AND r.published = TRUE
+    ON DUPLICATE KEY UPDATE
+      image_url = COALESCE(VALUES(image_url), site_user_reference_favorite.image_url)
+  </insert>
+
+  <select id="hasReferenceFavorite" resultType="boolean">
+    SELECT EXISTS(
+      SELECT 1
+      FROM site_user_reference_favorite f
+      JOIN reference_item r ON r.id = f.reference_item_id
+      WHERE f.user_id = #{id} AND f.reference_item_id = #{itemId} AND r.published = TRUE
+    )
+  </select>
+
+  <delete id="removeReferenceFavorite">
+    DELETE FROM site_user_reference_favorite
+    WHERE user_id = #{id} AND reference_item_id = #{itemId}
+  </delete>
+
+  <delete id="clearReferenceFavorites">
+    DELETE f FROM site_user_reference_favorite f
+    <if test="library != null and library != ''">
+      JOIN reference_item r ON r.id = f.reference_item_id
+      WHERE f.user_id = #{id} AND r.library = #{library}
+    </if>
+    <if test="library == null or library == ''">
+      WHERE f.user_id = #{id}
+    </if>
+  </delete>
+
+  <select id="findPublishedReferenceLibrary" resultType="string">
+    SELECT library FROM reference_item WHERE id = #{itemId} AND published = TRUE
+  </select>
+
+  <select id="listRecipes" resultType="com.mayday.frameset.account.AccountMapper$RecipeRow">
+    SELECT id, name, portrait_item_id, portrait_image_url, costume_item_id, costume_image_url,
+           pose_item_id, pose_image_url, style_key, custom_prompt, created_at, updated_at
+    FROM site_user_character_recipe
+    WHERE user_id = #{id}
+    ORDER BY updated_at DESC, id DESC
+    LIMIT 100
+  </select>
 
   <select id="countUsers" resultType="long">
     SELECT COUNT(*)

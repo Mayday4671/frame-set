@@ -157,6 +157,15 @@
     <if test="lock">FOR UPDATE</if>
   </select>
 
+  <select id="findPublishedByIds" resultType="com.mayday.frameset.reference.References$Row">
+    SELECT r.*
+    FROM reference_item r
+    WHERE r.published = TRUE
+    <if test="safe">AND NOT r.content_sensitive</if>
+      AND r.id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
   <!-- 批量导入幂等更新：已发布的素材再次导入不会回退为草稿 -->
   <insert id="upsertItem">
     INSERT INTO reference_item (library, source_key, external_id, title, description, prompt,

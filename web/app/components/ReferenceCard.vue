@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { Check, Plus } from '@lucide/vue'
+import { Bookmark, Check, Plus } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 
 const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[] }>()
 defineEmits<{ preview: [ReferenceImage]; pick: [ReferenceImage] }>()
 const { slots } = useReferenceRecipe()
+const { isFavorited, ready: favReady, busy: favBusy, toggleReference } = useReferenceFavorites()
+const { add: notify } = useToastManager()
 const pickedImage = shallowRef<ReferenceImage>()
 const current = computed(() => pickedImage.value && props.related.includes(pickedImage.value) ? pickedImage.value : props.image)
 const picked = computed(() => slots.value[props.item.library]?.id === props.item.id
   && slots.value[props.item.library]?.imageUrl === current.value.url)
+const favorited = computed(() => isFavorited(props.item.id))
+
+async function toggleFavorite() {
+  const result = await toggleReference(props.item, current.value.url)
+  if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
+  else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+}
 const facet = (group: string) => props.item.facets.find(value => value.group === group)?.label
 const leftBadge = computed(() => {
   const { library, externalId, source } = props.item
@@ -42,12 +52,21 @@ const tags = computed(() => props.item.library === 'costume'
       <UiBadge v-if="leftBadge" class="reference-media-badge reference-badge-start rounded-full border-white/15 bg-zinc-900/78 px-1.5 font-semibold text-white backdrop-blur-xs">{{ leftBadge }}</UiBadge>
       <UiBadge v-if="rightBadge" class="reference-media-badge reference-badge-end rounded-full border-border bg-card/90 px-1.5 font-semibold text-foreground shadow-xs backdrop-blur-xs">{{ rightBadge }}</UiBadge>
       <UiBadge v-if="item.popularityRank" class="reference-media-badge reference-rank bg-card/92 backdrop-blur-xs" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
-      <UiButton type="button" variant="ghost" size="sm"
-                class="reference-card-pick h-6 gap-1 rounded-full border border-white/15 bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
-                :aria-pressed="picked"
-                :aria-label="(picked ? '已加入配方 ' : '加入配方 ') + item.title" @click="$emit('pick', current)">
-        <Check v-if="picked" aria-hidden="true" /><Plus v-else aria-hidden="true" /> {{ picked ? '已加入' : '加入配方' }}
-      </UiButton>
+      <div class="reference-card-actions">
+        <UiButton type="button" variant="ghost" size="sm"
+                  class="h-6 gap-1 rounded-full border border-white/15 bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
+                  :aria-pressed="picked"
+                  :aria-label="(picked ? '已加入配方 ' : '加入配方 ') + item.title" @click="$emit('pick', current)">
+          <Check v-if="picked" aria-hidden="true" /><Plus v-else aria-hidden="true" /> {{ picked ? '已加入' : '加入配方' }}
+        </UiButton>
+        <UiButton type="button" variant="ghost" size="icon"
+                  class="size-6 rounded-full border border-white/15 bg-zinc-900/80 text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
+                  :disabled="!favReady || favBusy" :aria-pressed="favorited"
+                  :aria-label="(favorited ? '取消收藏 ' : '收藏 ') + item.title"
+                  :title="favorited ? '取消收藏' : '收藏'" @click="toggleFavorite">
+          <Bookmark :fill="favorited ? 'currentColor' : 'none'" aria-hidden="true" />
+        </UiButton>
+      </div>
     </div>
     <div class="reference-card-body">
       <button type="button" class="reference-card-title" @click="$emit('preview', current)">{{ item.title }}</button>

@@ -16,22 +16,20 @@ import static com.mayday.frameset.catalog.CatalogModels.*;
 interface CatalogMapper extends BaseMapper<PromptCaseEntity> {
 
     List<CardRow> findCards(@Param("filter") Filter filter, @Param("anchor") Anchor anchor,
-                            @Param("limit") int limit, @Param("includeTest") boolean includeTest);
+                            @Param("limit") int limit);
 
-    Anchor findAnchor(@Param("slug") String slug, @Param("includeTest") boolean includeTest,
-                      @Param("promptOnly") boolean promptOnly);
+    Anchor findAnchor(@Param("slug") String slug, @Param("promptOnly") boolean promptOnly);
 
     List<PromptCard> findPromptCards(@Param("q") String q, @Param("anchor") Anchor anchor,
-                                     @Param("limit") int limit, @Param("offset") long offset,
-                                     @Param("includeTest") boolean includeTest);
+                                     @Param("limit") int limit, @Param("offset") long offset);
 
-    long countPromptCards(@Param("q") String q, @Param("includeTest") boolean includeTest);
+    long countPromptCards(@Param("q") String q);
 
-    PromptRow findPrompt(@Param("slug") String slug, @Param("includeTest") boolean includeTest);
+    PromptRow findPrompt(@Param("slug") String slug);
 
-    CardRow findCard(@Param("slug") String slug, @Param("includeTest") boolean includeTest);
+    CardRow findCard(@Param("slug") String slug);
 
-    List<CardRow> findSavedCards(@Param("slugs") List<String> slugs, @Param("includeTest") boolean includeTest);
+    List<CardRow> findSavedCards(@Param("slugs") List<String> slugs);
 
     DetailRow findDetail(@Param("id") long id);
 
@@ -39,18 +37,16 @@ interface CatalogMapper extends BaseMapper<PromptCaseEntity> {
 
     List<Facet> findCaseTags(@Param("id") long id);
 
-    List<CardRow> findRelated(@Param("id") long id, @Param("category") String category,
-                              @Param("includeTest") boolean includeTest);
+    List<CardRow> findRelated(@Param("id") long id, @Param("category") String category);
 
-    List<Facet> findCategories(@Param("includeTest") boolean includeTest);
+    List<Facet> findCategories();
 
-    List<Facet> findModels(@Param("includeTest") boolean includeTest);
+    List<Facet> findModels();
 
-    List<TagFacet> findTags(@Param("includeTest") boolean includeTest);
+    List<TagFacet> findTags();
 
-    StoredImage findMedia(@Param("slug") String slug, @Param("position") int position,
-                         @Param("includeTest") boolean includeTest);
+    StoredImage findMedia(@Param("slug") String slug, @Param("position") int position);
 
     int insertFeedback(@Param("slug") String slug, @Param("kind") String kind,
-                       @Param("message") String message, @Param("includeTest") boolean includeTest);
+                       @Param("message") String message);
 }

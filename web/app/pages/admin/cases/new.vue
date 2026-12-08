@@ -51,11 +51,8 @@ const open = ref(true)
 const dialogReady = ref(false)
 onMounted(() => { dialogReady.value = true })
 const busy = ref(false)
-const problem = ref('')
 const postLink = ref('')
 const readingPost = ref(false)
-const postError = ref('')
-const postResult = ref('')
 const promptOnly = ref(promptModule.value)
 const editorTitle = computed(() => promptOnly.value ? '新增纯提示词' : '新增案例')
 useSeoMeta({ title: () => editorTitle.value, robots: 'noindex' })
@@ -89,8 +86,6 @@ async function prefillFromPost() {
   const link = postLink.value.trim()
   if (!link || readingPost.value || busy.value) return
   readingPost.value = true
-  postError.value = ''
-  postResult.value = ''
   try {
     const [post, tags] = await Promise.all([
       request<XPostPreview>('/api/admin/cases/x-post-preview', { query: { url: link }, retry: 0 }),
@@ -105,7 +100,12 @@ async function prefillFromPost() {
     // Keep a draft's text and images together with its original attribution.
     const existingLink = values.sourceUrl.trim()
     if (existingLink && existingLink !== post.sourceUrl && existingLink !== link) {
-      postError.value = '这份表单已有其他来源链接。请清空该链接，或在新的表单中抓取此帖子。'
+      notify({
+        status: 'error',
+        title: '无法覆盖现有来源',
+        description: '这份表单已有其他来源链接。请清空该链接，或在新的表单中抓取此帖子。',
+        duration: 5000,
+      })
       return
     }
     const source = xSource.value
@@ -132,7 +132,7 @@ async function prefillFromPost() {
       promptOnly.value = true
     }
     const added = promptOnly.value ? 0 : fillPostImages(post.images)
-    const summary = ['已填充帖子资料。']
+    const summary: string[] = []
     if (added) summary.push(`已添加 ${added} 张图片。`)
     else if (promptOnly.value) summary.push('已按纯提示词录入。')
     else if (!post.images.length) summary.push('帖子没有可导入的照片，可在「图片」中手动添加。')
@@ -140,12 +140,18 @@ async function prefillFromPost() {
     else if (!post.promptMarked) summary.push('请确认帖子正文是否适合作为提示词。')
     if (!source) summary.push('字典中没有启用的 X 来源，请核对来源。')
     if (!values.category && !categoryOptions.value.length) summary.push('分类暂时无法加载，请重试。')
-    postResult.value = summary.join('')
+    notify({
+      status: 'success',
+      title: '已填充帖子资料',
+      description: summary.join('') || undefined,
+      duration: 5000,
+    })
   } catch (error) {
     const status = adminRequestStatus(error)
-    postError.value = status === 404 ? '这条帖子暂时无法公开读取，请检查链接。'
+    const message = status === 404 ? '这条帖子暂时无法公开读取，请检查链接。'
       : status === 429 ? '抓取请求过多，请稍后再试。'
       : adminErrorMessage(error, '暂时无法读取 X 帖子，请稍后重试。')
+    notify({ status: 'error', title: '抓取失败', description: message, duration: 5500 })
   } finally {
     readingPost.value = false
   }
@@ -247,14 +253,13 @@ function close(value: boolean) {
 
 async function save() {
   if (busy.value || readingPost.value || readingImage.value) return
-  problem.value = ''
   if (!values.category) {
-    problem.value = '请选择分类。'
+    notify({ status: 'error', title: '请完善必填项', description: '请选择分类。', duration: 4500 })
     return
   }
   const source = sourceOptions.value.find(option => option.value === sourceKey.value)
   if (!source) {
-    problem.value = '请选择来源。'
+    notify({ status: 'error', title: '请完善必填项', description: '请选择来源。', duration: 4500 })
     return
   }
 
@@ -266,6 +271,7 @@ async function save() {
     if (failed >= 0) {
       activeImageTab.value = String(images[failed]!.id)
       editor.value?.showImages()
+      notify({ status: 'error', title: '图片校验未通过', description: `请检查第 ${failed + 1} 张图片的链接或尺寸。`, duration: 5000 })
       return
     }
     requestId ??= crypto.randomUUID()
@@ -306,7 +312,12 @@ async function save() {
       refreshNuxtData('admin-shell-counts'),
     ])
   } catch (error) {
-    problem.value = adminErrorMessage(error, '未能保存案例，请检查填写的内容后重试。')
+    notify({
+      status: 'error',
+      title: '保存失败',
+      description: adminErrorMessage(error, '未能保存案例，请检查填写的内容后重试。'),
+      duration: 6000,
+    })
   } finally {
     busy.value = false
   }
@@ -327,11 +338,9 @@ async function save() {
           <Link2 aria-hidden="true" /> {{ readingPost ? '正在抓取…' : '抓取并填充' }}
         </UiButton>
       </div>
-      <p v-if="postError" class="text-xs text-destructive" role="alert">{{ postError }}</p>
-      <p v-else-if="postResult" class="text-xs text-muted-foreground" role="status">{{ postResult }}</p>
     </UiCard>
     <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" :title="editorTitle" :prompt-only="promptOnly"
-                         :values="values" :categories="categoryOptions" :problem="problem" @save="save">
+                         :values="values" :categories="categoryOptions" @save="save">
       <template #source>
         <div class="admin-field">来源
           <UiSelect v-model="sourceKey" :options="sourceOptions" label="来源" portal-to=".admin-case-dialog-editor" class="w-full" />

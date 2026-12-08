@@ -1,4 +1,5 @@
-import type { ReferenceItem, ReferenceLibrary } from '~/types/reference'
+import type { ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
+import type { CharacterStyle } from '~/utils/characterPrompt'
 
 interface Selection { id: number; imageUrl: string; sensitive: boolean }
 type Recipe = Partial<Record<ReferenceLibrary, Selection>>
@@ -11,6 +12,7 @@ export function useReferenceRecipe() {
   const safe = useCookie<boolean>('frameset-reference-safe', { default: () => true, sameSite: 'lax', maxAge: 31_536_000 })
   const slots = useState<Recipe>('reference-recipe', () => ({}))
   const randomizing = useState('reference-recipe-randomizing', () => false)
+  const pendingCustomPrompt = useState<string | null>('reference-recipe-pending-prompt', () => null)
 
   function add(item: ReferenceItem, imageUrl: string) {
     if (safe.value && item.sensitive) return
@@ -21,6 +23,20 @@ export function useReferenceRecipe() {
     const next = { ...slots.value }
     delete next[library]
     slots.value = next
+  }
+
+  /** 将已收藏的角色组合一键应用到当前合成台（同步恢复画风预设与自定义提示词） */
+  function applySavedRecipe(recipe: SavedCharacterRecipe) {
+    const next: Recipe = {}
+    if (recipe.portraitItemId) next.portrait = { id: recipe.portraitItemId, imageUrl: recipe.portraitImageUrl ?? '', sensitive: false }
+    if (recipe.costumeItemId) next.costume = { id: recipe.costumeItemId, imageUrl: recipe.costumeImageUrl ?? '', sensitive: false }
+    if (recipe.poseItemId) next.pose = { id: recipe.poseItemId, imageUrl: recipe.poseImageUrl ?? '', sensitive: false }
+    slots.value = next
+    const validStyle = characterStylePresets.find(preset => preset.value === recipe.styleKey)
+    if (validStyle) {
+      useState<CharacterStyle['value']>('reference-studio-style', () => characterStylePresets[0].value).value = validStyle.value
+    }
+    pendingCustomPrompt.value = recipe.customPrompt?.trim() || null
   }
 
   function setSafe(value: boolean) {
@@ -55,5 +71,5 @@ export function useReferenceRecipe() {
     }
   }
 
-  return { safe, slots, setSafe, add, remove, randomizing, randomize }
+  return { safe, slots, pendingCustomPrompt, setSafe, add, remove, applySavedRecipe, randomizing, randomize }
 }

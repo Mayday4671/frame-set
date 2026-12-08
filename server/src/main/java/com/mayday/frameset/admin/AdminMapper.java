@@ -32,8 +32,9 @@ interface AdminMapper extends BaseMapper<AdminUserEntity> {
     record Account(String username, String passwordHash, boolean enabled) {
     }
 
-    record Counts(long totalCases, long promptOnlyCases, long publishedCases, long draftCases, long pendingCases,
-                  long illustratedPublishedCases, long illustratedDraftCases, long illustratedPendingCases,
+    record Counts(long totalCases, long promptOnlyCases, long publishedCases, long draftCases, long unpublishedCases,
+                  long pendingCases, long illustratedPublishedCases, long illustratedDraftCases,
+                  long illustratedUnpublishedCases, long illustratedPendingCases,
                   long openFeedback, long resolvedFeedback) {
     }
 

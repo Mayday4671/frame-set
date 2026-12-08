@@ -139,6 +139,20 @@ class References {
     }
 
     /**
+     * 批量查询已发布的参考素材详情（用于收藏列表与合成台组合回显），保持入参 ID 顺序并过滤下架或受限项。
+     */
+    @Transactional(readOnly = true)
+    List<Item> savedByIds(List<Long> ids, boolean safe) {
+        var unique = ids.stream().filter(Objects::nonNull).filter(id -> id > 0).distinct().limit(60).toList();
+        if (unique.isEmpty()) return List.of();
+        var byId = new LinkedHashMap<Long, Item>();
+        for (var item : withRelations(referenceMapper.findPublishedByIds(unique, safe))) {
+            byId.put(item.id(), item);
+        }
+        return unique.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+
+    /**
      * 新增单条参考素材（默认草稿状态），同步写入图片与标签关联。
      */
     @Transactional
