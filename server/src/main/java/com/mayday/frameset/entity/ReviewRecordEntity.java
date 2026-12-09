@@ -8,16 +8,16 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 案例审核日志实体，对应 {@code review_record} 表。
+ * 案例审核日志实体，对应 {@code tbl_case_review} 表。
  */
 @Data
-@TableName("review_record")
+@TableName("tbl_case_review")
 public class ReviewRecordEntity {
 
     /** 日志主键 ID */
     @TableId(type = IdType.AUTO)
     private Long id;
-    /** 关联案例 ID（关联 prompt_case.id） */
+    /** 关联案例 ID（关联 tbl_case_item.id） */
     private Long caseId;
     /** 执行的操作动作（publish/withdraw 等） */
     private String action;

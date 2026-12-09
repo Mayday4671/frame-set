@@ -8,10 +8,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 素材导入批次实体，对应 {@code import_batch} 表。
+ * 素材导入批次实体，对应 {@code tbl_case_import} 表。
  */
 @Data
-@TableName("import_batch")
+@TableName("tbl_case_import")
 public class ImportBatchEntity {
 
     /** 批次主键 ID */

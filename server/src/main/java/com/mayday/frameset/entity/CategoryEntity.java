@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 作品分类字典实体，对应 {@code category} 表。
+ * 作品分类字典实体，对应 {@code tbl_dict_category} 表。
  */
 @Data
-@TableName("category")
+@TableName("tbl_dict_category")
 public class CategoryEntity {
 
     /** 分类主键 ID */

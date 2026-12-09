@@ -8,10 +8,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 用户收藏的角色合成组合实体，对应 {@code site_user_character_recipe} 表。
+ * 用户收藏的角色合成组合实体，对应 {@code tbl_user_recipe} 表。
  */
 @Data
-@TableName("site_user_character_recipe")
+@TableName("tbl_user_recipe")
 public class SiteUserCharacterRecipeEntity {
 
     /** 组合主键 ID */

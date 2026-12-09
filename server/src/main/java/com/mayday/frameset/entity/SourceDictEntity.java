@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 作品来源字典实体，对应 {@code source_dict} 表。
+ * 作品来源字典实体，对应 {@code tbl_dict_source} 表。
  */
 @Data
-@TableName("source_dict")
+@TableName("tbl_dict_source")
 public class SourceDictEntity {
 
     /** 来源唯一编码（主键） */

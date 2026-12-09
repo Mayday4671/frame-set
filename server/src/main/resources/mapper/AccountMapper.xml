@@ -5,11 +5,11 @@
   <sql id="accountSelect">
     SELECT id, email, password_hash, google_subject, enabled, session_version, display_name, bio,
            avatar_bytes IS NOT NULL AS uploaded_avatar, avatar_version, google_avatar_url, show_google_avatar
-    FROM site_user
+    FROM tbl_user_account
   </sql>
 
   <sql id="userFilters">
-    FROM site_user u
+    FROM tbl_user_account u
     <where>
       <if test="enabled != null">AND u.enabled = #{enabled}</if>
       <if test="login == 'PASSWORD'">AND u.password_hash IS NOT NULL</if>
@@ -35,14 +35,14 @@
 
   <!-- Google 首次登录或关联时仅补齐尚未手动设置的昵称，并刷新最新 Google 头像链接 -->
   <update id="updateGoogleProfile">
-    UPDATE site_user
+    UPDATE tbl_user_account
     SET display_name = COALESCE(display_name, #{name,jdbcType=VARCHAR}),
         google_avatar_url = COALESCE(#{avatar,jdbcType=VARCHAR}, google_avatar_url)
     WHERE id = #{id} AND google_subject = #{subject} AND enabled = TRUE
   </update>
 
   <update id="updateProfile">
-    UPDATE site_user
+    UPDATE tbl_user_account
     SET display_name = #{name},
         bio = #{bio}
         <if test="replaceAvatar">
@@ -53,72 +53,72 @@
 
   <select id="favorites" resultType="string">
     SELECT c.slug
-    FROM site_user_favorite f
-    JOIN prompt_case c ON c.id = f.case_id
+    FROM tbl_user_case_fav f
+    JOIN tbl_case_item c ON c.id = f.case_id
     WHERE f.user_id = #{id}
     ORDER BY f.saved_at DESC, f.case_id DESC
   </select>
 
   <insert id="saveFavorites">
-    INSERT INTO site_user_favorite (user_id, case_id)
+    INSERT INTO tbl_user_case_fav (user_id, case_id)
     SELECT #{id}, c.id
-    FROM prompt_case c
+    FROM tbl_case_item c
     WHERE c.slug IN
     <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
       AND c.status = 'PUBLISHED'
-    ON DUPLICATE KEY UPDATE saved_at = site_user_favorite.saved_at
+    ON DUPLICATE KEY UPDATE saved_at = tbl_user_case_fav.saved_at
   </insert>
 
   <select id="hasFavorite" resultType="boolean">
     SELECT EXISTS(
       SELECT 1
-      FROM site_user_favorite f
-      JOIN prompt_case c ON c.id = f.case_id
+      FROM tbl_user_case_fav f
+      JOIN tbl_case_item c ON c.id = f.case_id
       WHERE f.user_id = #{id} AND c.slug = #{slug}
     )
   </select>
 
   <delete id="removeFavorite">
-    DELETE FROM site_user_favorite
+    DELETE FROM tbl_user_case_fav
     WHERE user_id = #{id}
-      AND case_id = (SELECT id FROM prompt_case WHERE slug = #{slug})
+      AND case_id = (SELECT id FROM tbl_case_item WHERE slug = #{slug})
   </delete>
 
   <select id="referenceFavorites" resultType="com.mayday.frameset.account.AccountMapper$ReferenceFavoriteRow">
     SELECT f.reference_item_id AS item_id, r.library, f.image_url, f.saved_at
-    FROM site_user_reference_favorite f
-    JOIN reference_item r ON r.id = f.reference_item_id
+    FROM tbl_user_ref_fav f
+    JOIN tbl_ref_item r ON r.id = f.reference_item_id
     WHERE f.user_id = #{id} AND r.published = TRUE
     ORDER BY f.saved_at DESC, f.reference_item_id DESC
   </select>
 
   <insert id="saveReferenceFavorite">
-    INSERT INTO site_user_reference_favorite (user_id, reference_item_id, image_url)
+    INSERT INTO tbl_user_ref_fav (user_id, reference_item_id, image_url)
     SELECT #{id}, r.id, #{imageUrl,jdbcType=VARCHAR}
-    FROM reference_item r
+    FROM tbl_ref_item r
     WHERE r.id = #{itemId} AND r.published = TRUE
     ON DUPLICATE KEY UPDATE
-      image_url = COALESCE(VALUES(image_url), site_user_reference_favorite.image_url)
+      image_url = COALESCE(VALUES(image_url), tbl_user_ref_fav.image_url)
   </insert>
 
   <select id="hasReferenceFavorite" resultType="boolean">
     SELECT EXISTS(
       SELECT 1
-      FROM site_user_reference_favorite f
-      JOIN reference_item r ON r.id = f.reference_item_id
+      FROM tbl_user_ref_fav f
+      JOIN tbl_ref_item r ON r.id = f.reference_item_id
       WHERE f.user_id = #{id} AND f.reference_item_id = #{itemId} AND r.published = TRUE
     )
   </select>
 
   <delete id="removeReferenceFavorite">
-    DELETE FROM site_user_reference_favorite
+    DELETE FROM tbl_user_ref_fav
     WHERE user_id = #{id} AND reference_item_id = #{itemId}
   </delete>
 
   <delete id="clearReferenceFavorites">
-    DELETE f FROM site_user_reference_favorite f
+    DELETE f FROM tbl_user_ref_fav f
     <if test="library != null and library != ''">
-      JOIN reference_item r ON r.id = f.reference_item_id
+      JOIN tbl_ref_item r ON r.id = f.reference_item_id
       WHERE f.user_id = #{id} AND r.library = #{library}
     </if>
     <if test="library == null or library == ''">
@@ -127,13 +127,13 @@
   </delete>
 
   <select id="findPublishedReferenceLibrary" resultType="string">
-    SELECT library FROM reference_item WHERE id = #{itemId} AND published = TRUE
+    SELECT library FROM tbl_ref_item WHERE id = #{itemId} AND published = TRUE
   </select>
 
   <select id="listRecipes" resultType="com.mayday.frameset.account.AccountMapper$RecipeRow">
     SELECT id, name, portrait_item_id, portrait_image_url, costume_item_id, costume_image_url,
            pose_item_id, pose_image_url, style_key, custom_prompt, created_at, updated_at
-    FROM site_user_character_recipe
+    FROM tbl_user_recipe
     WHERE user_id = #{id}
     ORDER BY updated_at DESC, id DESC
     LIMIT 100
@@ -149,7 +149,7 @@
            u.password_hash IS NOT NULL AS password_login,
            u.google_subject IS NOT NULL AS google_login,
            u.created_at,
-           (SELECT COUNT(*) FROM site_user_favorite f WHERE f.user_id = u.id) AS favorite_count
+           (SELECT COUNT(*) FROM tbl_user_case_fav f WHERE f.user_id = u.id) AS favorite_count
     <include refid="userFilters"/>
     ORDER BY u.id DESC
     LIMIT #{limit} OFFSET #{offset}
@@ -157,7 +157,7 @@
 
   <!-- 切换启用状态时递增 session_version，使该用户的历史会话立即失效 -->
   <update id="setEnabled">
-    UPDATE site_user
+    UPDATE tbl_user_account
     SET enabled = #{enabled}, session_version = session_version + 1
     WHERE id = #{id} AND enabled != #{enabled}
   </update>

@@ -3,7 +3,7 @@
 <mapper namespace="com.mayday.frameset.admin.AdminMapper">
   <!-- 初始管理员幂等创建：若用户名已存在则保留原口令不覆盖 -->
   <insert id="createAccount">
-    INSERT INTO admin_user (username, password_hash)
+    INSERT INTO tbl_sys_admin (username, password_hash)
     VALUES (#{username}, #{passwordHash})
     ON DUPLICATE KEY UPDATE id = id
   </insert>
@@ -19,9 +19,9 @@
            COUNT(CASE WHEN NOT prompt_only AND status = 'DRAFT' THEN 1 END) AS illustrated_draft_cases,
            COUNT(CASE WHEN NOT prompt_only AND status = 'UNPUBLISHED' THEN 1 END) AS illustrated_unpublished_cases,
            COUNT(CASE WHEN NOT prompt_only AND status = 'PENDING_REVIEW' THEN 1 END) AS illustrated_pending_cases,
-           (SELECT COUNT(*) FROM feedback WHERE status = 'OPEN') AS open_feedback,
-           (SELECT COUNT(*) FROM feedback WHERE status = 'RESOLVED') AS resolved_feedback
-    FROM prompt_case
+           (SELECT COUNT(*) FROM tbl_case_feedback WHERE status = 'OPEN') AS open_feedback,
+           (SELECT COUNT(*) FROM tbl_case_feedback WHERE status = 'RESOLVED') AS resolved_feedback
+    FROM tbl_case_item
   </select>
 
   <!-- 统计最近 30 天（含今日）每日已完成批次的新增导入数，无记录日期补 0 -->
@@ -33,7 +33,7 @@
     )
     SELECT d.counted_on AS date, COALESCE(SUM(b.imported_cases), 0) AS count
     FROM days d
-    LEFT JOIN import_batch b
+    LEFT JOIN tbl_case_import b
       ON b.complete = TRUE
      AND b.created_at &gt;= d.counted_on
      AND b.created_at &lt; d.counted_on + INTERVAL 1 DAY

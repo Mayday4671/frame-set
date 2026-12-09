@@ -3,8 +3,8 @@
 <mapper namespace="com.mayday.frameset.admin.AdminDictionaryMapper">
   <select id="listCategories" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
     SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-    FROM category d
-    LEFT JOIN prompt_case c ON c.category_id = d.id
+    FROM tbl_dict_category d
+    LEFT JOIN tbl_case_item c ON c.category_id = d.id
     GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled
     ORDER BY d.sort_order, d.id
   </select>
@@ -12,8 +12,8 @@
   <!-- 过滤已无作品引用的 legacy 历史来源，避免字典页残留无效项 -->
   <select id="listSources" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
     SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-    FROM source_dict d
-    LEFT JOIN prompt_case c ON c.source_dict_key = d.slug
+    FROM tbl_dict_source d
+    LEFT JOIN tbl_case_item c ON c.source_dict_key = d.slug
     GROUP BY d.slug, d.name, d.sort_order, d.enabled
     HAVING d.slug NOT LIKE 'legacy:%' OR COUNT(c.id) &gt; 0
     ORDER BY d.sort_order, d.name, d.slug
@@ -21,16 +21,16 @@
 
   <select id="listModels" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
     SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-    FROM model_dict d
-    LEFT JOIN prompt_case c ON c.model_id = d.id
+    FROM tbl_dict_model d
+    LEFT JOIN tbl_case_item c ON c.model_id = d.id
     GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled
     ORDER BY d.sort_order, d.name, d.id
   </select>
 
   <select id="listTags" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
     SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(ct.case_id) AS case_count, d.enabled
-    FROM tag d
-    LEFT JOIN prompt_case_tag ct ON ct.tag_id = d.id
+    FROM tbl_dict_tag d
+    LEFT JOIN tbl_case_tag ct ON ct.tag_id = d.id
     GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled
     ORDER BY d.sort_order, d.name, d.id
   </select>
@@ -38,44 +38,44 @@
   <!-- 标签检索优先返回前缀匹配项，最多返回 24 条供编辑器下拉选择 -->
   <select id="searchCaseTags" resultType="com.mayday.frameset.admin.AdminCases$Dictionary">
     SELECT slug AS `key`, name
-    FROM tag
+    FROM tbl_dict_tag
     WHERE enabled = TRUE AND (LOCATE(#{query}, name) &gt; 0 OR LOCATE(#{query}, slug) &gt; 0)
     ORDER BY (LOCATE(#{query}, name) = 1 OR LOCATE(#{query}, slug) = 1) DESC, sort_order, name, id
     LIMIT 24
   </select>
 
   <insert id="insertSourceIgnore">
-    INSERT INTO source_dict (slug, name) VALUES (#{slug}, #{name})
+    INSERT INTO tbl_dict_source (slug, name) VALUES (#{slug}, #{name})
     ON DUPLICATE KEY UPDATE slug = slug
   </insert>
 
   <insert id="insertCategoryIgnore">
-    INSERT INTO category (slug, name) VALUES (#{slug}, #{name})
+    INSERT INTO tbl_dict_category (slug, name) VALUES (#{slug}, #{name})
     ON DUPLICATE KEY UPDATE slug = slug
   </insert>
 
   <insert id="insertModelIgnore">
-    INSERT INTO model_dict (slug, name) VALUES (#{slug}, #{name})
+    INSERT INTO tbl_dict_model (slug, name) VALUES (#{slug}, #{name})
     ON DUPLICATE KEY UPDATE id = id
   </insert>
 
   <insert id="insertTagIgnore">
-    INSERT INTO tag (slug, name) VALUES (#{slug}, #{name})
+    INSERT INTO tbl_dict_tag (slug, name) VALUES (#{slug}, #{name})
     ON DUPLICATE KEY UPDATE id = id
   </insert>
 
   <!-- 写入案例时加共享锁，防止字典在事务提交前被并发停用 -->
   <select id="findCategoryForShare" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$CategoryLock">
-    SELECT id, enabled FROM category WHERE slug = #{slug} LOCK IN SHARE MODE
+    SELECT id, enabled FROM tbl_dict_category WHERE slug = #{slug} LOCK IN SHARE MODE
   </select>
 
   <select id="findSourceForShare" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$SourceLock">
-    SELECT name, enabled FROM source_dict WHERE slug = #{slug} LOCK IN SHARE MODE
+    SELECT name, enabled FROM tbl_dict_source WHERE slug = #{slug} LOCK IN SHARE MODE
   </select>
 
   <select id="findEditableSourceForShare" resultType="string">
     SELECT slug
-    FROM source_dict
+    FROM tbl_dict_source
     WHERE slug = #{slug} AND enabled = TRUE AND slug NOT LIKE 'legacy:%'
     LOCK IN SHARE MODE
   </select>

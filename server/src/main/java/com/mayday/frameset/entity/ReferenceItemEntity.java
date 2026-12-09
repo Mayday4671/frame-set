@@ -8,10 +8,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 参考图库素材主表实体（动作/服装/人像），对应 {@code reference_item} 表。
+ * 参考图库素材主表实体（动作/服装/人像），对应 {@code tbl_ref_item} 表。
  */
 @Data
-@TableName("reference_item")
+@TableName("tbl_ref_item")
 public class ReferenceItemEntity {
 
     /** 参考素材主键 ID */

@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 作品标签字典实体，对应 {@code tag} 表。
+ * 作品标签字典实体，对应 {@code tbl_dict_tag} 表。
  */
 @Data
-@TableName("tag")
+@TableName("tbl_dict_tag")
 public class TagEntity {
 
     /** 标签主键 ID */

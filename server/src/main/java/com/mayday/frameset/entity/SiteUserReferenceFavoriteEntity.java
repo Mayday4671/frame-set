@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 用户参考图库收藏关联实体（联合主键 user_id + reference_item_id），对应 {@code site_user_reference_favorite} 表。
+ * 用户参考图库收藏关联实体（联合主键 user_id + reference_item_id），对应 {@code tbl_user_ref_fav} 表。
  */
 @Data
-@TableName("site_user_reference_favorite")
+@TableName("tbl_user_ref_fav")
 public class SiteUserReferenceFavoriteEntity {
 
     /** 所属用户 ID */

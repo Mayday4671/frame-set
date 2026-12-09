@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 创作模型字典实体，对应 {@code model_dict} 表。
+ * 创作模型字典实体，对应 {@code tbl_dict_model} 表。
  */
 @Data
-@TableName("model_dict")
+@TableName("tbl_dict_model")
 public class ModelDictEntity {
 
     /** 模型主键 ID */

@@ -171,7 +171,7 @@ class AdminImports {
     }
 
     /**
-     * 落盘本地上传图片（如有）并按顺序写入 {@code prompt_media} 记录。
+     * 落盘本地上传图片（如有）并按顺序写入 {@code tbl_case_media} 记录。
      */
     void saveImages(long caseId, ImportFiles.Batch input, List<ImportManifest.Image> images) {
         int position = 0;

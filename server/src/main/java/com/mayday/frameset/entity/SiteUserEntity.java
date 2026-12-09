@@ -8,10 +8,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 前台站点用户实体，对应 {@code site_user} 表。
+ * 前台站点用户实体，对应 {@code tbl_user_account} 表。
  */
 @Data
-@TableName("site_user")
+@TableName("tbl_user_account")
 public class SiteUserEntity {
 
     /** 用户主键 ID */

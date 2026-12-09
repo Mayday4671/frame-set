@@ -8,10 +8,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 管理员账号实体，对应 {@code admin_user} 表。
+ * 管理员账号实体，对应 {@code tbl_sys_admin} 表。
  */
 @Data
-@TableName("admin_user")
+@TableName("tbl_sys_admin")
 public class AdminUserEntity {
 
     /** 管理员主键 ID */

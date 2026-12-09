@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 后台令牌签名密钥实体（单例主键 id = 1），对应 {@code admin_auth_key} 表。
+ * 后台令牌签名密钥实体（单例主键 id = 1），对应 {@code tbl_sys_auth_key} 表。
  */
 @Data
-@TableName("admin_auth_key")
+@TableName("tbl_sys_auth_key")
 public class AdminAuthKeyEntity {
 
     /** 固定单例主键（恒为 1） */

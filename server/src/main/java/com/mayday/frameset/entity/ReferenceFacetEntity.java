@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 参考图库筛选字典实体，对应 {@code reference_facet} 表。
+ * 参考图库筛选字典实体，对应 {@code tbl_ref_facet} 表。
  */
 @Data
-@TableName("reference_facet")
+@TableName("tbl_ref_facet")
 public class ReferenceFacetEntity {
 
     /** 字典主键 ID */

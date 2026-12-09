@@ -8,10 +8,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 问题与版权反馈实体，对应 {@code feedback} 表。
+ * 问题与版权反馈实体，对应 {@code tbl_case_feedback} 表。
  */
 @Data
-@TableName("feedback")
+@TableName("tbl_case_feedback")
 public class FeedbackEntity {
 
     /** 反馈主键 ID */

@@ -4,13 +4,13 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 案例关联图片实体（联合主键 case_id + position），对应 {@code prompt_media} 表。
+ * 案例关联图片实体（联合主键 case_id + position），对应 {@code tbl_case_media} 表。
  */
 @Data
-@TableName("prompt_media")
+@TableName("tbl_case_media")
 public class PromptMediaEntity {
 
-    /** 所属案例 ID（关联 prompt_case.id） */
+    /** 所属案例 ID（关联 tbl_case_item.id） */
     private Long caseId;
     /** 图片在案例中的展示顺序（从 1 开始） */
     private Integer position;

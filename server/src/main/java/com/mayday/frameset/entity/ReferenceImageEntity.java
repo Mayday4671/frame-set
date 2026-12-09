@@ -4,13 +4,13 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 参考素材多视角/变体图片实体（联合主键 item_id + position），对应 {@code reference_image} 表。
+ * 参考素材多视角/变体图片实体（联合主键 item_id + position），对应 {@code tbl_ref_image} 表。
  */
 @Data
-@TableName("reference_image")
+@TableName("tbl_ref_image")
 public class ReferenceImageEntity {
 
-    /** 所属参考素材 ID（关联 reference_item.id） */
+    /** 所属参考素材 ID（关联 tbl_ref_item.id） */
     private Long itemId;
     /** 图片顺序（从 1 开始） */
     private Integer position;

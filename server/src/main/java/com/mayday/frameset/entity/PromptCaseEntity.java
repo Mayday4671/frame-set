@@ -10,11 +10,11 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 图库案例与纯提示词主表实体，对应 {@code prompt_case} 表。
+ * 图库案例与纯提示词主表实体，对应 {@code tbl_case_item} 表。
  * {@code sourceDictKey} 为数据库虚拟生成列，仅允许查询读取，禁止写入。
  */
 @Data
-@TableName("prompt_case")
+@TableName("tbl_case_item")
 public class PromptCaseEntity {
 
     /** 案例主键 ID */
@@ -24,9 +24,9 @@ public class PromptCaseEntity {
     private String slug;
     /** 案例标题 */
     private String title;
-    /** 所属分类 ID（关联 category.id） */
+    /** 所属分类 ID（关联 tbl_dict_category.id） */
     private Long categoryId;
-    /** 所属模型 ID（关联 model_dict.id，可为空） */
+    /** 所属模型 ID（关联 tbl_dict_model.id，可为空） */
     private Long modelId;
     /** 原始来源名称快照 */
     private String sourceName;

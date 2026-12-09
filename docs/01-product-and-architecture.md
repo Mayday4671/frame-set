@@ -151,19 +151,17 @@ flowchart TB
 
 任务状态：待执行 → 执行中 → 完成/部分失败/失败；支持暂停、取消和失败记录重试。案例状态：草稿 → 待审核 → 已通过/驳回 → 已发布/已下架。采集成功不等于发布成功。
 
-## 7. 核心数据结构
+## 7. 核心数据结构（统一 `tbl_<域>_<实体>` 命名规范，不超过 3 个下划线）
 
-| 表 | 主要职责 |
+| 业务域 / 表名 | 主要职责 |
 | --- | --- |
-| `prompt_case` | 标题、slug、原文、语言、翻译、模型 ID、状态、来源、作者、授权状态、发布时间、热度统计。 |
-| `prompt_media` | 案例/具体提示词关联、存储键或授权 URL、缩略图、宽高、MIME、哈希、排序。 |
-| `category`, `tag`, `prompt_case_tag`, `model_dict` | 分类、标签、模型词典及关系。 |
-| `collect_source` | 来源地址、适配器类型、启停、允许范围、频率、映射配置、授权审查结果。 |
-| `collect_job` | 来源、任务类型、状态、运行时间、分页游标、计数、取消标记、重试信息。 |
-| `collect_item` | 任务内单条来源记录、采集结果、失败原因、关联案例/待审核稿。 |
-| `case_revision`, `review_record` | 候选版本、人工修订、审核结论与记录。 |
-| `admin_user`, `admin_role`, `operation_log` | 后台身份、权限、审计。 |
-| `feedback` | 错误和版权反馈受理、处理状态。 |
+| `tbl_sys_config`、`tbl_sys_admin`、`tbl_sys_auth_key`、`tbl_sys_auth_grant` | 全局系统配置、管理员账号与后台双令牌签名密钥/刷新会话。 |
+| `tbl_dict_category`、`tbl_dict_model`、`tbl_dict_tag`、`tbl_dict_source` | 分类、创作模型、标签、来源渠道字典及启停排序。 |
+| `tbl_case_item`、`tbl_case_media`、`tbl_case_tag` | 公开图库案例/纯提示词主表、配图及逐图提示词、标签关联。 |
+| `tbl_case_import`、`tbl_case_review`、`tbl_case_feedback` | 后台素材导入批次、上下架操作日志、作品问题与版权反馈。 |
+| `tbl_ref_item`、`tbl_ref_image`、`tbl_ref_facet`、`tbl_ref_item_facet` | 动作/服装/人像参考图库素材、多视角变体图及筛选字典关联。 |
+| `tbl_user_account`、`tbl_user_case_fav`、`tbl_user_ref_fav`、`tbl_user_recipe` | 前台注册用户资料、作品收藏、参考素材收藏与 AI 角色合成组合。 |
+| `SPRING_SESSION`、`SPRING_SESSION_ATTRIBUTES` | Spring Session JDBC 托管的前台持久化会话表（保持框架默认）。 |
 
 所有主键、唯一约束和关联索引在数据库迁移文件中管理。公开查询强制过滤已发布状态；下架立即不可访问；来源编号、图片关联和审核记录可追溯。
 

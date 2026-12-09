@@ -8,11 +8,11 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 全局系统配置实体，对应 {@code system_setting} 表。
+ * 全局系统配置实体，对应 {@code tbl_sys_config} 表。
  * <p>采用键值对持久化，配合后端配置元数据注册表支持动态扩展各类全局开关与参数。</p>
  */
 @Data
-@TableName("system_setting")
+@TableName("tbl_sys_config")
 public class SystemSettingEntity {
 
     /** 全局配置唯一键（如 {@code security.login_captcha_admin}） */

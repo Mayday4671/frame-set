@@ -4,12 +4,12 @@
   <sql id="batchColumns">
     SELECT b.id, COALESCE(s.name, b.source_name) AS source_name, b.total_cases,
            b.imported_cases, b.complete, b.created_by, b.created_at
-    FROM import_batch b
-    LEFT JOIN source_dict s ON s.slug = b.source_key
+    FROM tbl_case_import b
+    LEFT JOIN tbl_dict_source s ON s.slug = b.source_key
   </sql>
 
   <insert id="insertIgnore">
-    INSERT INTO import_batch (fingerprint, source_key, source_name, total_cases, created_by)
+    INSERT INTO tbl_case_import (fingerprint, source_key, source_name, total_cases, created_by)
     VALUES (#{fingerprint}, #{sourceKey}, #{sourceName}, #{totalCases}, #{createdBy})
     ON DUPLICATE KEY UPDATE id = id
   </insert>
@@ -17,9 +17,9 @@
   <!-- 按清单指纹加行锁，保证同批清单并发重试时仅执行一次导入 -->
   <select id="lockByFingerprint" resultType="com.mayday.frameset.admin.AdminImports$Batch">
     SELECT id,
-           COALESCE((SELECT name FROM source_dict WHERE slug = import_batch.source_key), source_name) AS source_name,
+           COALESCE((SELECT name FROM tbl_dict_source WHERE slug = tbl_case_import.source_key), source_name) AS source_name,
            total_cases, imported_cases, complete, created_by, created_at
-    FROM import_batch
+    FROM tbl_case_import
     WHERE fingerprint = #{fingerprint}
     FOR UPDATE
   </select>

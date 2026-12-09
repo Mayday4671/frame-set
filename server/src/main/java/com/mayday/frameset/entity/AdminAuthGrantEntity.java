@@ -6,10 +6,10 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 /**
- * 后台刷新令牌授权会话实体，对应 {@code admin_auth_grant} 表。
+ * 后台刷新令牌授权会话实体，对应 {@code tbl_sys_auth_grant} 表。
  */
 @Data
-@TableName("admin_auth_grant")
+@TableName("tbl_sys_auth_grant")
 public class AdminAuthGrantEntity {
 
     /** 授权会话 UUID（对应 JWT sid） */
