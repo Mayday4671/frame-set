@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  KeyRound,
   Layers3,
   LoaderCircle,
   Maximize2,
@@ -151,6 +152,7 @@ watch(pendingCustomPrompt, (value) => {
 }, { immediate: true })
 const favoritesOpen = ref(false)
 const favoritesTab = ref<StudioFavoritesTab>('recipes')
+const apiConfigOpen = ref(false)
 const saveRecipeOpen = ref(false)
 const saveRecipeFormId = useId()
 const recipeName = ref('')
@@ -168,6 +170,17 @@ function defaultFavoritesTab(): StudioFavoritesTab {
 function openFavorites(tab?: StudioFavoritesTab) {
   favoritesTab.value = tab ?? defaultFavoritesTab()
   favoritesOpen.value = true
+}
+
+/** 在当前页面直接打开「生图 API 与密钥配置」弹窗 */
+function openApiConfig() {
+  apiConfigOpen.value = true
+}
+
+/** 弹窗保存 API 配置后同步更新合成台当前选用的服务商与模型 */
+function handleApiConfigSaved(nextProvider: ImageProvider, nextModel: string) {
+  providerOverride.value = nextProvider
+  if (nextModel) modelOverrides.value[nextProvider] = nextModel
 }
 
 /** 点击右侧空舞台槽位胶囊时，有收藏则直达收藏挑选，否则跳转对应参考图库 */
@@ -281,14 +294,14 @@ function selectProvider(value: string) {
     notify({
       status: 'default',
       title: '当前服务商尚未配置',
-      description: '请先在「API 接口配置」保存此服务商的连接设置。',
+      description: '点击「API / 密钥配置」即可弹窗完成连接与密钥设置。',
       duration: 4500,
     })
   } else if (missingKey.value) {
     notify({
       status: 'default',
       title: '未检测到 API Key',
-      description: '若该服务商需要鉴权，请先前往「API 接口配置」补填密钥。',
+      description: '若该服务商需要鉴权，点击「API / 密钥配置」即可原地补填密钥。',
       duration: 5000,
     })
   }
@@ -366,11 +379,12 @@ async function generate() {
   }
   if (!apiReady.value) {
     notify({
-      status: 'error',
-      title: '尚未配置生图接口',
-      description: '请先前往「API 接口配置」保存当前服务商的连接设置。',
-      duration: 5000,
+      status: 'default',
+      title: '请先配置生图接口与密钥',
+      description: '已为你打开接口配置弹窗，保存后即可直接生成角色图。',
+      duration: 4500,
     })
+    openApiConfig()
     return
   }
   const requestPrompt = prompt.value.trim()
@@ -606,8 +620,14 @@ function downloadGenerated() {
               <UiBadge v-if="!apiReady" variant="outline" class="h-5 px-1.5 text-[11px] font-normal text-muted-foreground">未配置</UiBadge>
               <UiBadge v-else-if="missingKey" variant="outline" class="h-5 border-amber-500/40 px-1.5 text-[11px] font-normal text-amber-600 dark:text-amber-400">未填密钥</UiBadge>
             </div>
-            <UiButton :to="{ path: '/api-settings', query: { provider: activeProvider } }" size="sm" variant="ghost" class="h-7 px-2 text-xs">
-              API 接口配置
+            <UiButton type="button" size="sm"
+                      :variant="!apiReady || missingKey ? 'secondary' : 'ghost'"
+                      class="h-7 gap-1 px-2.5 text-xs"
+                      :class="{ 'bg-accent font-medium text-primary hover:bg-accent/80': !apiReady || missingKey }"
+                      :disabled="generating"
+                      @click="openApiConfig">
+              <KeyRound class="size-3.5" aria-hidden="true" />
+              {{ !apiReady || missingKey ? '配置 API / 密钥' : 'API / 密钥配置' }}
             </UiButton>
           </div>
           <div class="studio-params-grid">
@@ -634,15 +654,16 @@ function downloadGenerated() {
             </div>
           </div>
 
-          <NuxtLink v-if="!apiReady || missingKey"
-                    :to="{ path: '/api-settings', query: { provider: activeProvider } }"
-                    class="studio-inline-alert">
+          <button v-if="!apiReady || missingKey" type="button"
+                  class="studio-inline-alert w-full cursor-pointer text-left"
+                  :disabled="generating"
+                  @click="openApiConfig">
             <AlertCircle class="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
             <span class="min-w-0 flex-1 text-xs">
               {{ !apiReady ? `当前「${imageProviders[activeProvider].label}」尚未完成接口配置` : `当前「${imageProviders[activeProvider].label}」尚未填写 API Key` }}
             </span>
-            <span class="shrink-0 text-xs font-semibold text-primary">前往配置 →</span>
-          </NuxtLink>
+            <span class="shrink-0 text-xs font-semibold text-primary">立即配置 →</span>
+          </button>
         </UiCard>
 
         <UiCard class="studio-section studio-prompt-card">
@@ -814,6 +835,9 @@ function downloadGenerated() {
 
     <StudioFavoritesDialog v-model:open="favoritesOpen" :initial-tab="favoritesTab"
                            @pick-reference="handlePickFromFavorites" @apply-recipe="handleApplyRecipe" />
+
+    <StudioApiConfigDialog v-model:open="apiConfigOpen" :initial-provider="activeProvider"
+                           @saved="handleApiConfigSaved" />
 
     <UiDialog v-model:open="previewOpen" :title="generated ? `生成结果 · ${generated.createdAt}` : '生成结果预览'"
               description="滚轮或双指缩放查看生成细节" wide panel-class="reference-preview-dialog studio-lightbox-dialog"

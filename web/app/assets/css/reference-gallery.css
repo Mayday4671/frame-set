@@ -918,6 +918,120 @@
   background: var(--muted);
 }
 
+/* 合成台内嵌「API 与密钥配置」三段式弹窗 */
+.studio-api-dialog.wide-dialog {
+  --wide-dialog-header-height: 0px;
+  --modal-close-top: 14px;
+  width: min(760px, calc(100% - 40px));
+  height: auto;
+  max-height: min(86dvh, 720px);
+  border-radius: 16px;
+}
+.studio-api-dialog .wide-dialog-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+.studio-api-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  max-height: inherit;
+}
+.studio-api-header {
+  flex: none;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.studio-api-body {
+  display: grid;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  background: var(--background);
+}
+.studio-api-provider-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 9px 11px;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.studio-api-provider-card:hover:not(:disabled),
+.studio-api-provider-card:focus-visible {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  transform: translateY(-1px);
+  outline: none;
+}
+.studio-api-provider-card[data-active="true"] {
+  border-color: var(--primary);
+  background: var(--selected);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.studio-api-provider-card:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+.studio-api-provider-glow {
+  z-index: 1;
+  opacity: 0;
+  --glow-play-state: paused;
+  transition: opacity .22s ease;
+}
+.studio-api-provider-card:hover .studio-api-provider-glow,
+.studio-api-provider-card:focus-visible .studio-api-provider-glow {
+  opacity: 1;
+  --glow-play-state: running;
+}
+.studio-api-provider-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.studio-api-provider-status[data-ready="true"] {
+  color: var(--primary);
+  font-weight: 500;
+}
+.studio-api-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 42%, transparent);
+}
+.studio-api-status-dot[data-ready="true"] {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgb(16 185 129 / .22);
+}
+.studio-api-footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+
 @media (hover: none) {
   .studio-slot-overlay { display: none; }
   .studio-slot-touch-actions { display: flex; }
@@ -1014,17 +1128,21 @@
   .studio-stage-canvas { padding: 12px; }
   .studio-slot-overlay { display: none; }
   .studio-slot-touch-actions { display: flex; }
-  .studio-favorites-dialog.wide-dialog {
+  .studio-favorites-dialog.wide-dialog,
+  .studio-api-dialog.wide-dialog {
     width: 100%;
     height: 100dvh;
     max-height: none;
     border: 0;
     border-radius: 0;
   }
-  .studio-fav-header { padding: 14px 14px 12px; }
+  .studio-fav-header,
+  .studio-api-header { padding: 14px 14px 12px; }
   .studio-fav-search { width: 100%; }
-  .studio-fav-body { padding: 12px 14px; }
-  .studio-fav-footer { padding: 10px 14px max(10px, env(safe-area-inset-bottom)); }
+  .studio-fav-body,
+  .studio-api-body { padding: 12px 14px; }
+  .studio-fav-footer,
+  .studio-api-footer { padding: 10px 14px max(10px, env(safe-area-inset-bottom)); }
   .studio-fav-bookmark-btn { opacity: 1; }
 }
 
@@ -1045,6 +1163,8 @@
   .studio-fav-card-media img,
   .studio-fav-pick-hint,
   .studio-fav-recipe-card,
+  .studio-api-provider-card,
+  .studio-api-provider-glow,
   .studio-stage-check,
   .studio-stage-figure img,
   .studio-history-thumb { transition: none; }
