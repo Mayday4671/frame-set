@@ -1,7 +1,7 @@
 package com.mayday.frameset.reference;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -68,19 +68,27 @@ class References {
     }
 
     /**
-     * 按主键游标每批 200 条导出参考素材，并按已发布/草稿拆分为多个 Manifest JSON 写入 ZIP 包。
+     * 延迟获取导出输出流的回调接口，确保确认存在可导出记录后再写入响应头与响应流（便于空结果正常返回 404）。
+     */
+    @FunctionalInterface
+    interface ExportStreamOpener {
+        OutputStream open() throws IOException;
+    }
+
+    /**
+     * 按主键游标每批 200 条流式导出参考素材，并按已发布/草稿拆分为多个 Manifest JSON 直接写入 ZIP 输出流（避免大批量导出占用堆内存）。
      */
     @Transactional(readOnly = true)
-    byte[] export(Browse filter, List<Long> ids) throws IOException {
+    void writeExport(Browse filter, List<Long> ids, ExportStreamOpener opener) throws IOException {
         var facetGroups = selectedFacets(filter);
         String term = filter.q().strip();
-        var contents = new ByteArrayOutputStream();
-        try (var zip = new ZipOutputStream(contents)) {
-            long before = Long.MAX_VALUE;
+        long before = Long.MAX_VALUE;
+        var firstRows = referenceMapper.exportChunk(filter, term, facetGroups, ids, before, 200);
+        if (firstRows.isEmpty()) throw missing();
+        try (var zip = new ZipOutputStream(opener.open())) {
             int batch = 0;
-            while (true) {
-                var rows = referenceMapper.exportChunk(filter, term, facetGroups, ids, before, 200);
-                if (rows.isEmpty()) break;
+            var rows = firstRows;
+            while (!rows.isEmpty()) {
                 before = rows.getLast().id();
                 var items = withRelations(rows);
                 for (boolean published : new boolean[]{true, false}) {
@@ -91,10 +99,10 @@ class References {
                     zip.closeEntry();
                 }
                 if (rows.size() < 200) break;
+                rows = referenceMapper.exportChunk(filter, term, facetGroups, ids, before, 200);
             }
-            if (batch == 0) throw missing();
+            zip.finish();
         }
-        return contents.toByteArray();
     }
 
     /**

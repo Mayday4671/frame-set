@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, BookOpen, ChevronDown, Files, FileText, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Settings, Shirt, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
+import { Aperture, BookOpen, ChevronDown, Files, FileText, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Settings, Shirt, SlidersHorizontal, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
@@ -35,6 +35,7 @@ const groups = [
   {
     id: 'system', label: '系统管理', icon: Settings,
     links: [
+      { to: '/admin/settings', label: '全局配置', icon: SlidersHorizontal },
       { to: '/admin/dictionaries', label: '字典管理', icon: BookOpen },
       { to: '/admin/users', label: '用户管理', icon: UsersRound },
     ],

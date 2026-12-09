@@ -42,11 +42,16 @@ export function useAdminAuth() {
   /**
    * 发起需要 CSRF 校验的后台写请求，并在成功后按受影响业务域自动失效客户端只读缓存。
    */
-  async function mutate<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: URLSearchParams | FormData | object) {
+  async function mutate<T>(
+    path: string,
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    body?: URLSearchParams | FormData | object,
+    extraHeaders?: Record<string, string>,
+  ) {
     const { headerName, token } = await request<CsrfToken>('/api/admin/auth/csrf', { retry: 0 })
     const result = await request<T>(path, {
       method,
-      headers: { [headerName]: token },
+      headers: { [headerName]: token, ...extraHeaders },
       body,
       retry: 0,
     })
@@ -62,14 +67,18 @@ export function useAdminAuth() {
       if (section === 'cases') cache.invalidate('/api/admin/cases', '/api/admin/dictionaries', '/api/admin/case-sources',
         '/api/admin/case-models', '/api/admin/case-tags',
         '/api/admin/overview', '/api/admin/feedback')
-      else if (section === 'users' || section === 'feedback' || section === 'references') cache.invalidate(`/api/admin/${section}`)
+      else if (section === 'users' || section === 'feedback' || section === 'references' || section === 'settings') {
+        cache.invalidate(`/api/admin/${section}`)
+      }
     }
     return result
   }
 
-  /** 提交管理员账号密码登录并在内存中缓存当前用户名 */
-  async function login(username: string, password: string) {
-    await mutate('/api/admin/auth/login', 'POST', new URLSearchParams({ username, password }))
+  /** 提交管理员账号密码登录（可选附带滑块一次性验证凭证）并在内存中缓存当前用户名 */
+  async function login(username: string, password: string, captchaTicket?: string) {
+    const params = new URLSearchParams({ username, password })
+    const headers = captchaTicket ? { 'X-Captcha-Ticket': captchaTicket } : undefined
+    await mutate('/api/admin/auth/login', 'POST', params, headers)
     checkedAt.value = Date.now()
     identity.value = { username: username.trim() }
   }

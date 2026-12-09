@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ slug: string }>()
+const { settings: publicSettings, ensureLoaded } = usePublicSettings()
 const open = ref(false)
 const kind = ref('INCORRECT')
 const kindOptions = Object.entries(feedbackKinds).map(([value, label]) => ({ value, label }))
@@ -8,6 +9,9 @@ const busy = ref(false)
 const result = ref('')
 const error = ref('')
 
+onMounted(() => { void ensureLoaded() })
+
+/** 提交作品问题反馈（响应后台开关与频率限制错误文案） */
 async function submit() {
   if (busy.value || !message.value.trim()) return
   busy.value = true
@@ -21,8 +25,11 @@ async function submit() {
     message.value = ''
     open.value = false
     result.value = '反馈已提交。'
-  } catch {
-    error.value = '反馈提交失败，请重试。'
+  } catch (err) {
+    const response = err as { status?: number; data?: { detail?: string } }
+    error.value = response.status === 429
+      ? '提交过于频繁，请稍后再试。'
+      : response.data?.detail || '反馈提交失败，请重试。'
   } finally {
     busy.value = false
   }
@@ -30,7 +37,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="case-feedback">
+  <div v-if="publicSettings.feedbackEnabled" class="case-feedback">
     <UiButton type="button" variant="outline" size="sm" :aria-expanded="open"
               @click="open = !open; result = ''">
       {{ open ? '收起反馈' : '反馈问题' }}

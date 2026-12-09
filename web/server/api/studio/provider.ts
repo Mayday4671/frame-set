@@ -1,4 +1,5 @@
 import { allowsImageApiProxy, isImageProvider } from '#shared/utils/imageProviders'
+import { enforceStudioRateLimit } from '../../utils/studioRateLimit'
 
 /**
  * AI 合成台服务商同源代理（/api/studio/provider）。
@@ -6,6 +7,7 @@ import { allowsImageApiProxy, isImageProvider } from '#shared/utils/imageProvide
  * 严格校验目标主机与路径白名单、禁用重定向防 SSRF、限制请求体上限 64 MB，并且不缓存任何响应。</p>
  */
 export default defineEventHandler(async (event) => {
+  enforceStudioRateLimit(event, 'studio-provider', 30)
   const { provider, target } = getQuery(event)
   const method = getMethod(event)
   if (typeof provider !== 'string' || !isImageProvider(provider) || typeof target !== 'string'

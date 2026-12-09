@@ -1,5 +1,6 @@
 package com.mayday.frameset.catalog;
 
+import java.time.Duration;
 import java.util.List;
 
 import jakarta.validation.constraints.Max;
@@ -7,6 +8,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +26,9 @@ import static com.mayday.frameset.catalog.CatalogModels.*;
 @RequestMapping("/api/v1")
 class CatalogController {
 
+    private static final CacheControl PUBLIC_FACETS_CACHE = CacheControl.maxAge(Duration.ofSeconds(30))
+            .cachePublic().staleWhileRevalidate(Duration.ofSeconds(60));
+
     private final CatalogService catalog;
     private final MediaStorage storage;
 
@@ -39,8 +44,8 @@ class CatalogController {
     GalleryPage browse(
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
             @RequestParam(defaultValue = "") @Size(max = 80) String category,
-            @RequestParam(defaultValue = "") List<@Size(max = 80) String> model,
-            @RequestParam(defaultValue = "") List<@Size(max = 80) String> tag,
+            @RequestParam(defaultValue = "") @Size(max = 20) List<@Size(max = 80) String> model,
+            @RequestParam(defaultValue = "") @Size(max = 20) List<@Size(max = 80) String> tag,
             @RequestParam(defaultValue = "latest") @Pattern(regexp = "latest|popular") String sort,
             @RequestParam(defaultValue = "") @Size(max = 120) String cursor,
             @RequestParam(defaultValue = "12") @Min(1) @Max(50) int limit) {
@@ -103,45 +108,45 @@ class CatalogController {
     }
 
     /**
-     * 获取公开图库可用的全量筛选项（分类、模型、标签及作品计数）。
+     * 获取公开图库可用的全量筛选项（分类、模型、标签及作品计数），附加短时公共缓存头降低重复聚合开销。
      */
     @GetMapping("/facets")
-    Facets facets() {
-        return catalog.facets();
+    ResponseEntity<Facets> facets() {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets());
     }
 
     /**
      * 获取公开可用分类列表。
      */
     @GetMapping("/categories")
-    List<Facet> categories() {
-        return catalog.facets().categories();
+    ResponseEntity<List<Facet>> categories() {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets().categories());
     }
 
     /**
      * 获取公开可用模型列表。
      */
     @GetMapping("/models")
-    List<Facet> models() {
-        return catalog.facets().models();
+    ResponseEntity<List<Facet>> models() {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets().models());
     }
 
     /**
      * 获取公开可用标签列表及关联案例数。
      */
     @GetMapping("/tags")
-    List<TagFacet> tags() {
-        return catalog.facets().tags();
+    ResponseEntity<List<TagFacet>> tags() {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets().tags());
     }
 
     /**
-     * 按作品 slug 与图序（从 1 开始）读取公开案例图片。
+     * 按作品 slug 与图序（从 1 开始）读取公开案例图片（已发布本地不可变图片启用公共缓存与 ETag）。
      */
     @GetMapping("/media/{slug:[a-z0-9-]+}/{position}")
     ResponseEntity<Resource> image(@PathVariable @Size(max = 120) String slug,
                                    @PathVariable @Min(1) int position) {
         var image = catalog.media(slug, position);
-        return storage.serve(image.remoteUrl(), image.storageKey(), image.mimeType(), image.demo());
+        return storage.servePublic(image.remoteUrl(), image.storageKey(), image.mimeType(), image.demo());
     }
 
     private static String optional(String value) {

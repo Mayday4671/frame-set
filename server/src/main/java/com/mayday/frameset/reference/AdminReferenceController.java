@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mayday.frameset.admin.AdminPage;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Max;
@@ -15,8 +16,6 @@ import java.io.IOException;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -61,17 +60,19 @@ class AdminReferenceController {
     }
 
     /**
-     * 按筛选条件或指定 ID 列表导出参考素材清单 ZIP 包（按已发布/草稿分批打包为 Manifest JSON）。
+     * 按筛选条件或指定 ID 列表流式导出参考素材清单 ZIP 包（避免大批量导出占用堆内存）。
      */
     @GetMapping("/export")
-    ResponseEntity<byte[]> export(
+    void export(HttpServletResponse response,
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
             @RequestParam(required = false) Boolean published,
             @RequestParam(required = false) @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids) throws IOException {
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/zip"))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=references.zip")
-                .body(references.export(adminBrowse(library, q, published), ids));
+        references.writeExport(adminBrowse(library, q, published), ids, () -> {
+            response.setContentType("application/zip");
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=references.zip");
+            return response.getOutputStream();
+        });
     }
 
     private static References.Browse adminBrowse(String library, String q, Boolean published) {

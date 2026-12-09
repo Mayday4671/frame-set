@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -76,9 +77,20 @@ public class MediaStorage {
     }
 
     /**
-     * 向客户端输出图片响应：外链返回 307 重定向，本地文件附带 nosniff 与 CSP 沙箱头返回。
+     * 向客户端输出图片响应（默认 {@code no-store}，适用于包含未发布草稿的后台预览）。
      */
     public ResponseEntity<Resource> serve(String remoteUrl, String key, String mimeType, boolean demo) {
+        return respond(remoteUrl, key, mimeType, demo, false);
+    }
+
+    /**
+     * 向公开客户端输出已发布作品图片：基于内容哈希的不可变本地图片启用 24 小时公共缓存与 ETag。
+     */
+    public ResponseEntity<Resource> servePublic(String remoteUrl, String key, String mimeType, boolean demo) {
+        return respond(remoteUrl, key, mimeType, demo, true);
+    }
+
+    private ResponseEntity<Resource> respond(String remoteUrl, String key, String mimeType, boolean demo, boolean cacheable) {
         if (remoteUrl != null) {
             return ResponseEntity.status(HttpStatus.TEMPORARY_REDIRECT)
                     .location(URI.create(remoteUrl))
@@ -87,12 +99,15 @@ public class MediaStorage {
                     .build();
         }
         var stored = open(key, mimeType, demo);
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
+        var builder = ResponseEntity.ok()
+                .cacheControl(cacheable ? CacheControl.maxAge(Duration.ofDays(1)).cachePublic() : CacheControl.noStore())
                 .contentType(stored.contentType())
                 .header("X-Content-Type-Options", "nosniff")
-                .header("Content-Security-Policy", "default-src 'none'; sandbox")
-                .body(stored.resource());
+                .header("Content-Security-Policy", "default-src 'none'; sandbox");
+        if (cacheable && key != null && !key.isBlank()) {
+            builder.eTag("\"" + key.replace("\"", "") + "\"");
+        }
+        return builder.body(stored.resource());
     }
 
     /**

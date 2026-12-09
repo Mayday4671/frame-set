@@ -11,7 +11,9 @@ onMounted(async () => {
     const saved = sessionStorage.getItem('frameset:google-return')
     sessionStorage.removeItem('frameset:google-return')
     const path = saved?.split(/[?#]/, 1)[0]
-    if (saved && path && /^\/(?:explore|favorites|about|p\/[a-z0-9-]+)?$/.test(path)) target = saved
+    if (saved && path && /^\/(?:explore|favorites|about|api-settings|prompts(?:\/[a-z0-9-]+)?|references(?:\/(?:pose|costume|portrait|studio))?|p\/[a-z0-9-]+)?$/.test(path)) {
+      target = saved
+    }
   } catch {
     // Continue to the gallery if browser storage is unavailable.
   }

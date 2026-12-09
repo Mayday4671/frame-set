@@ -43,14 +43,21 @@ export function useUserAuth() {
   }
 
   /** 先获取前台 CSRF Token 再发送写请求 */
-  async function mutate<T>(path: string, method: 'POST' | 'PUT' | 'DELETE', body?: object) {
+  async function mutate<T>(
+    path: string,
+    method: 'POST' | 'PUT' | 'DELETE',
+    body?: object,
+    extraHeaders?: Record<string, string>,
+  ) {
     const { headerName, token } = await $fetch<{ headerName: string; token: string }>('/api/account/csrf', { retry: 0 })
-    return await $fetch<T>(path, { method, body, headers: { [headerName]: token }, retry: 0 })
+    return await $fetch<T>(path, { method, body, headers: { [headerName]: token, ...extraHeaders }, retry: 0 })
   }
 
-  /** 执行邮箱密码登录或注册并更新本地会话态 */
-  async function authenticate(mode: 'login' | 'register', email: string, password: string) {
-    const identity = await mutate<UserIdentity>(`/api/account/${mode}`, 'POST', { email: email.trim(), password })
+  /** 执行邮箱密码登录或注册（可选附带滑块一次性验证凭证）并更新本地会话态 */
+  async function authenticate(mode: 'login' | 'register', email: string, password: string, captchaTicket?: string) {
+    const payload = captchaTicket ? { email: email.trim(), password, captchaTicket } : { email: email.trim(), password }
+    const headers = captchaTicket ? { 'X-Captcha-Ticket': captchaTicket } : undefined
+    const identity = await mutate<UserIdentity>(`/api/account/${mode}`, 'POST', payload, headers)
     session.value = { user: identity, googleEnabled: googleEnabled.value }
   }
 

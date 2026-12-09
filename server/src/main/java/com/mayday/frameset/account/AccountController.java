@@ -29,6 +29,8 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.mayday.frameset.entity.SiteUserCharacterRecipeEntity;
 import com.mayday.frameset.entity.SiteUserEntity;
 import com.mayday.frameset.entity.SiteUserFavoriteEntity;
+import com.mayday.frameset.security.SliderCaptchaService;
+import com.mayday.frameset.setting.SystemSettings;
 
 /**
  * 前台用户账号与跨设备收藏 REST 接口。
@@ -47,14 +49,19 @@ class AccountController {
     private final AccountMapper mapper;
     private final SiteUserFavoriteMapper favoriteMapper;
     private final SiteUserCharacterRecipeMapper recipeMapper;
+    private final SystemSettings settings;
+    private final SliderCaptchaService captcha;
 
     AccountController(Accounts accounts, AccountSecurity security, AccountMapper mapper,
-                      SiteUserFavoriteMapper favoriteMapper, SiteUserCharacterRecipeMapper recipeMapper) {
+                      SiteUserFavoriteMapper favoriteMapper, SiteUserCharacterRecipeMapper recipeMapper,
+                      SystemSettings settings, SliderCaptchaService captcha) {
         this.accounts = accounts;
         this.security = security;
         this.mapper = mapper;
         this.favoriteMapper = favoriteMapper;
         this.recipeMapper = recipeMapper;
+        this.settings = settings;
+        this.captcha = captcha;
     }
 
     /**
@@ -74,24 +81,37 @@ class AccountController {
     }
 
     /**
-     * 邮箱密码注册并自动写入登录会话。
+     * 邮箱密码注册并自动写入登录会话（当全局开启前台滑块验证时先核销一次性滑块凭证）。
      */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    Accounts.Identity register(@Valid @RequestBody Credentials credentials, HttpServletRequest request, HttpServletResponse response) {
+    Accounts.Identity register(@Valid @RequestBody Credentials credentials,
+                               @RequestHeader(value = "X-Captcha-Ticket", required = false) String captchaTicket,
+                               HttpServletRequest request, HttpServletResponse response) {
+        verifyUserCaptcha(credentials.captchaTicket(), captchaTicket);
         var account = accounts.register(credentials.email(), credentials.password());
         security.saveSession(account, request, response);
         return Accounts.identity(account);
     }
 
     /**
-     * 邮箱密码登录并签发持久化会话。
+     * 邮箱密码登录并签发持久化会话（当全局开启前台滑块验证时先核销一次性滑块凭证）。
      */
     @PostMapping("/login")
-    Accounts.Identity login(@Valid @RequestBody Credentials credentials, HttpServletRequest request, HttpServletResponse response) {
+    Accounts.Identity login(@Valid @RequestBody Credentials credentials,
+                            @RequestHeader(value = "X-Captcha-Ticket", required = false) String captchaTicket,
+                            HttpServletRequest request, HttpServletResponse response) {
+        verifyUserCaptcha(credentials.captchaTicket(), captchaTicket);
         var account = accounts.signIn(credentials.email(), credentials.password());
         security.saveSession(account, request, response);
         return Accounts.identity(account);
+    }
+
+    /** 当全局配置开启前台登录滑块验证时，强制核销一次性滑块凭证 */
+    private void verifyUserCaptcha(String bodyTicket, String headerTicket) {
+        if (!settings.userLoginCaptchaEnabled()) return;
+        String ticket = (headerTicket != null && !headerTicket.isBlank()) ? headerTicket : bodyTicket;
+        captcha.requireValidTicket(ticket);
     }
 
     /**
@@ -385,7 +405,9 @@ class AccountController {
         return accounts.requireOwner(authentication, userId).id();
     }
 
-    record Credentials(@NotBlank @Email @Size(max = 254) String email, @NotBlank @Size(max = 72) String password) {}
+    record Credentials(@NotBlank @Email @Size(max = 254) String email,
+                       @NotBlank @Size(max = 72) String password,
+                       @Size(max = 64) String captchaTicket) {}
     record Favorites(@NotNull @Size(min = 1, max = 100) List<@NotNull @Pattern(regexp = SLUG) String> slugs) {}
     record ReferenceFavoriteOption(@Size(max = 2048) String imageUrl) {}
     record ReferenceFavoriteEntry(@NotNull @Min(1) Long itemId, @Size(max = 2048) String imageUrl) {}

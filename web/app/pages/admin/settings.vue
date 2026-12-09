@@ -1,0 +1,164 @@
+<script setup lang="ts">
+import { RotateCcw, Save, Search, SlidersHorizontal } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
+import type { SystemSettingGroup } from '~/types/settings'
+
+/**
+ * 后台全局系统配置管理页（/admin/settings）。
+ * 通过独立可复用的 `AdminSettingGroupCard` 渲染各分组配置项，支持分组筛选、关键词检索、单组或全量保存及即时生效。
+ */
+definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
+useSeoMeta({ title: '全局配置', robots: 'noindex' })
+
+const { data, status, error, refresh } = useAdminRead<SystemSettingGroup[]>('/api/admin/settings')
+const { mutate } = useAdminAuth()
+const { refresh: refreshPublicSettings } = usePublicSettings()
+const { add: notify } = useToastManager()
+
+const activeGroup = ref('all')
+const keyword = ref('')
+const draftValues = reactive<Record<string, string>>({})
+const savingGroup = ref<string | null>(null)
+const problem = ref('')
+
+const groups = computed(() => data.value ?? [])
+const groupOptions = computed(() => [
+  { value: 'all', label: '全部分组' },
+  ...groups.value.map(group => ({ value: group.key, label: group.label })),
+])
+
+/** 将服务端返回的最新配置值同步到表单草稿 */
+function syncDraft(list: SystemSettingGroup[]) {
+  for (const key of Object.keys(draftValues)) delete draftValues[key]
+  for (const group of list) {
+    for (const item of group.items) {
+      draftValues[item.key] = item.value
+    }
+  }
+}
+
+watch(data, (list) => {
+  if (list) syncDraft(list)
+}, { immediate: true })
+
+const visibleGroups = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return groups.value
+    .filter(group => activeGroup.value === 'all' || group.key === activeGroup.value)
+    .map((group) => {
+      if (!term) return group
+      const items = group.items.filter(item =>
+        item.label.toLowerCase().includes(term)
+        || item.key.toLowerCase().includes(term)
+        || item.description.toLowerCase().includes(term))
+      return { ...group, items }
+    })
+    .filter(group => group.items.length > 0)
+})
+
+const dirtyEntries = computed(() => {
+  const changed: Record<string, string> = {}
+  for (const group of groups.value) {
+    for (const item of group.items) {
+      const value = draftValues[item.key] ?? item.value
+      if (value !== item.value) changed[item.key] = value
+    }
+  }
+  return changed
+})
+const totalDirty = computed(() => Object.keys(dirtyEntries.value).length)
+const busy = computed(() => savingGroup.value !== null || status.value === 'pending')
+
+/** 更新单条配置草稿值 */
+function updateValue(key: string, value: string) {
+  draftValues[key] = value
+}
+
+/** 将指定分组下的全部配置项草稿恢复为内置默认值（需点击保存才写入后端） */
+function resetGroupDefaults(groupKey: string) {
+  const group = groups.value.find(item => item.key === groupKey)
+  if (!group) return
+  for (const item of group.items) {
+    draftValues[item.key] = item.defaultValue
+  }
+}
+
+/** 放弃所有未保存的草稿变更并还原到当前服务端值 */
+function discardChanges() {
+  syncDraft(groups.value)
+  problem.value = ''
+}
+
+/** 提交单个分组或全部已修改配置项，保存后同步刷新前台公开配置开关 */
+async function saveSettings(groupKey?: string) {
+  if (busy.value) return
+  const payload: Record<string, string> = {}
+  for (const group of groups.value) {
+    if (groupKey && group.key !== groupKey) continue
+    for (const item of group.items) {
+      const next = draftValues[item.key] ?? item.value
+      if (next !== item.value) payload[item.key] = next
+    }
+  }
+  const count = Object.keys(payload).length
+  if (!count) return
+
+  savingGroup.value = groupKey ?? '__all__'
+  problem.value = ''
+  try {
+    const updated = await mutate<SystemSettingGroup[]>('/api/admin/settings', 'PUT', { values: payload })
+    data.value = updated
+    syncDraft(updated)
+    void refreshPublicSettings()
+    notify({ status: 'success', title: `已保存 ${count} 项全局配置` })
+  } catch (err) {
+    problem.value = adminErrorMessage(err, '保存全局配置失败，请检查参数后重试。')
+  } finally {
+    savingGroup.value = null
+  }
+}
+</script>
+
+<template>
+  <div class="admin-page-stack">
+    <h1 class="sr-only">全局配置</h1>
+    <div class="admin-filterbar justify-between">
+      <div class="flex flex-wrap items-center gap-2">
+        <UiSegmentedControl v-if="groups.length > 1" v-model="activeGroup" label="配置分组" :options="groupOptions" />
+        <div class="admin-search-field">
+          <Search :size="14" aria-hidden="true" />
+          <UiSearchInput v-model="keyword" maxlength="100" class="w-56" aria-label="搜索配置项"
+                         placeholder="搜索配置名称、键名或说明…" :has-applied-query="!!keyword.trim()" />
+        </div>
+      </div>
+      <div class="admin-actions">
+        <UiButton type="button" variant="ghost" size="sm" :disabled="busy || !totalDirty" @click="discardChanges">
+          <RotateCcw aria-hidden="true" /> 放弃修改
+        </UiButton>
+        <UiButton type="button" size="sm" :disabled="busy || !totalDirty" @click="saveSettings()">
+          <Save aria-hidden="true" />
+          {{ savingGroup === '__all__' ? '正在保存…' : totalDirty ? `保存全部修改 (${totalDirty})` : '已同步' }}
+        </UiButton>
+      </div>
+    </div>
+
+    <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
+
+    <AdminEmptyState v-if="error && !data" title="全局配置加载失败" role="alert">
+      <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
+    </AdminEmptyState>
+    <AdminLoading v-else-if="!data" label="正在加载全局配置" variant="table" :columns="3" />
+    <AdminEmptyState v-else-if="!visibleGroups.length" :icon="SlidersHorizontal" title="没有匹配的配置项">
+      <UiButton v-if="keyword || activeGroup !== 'all'" type="button" variant="outline" size="sm"
+                @click="keyword = ''; activeGroup = 'all'">
+        清空筛选
+      </UiButton>
+    </AdminEmptyState>
+    <div v-else class="grid gap-4">
+      <AdminSettingGroupCard v-for="group in visibleGroups" :key="group.key"
+                             :group="group" :values="draftValues" :busy="busy"
+                             :saving="savingGroup === group.key || savingGroup === '__all__'"
+                             @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
+    </div>
+  </div>
+</template>

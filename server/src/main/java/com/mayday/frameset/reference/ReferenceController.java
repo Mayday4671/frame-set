@@ -5,7 +5,10 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.Duration;
 import java.util.List;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,6 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/references")
 class ReferenceController {
+    private static final CacheControl PUBLIC_FACETS_CACHE = CacheControl.maxAge(Duration.ofSeconds(30))
+            .cachePublic().staleWhileRevalidate(Duration.ofSeconds(60));
+
     private final References references;
 
     ReferenceController(References references) {
@@ -47,20 +53,20 @@ class ReferenceController {
     }
 
     /**
-     * 获取指定参考图库的可用筛选分组值及来源计数（随安全模式动态过滤敏感项）。
+     * 获取指定参考图库的可用筛选分组值及来源计数（随安全模式动态过滤敏感项，附加短时公共缓存头）。
      */
     @GetMapping("/facets")
-    References.Facets facets(@RequestParam @Pattern(regexp = ReferenceManifest.LIBRARY) String library,
+    ResponseEntity<References.Facets> facets(@RequestParam @Pattern(regexp = ReferenceManifest.LIBRARY) String library,
                             @RequestParam(defaultValue = "true") boolean safe) {
-        return references.facets(library, safe);
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(references.facets(library, safe));
     }
 
     /**
-     * 获取三大参考图库各自的公开素材总数（用于前台侧栏角标展示）。
+     * 获取三大参考图库各自的公开素材总数（用于前台侧栏角标展示，附加短时公共缓存头）。
      */
     @GetMapping("/counts")
-    List<References.LibraryCount> counts(@RequestParam(defaultValue = "true") boolean safe) {
-        return references.counts(safe);
+    ResponseEntity<List<References.LibraryCount>> counts(@RequestParam(defaultValue = "true") boolean safe) {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(references.counts(safe));
     }
 
     /**

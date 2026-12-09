@@ -1,6 +1,7 @@
 package com.mayday.frameset.admin;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import jakarta.servlet.FilterChain;
@@ -8,6 +9,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import com.mayday.frameset.security.SliderCaptchaService;
+import com.mayday.frameset.setting.SystemSettings;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -72,7 +77,9 @@ class AdminSecurity {
      * 构建后台安全过滤链：放行 CSRF/登录/刷新/退出端点，其余接口强制要求 {@code ROLE_ADMIN}。
      */
     @Bean
+    @Order(1)
     SecurityFilterChain adminSecurityFilterChain(HttpSecurity http, AdminTokens tokens,
+            SystemSettings settings, SliderCaptchaService captcha,
             @Value("${server.servlet.session.cookie.secure}") boolean secure) throws Exception {
         var csrf = new CookieCsrfTokenRepository();
         csrf.setCookieName(AdminTokens.CSRF_COOKIE);
@@ -91,6 +98,7 @@ class AdminSecurity {
                         .authenticationEntryPoint((request, response, exception) ->
                                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .addFilterBefore(new AdminAccessFilter(tokens), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new AdminLoginCaptchaFilter(settings, captcha), UsernamePasswordAuthenticationFilter.class)
                 .formLogin(login -> login
                         .loginProcessingUrl(LOGIN)
                         .successHandler((request, response, authentication) -> {
@@ -101,6 +109,43 @@ class AdminSecurity {
                                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .logout(AbstractHttpConfigurer::disable)
                 .build();
+    }
+
+    /**
+     * 后台登录滑块校验过滤器：当全局配置开启后台登录滑块时，在密码比对前先核销一次性滑块凭证。
+     */
+    private static final class AdminLoginCaptchaFilter extends OncePerRequestFilter {
+        private final SystemSettings settings;
+        private final SliderCaptchaService captcha;
+
+        private AdminLoginCaptchaFilter(SystemSettings settings, SliderCaptchaService captcha) {
+            this.settings = settings;
+            this.captcha = captcha;
+        }
+
+        @Override
+        protected boolean shouldNotFilter(HttpServletRequest request) {
+            return !(HttpMethod.POST.matches(request.getMethod()) && LOGIN.equals(request.getServletPath()));
+        }
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                throws ServletException, IOException {
+            if (settings.adminLoginCaptchaEnabled()) {
+                String ticket = request.getHeader("X-Captcha-Ticket");
+                if (ticket == null || ticket.isBlank()) {
+                    ticket = request.getParameter("captchaTicket");
+                }
+                if (!captcha.consumeTicket(ticket)) {
+                    response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+                    response.getWriter().write("{\"title\":\"Bad Request\",\"status\":400,\"detail\":\"请先完成滑块安全验证\"}");
+                    return;
+                }
+            }
+            chain.doFilter(request, response);
+        }
     }
 
     /**

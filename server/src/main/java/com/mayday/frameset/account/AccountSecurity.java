@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -60,6 +61,7 @@ class AccountSecurity {
      * 构建前台账号安全过滤链，配置放行端点、CSRF 校验、登出及可选的 Google OIDC 回调流程。
      */
     @Bean
+    @Order(2)
     SecurityFilterChain accountSecurityFilterChain(HttpSecurity http, Accounts accounts, AccountMapper mapper) throws Exception {
         http.securityMatcher("/api/account/**")
                 .securityContext(context -> context.securityContextRepository(sessions))

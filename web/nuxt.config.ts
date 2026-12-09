@@ -25,6 +25,14 @@ export default defineNuxtConfig({
     catalogApiBase: 'http://127.0.0.1:8080',
   },
   routeRules: {
+    '/**': {
+      headers: {
+        'x-frame-options': 'DENY',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'strict-origin-when-cross-origin',
+        'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+      },
+    },
     '/account': { headers: { 'cache-control': 'no-store' } },
     '/admin/**': { headers: { 'cache-control': 'no-store' } },
     '/admin': { headers: { 'cache-control': 'no-store' } },

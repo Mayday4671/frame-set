@@ -6,12 +6,16 @@ const route = useRoute()
 const { open, googleError } = useAccountDialog()
 const { user, sessionKnown, checkFailed, googleEnabled, authenticate, logout } = useUserAuth()
 const { busy: syncing, problem: syncProblem, sync } = useFavorites()
+const { settings: publicSettings, refresh: refreshPublicSettings } = usePublicSettings()
+const captchaRef = ref<{ reset: () => void }>()
+const captchaTicket = ref('')
 const registering = ref(false)
 const email = ref('')
 const password = ref('')
 const confirmation = ref('')
 const submitting = ref(false)
 const problem = ref('')
+const captchaRequired = computed(() => publicSettings.value.loginCaptchaUser)
 const googlePath = '/api/account/oauth2/authorization/google'
 const googleErrors: Record<string, string> = {
   google_unverified: 'Google 账号的邮箱需要先完成验证。',
@@ -26,18 +30,23 @@ const googleProblem = computed(() => {
   return code && Object.hasOwn(googleErrors, code) ? googleErrors[code] : ''
 })
 
-/** 重置密码输入与错误提示 */
+/** 重置密码输入、滑块凭证与错误提示 */
 function resetForm() {
   password.value = ''
   confirmation.value = ''
+  captchaTicket.value = ''
   problem.value = ''
 }
 
-watch(registering, resetForm)
+watch(registering, () => {
+  resetForm()
+  if (captchaRequired.value) captchaRef.value?.reset()
+})
 watch(open, (isOpen) => {
   if (isOpen) {
     registering.value = false
     resetForm()
+    void refreshPublicSettings()
   } else {
     email.value = ''
     resetForm()
@@ -65,17 +74,32 @@ async function submit() {
     problem.value = '密码超过 72 个 UTF-8 字节，请缩短后重试。'
     return
   }
+  if (captchaRequired.value && !captchaTicket.value) {
+    problem.value = '请先向右拖动滑块完成安全验证。'
+    return
+  }
 
   submitting.value = true
   try {
-    await authenticate(registering.value ? 'register' : 'login', email.value, password.value)
+    await authenticate(
+      registering.value ? 'register' : 'login',
+      email.value,
+      password.value,
+      captchaRequired.value ? captchaTicket.value : undefined,
+    )
     open.value = false
     await sync()
   } catch (error) {
-    const status = (error as { status?: number }).status
+    const response = error as { status?: number; data?: { detail?: string } }
+    const status = response.status
     problem.value = status === 401 ? '邮箱或密码不正确，或账号已停用。'
       : status === 409 ? '此邮箱已注册，请切换到登录。'
-        : status === 400 ? '请检查邮箱格式和密码长度。' : '操作失败，请重试。'
+        : status === 429 ? '尝试次数过多，请稍后再试。'
+          : status === 400 ? (response.data?.detail || '请检查邮箱格式和密码长度。') : '操作失败，请重试。'
+    if (captchaRequired.value) {
+      captchaTicket.value = ''
+      captchaRef.value?.reset()
+    }
   } finally {
     submitting.value = false
   }
@@ -142,6 +166,9 @@ async function signOut() {
                       :minlength="registering ? 8 : undefined" :placeholder="registering ? '至少 8 个字符' : '输入密码'" required />
           <LoginField v-if="registering" v-model="confirmation" label="确认密码" type="password" autocomplete="new-password"
                       minlength="8" maxlength="72" placeholder="再次输入密码" required />
+          <UiSliderCaptcha v-if="captchaRequired" ref="captchaRef" :disabled="submitting || syncing"
+                           @verified="captchaTicket = $event; problem = ''"
+                           @cleared="captchaTicket = ''" />
           <p v-if="problem || googleProblem" class="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
             {{ problem || googleProblem }}
           </p>

@@ -1,4 +1,5 @@
 import { isHostedReferenceImage } from '#shared/utils/imageProviders'
+import { enforceStudioRateLimit } from '../../utils/studioRateLimit'
 
 /**
  * 托管参考图同源中转接口（/api/studio/reference-image）。
@@ -6,6 +7,7 @@ import { isHostedReferenceImage } from '#shared/utils/imageProviders'
  * 供前端合成台将远程参考图转为 Blob / Base64 传给各生图模型接口。
  */
 export default defineEventHandler(async (event) => {
+  enforceStudioRateLimit(event, 'studio-ref-image', 120)
   const value = getQuery(event).url
   if (typeof value !== 'string') throw createError({ statusCode: 400 })
   let url: URL
