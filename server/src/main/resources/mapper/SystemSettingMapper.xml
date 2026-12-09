@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mayday.frameset.setting.SystemSettingMapper">
+  <!-- 原子插入或更新全局系统配置，规避首次并发保存同一配置键时的 DuplicateKeyException -->
+  <insert id="upsertSetting" parameterType="com.mayday.frameset.entity.SystemSettingEntity">
+    INSERT INTO tbl_sys_config (setting_key, setting_group, value_type, setting_value, updated_by, updated_at)
+    VALUES (#{settingKey}, #{settingGroup}, #{valueType}, #{settingValue}, #{updatedBy,jdbcType=VARCHAR}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE
+      setting_group = VALUES(setting_group),
+      value_type = VALUES(value_type),
+      setting_value = VALUES(setting_value),
+      updated_by = VALUES(updated_by),
+      updated_at = VALUES(updated_at)
+  </insert>
+</mapper>

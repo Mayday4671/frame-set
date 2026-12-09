@@ -12,6 +12,8 @@ import com.mayday.frameset.entity.SystemSettingEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -61,8 +63,11 @@ public class SystemSettings {
     private static final Map<String, SettingDefinition> DEFINITION_BY_KEY = DEFINITIONS.stream()
             .collect(Collectors.toMap(SettingDefinition::key, Function.identity(), (a, b) -> a, LinkedHashMap::new));
 
+    /** 内存快照过期时间（30 秒），保障多实例部署下的最终一致性 */
+    static final long CACHE_TTL_MS = 30_000L;
+
     private final SystemSettingMapper mapper;
-    private volatile Map<String, SystemSettingEntity> cache;
+    private volatile CachedSnapshot cache;
 
     public SystemSettings(SystemSettingMapper mapper) {
         this.mapper = mapper;
@@ -134,7 +139,44 @@ public class SystemSettings {
      */
     @Transactional(readOnly = true)
     public List<SettingGroupView> listGroups() {
-        var stored = snapshot();
+        return buildGroupViews(snapshot());
+    }
+
+    /**
+     * 批量校验并保存后台提交的配置变更。
+     * <p>使用原子 Upsert 避免并发首插冲突；仅在事务正式提交后通过 {@code afterCommit} 失效共享缓存，
+     * 返回视图从当前事务读取但不污染共享缓存，彻底杜绝回滚脏读与旧值回灌。</p>
+     */
+    @Transactional
+    public List<SettingGroupView> update(Map<String, String> values, String username) {
+        if (values == null || values.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请提供至少一项需要更新的配置");
+        }
+        if (values.size() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "单次最多更新 100 项配置");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (var entry : values.entrySet()) {
+            SettingDefinition def = DEFINITION_BY_KEY.get(entry.getKey());
+            if (def == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "未知配置项：" + entry.getKey());
+            }
+            String normalized = validateValue(def, entry.getValue());
+            var entity = new SystemSettingEntity();
+            entity.setSettingKey(def.key());
+            entity.setSettingGroup(def.group());
+            entity.setValueType(def.valueType().name());
+            entity.setSettingValue(normalized);
+            entity.setUpdatedBy(username);
+            entity.setUpdatedAt(now);
+            mapper.upsertSetting(entity);
+        }
+        invalidateAfterCommit();
+        return buildGroupViews(loadRowsFromDb());
+    }
+
+    /** 将配置行快照组装为按分组归类的展示视图 */
+    private List<SettingGroupView> buildGroupViews(Map<String, SystemSettingEntity> stored) {
         var byGroup = new LinkedHashMap<String, List<SettingItemView>>();
         for (var group : GROUPS) {
             byGroup.put(group.key(), new ArrayList<>());
@@ -164,45 +206,27 @@ public class SystemSettings {
                 .toList();
     }
 
-    /**
-     * 批量校验并保存后台提交的配置变更，持久化后立即刷新内存快照。
-     */
-    @Transactional
-    public List<SettingGroupView> update(Map<String, String> values, String username) {
-        if (values == null || values.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请提供至少一项需要更新的配置");
+    /** 在当前事务提交后再清空共享缓存；无活跃事务同步器（如单测）时立即清空 */
+    private void invalidateAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cache = null;
+                }
+            });
+        } else {
+            cache = null;
         }
-        if (values.size() > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "单次最多更新 100 项配置");
+    }
+
+    /** 直接从数据库读取最新配置行（不写入共享缓存） */
+    private Map<String, SystemSettingEntity> loadRowsFromDb() {
+        var loaded = new LinkedHashMap<String, SystemSettingEntity>();
+        for (var row : mapper.selectList(null)) {
+            loaded.put(row.getSettingKey(), row);
         }
-        LocalDateTime now = LocalDateTime.now();
-        for (var entry : values.entrySet()) {
-            SettingDefinition def = DEFINITION_BY_KEY.get(entry.getKey());
-            if (def == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "未知配置项：" + entry.getKey());
-            }
-            String normalized = validateValue(def, entry.getValue());
-            var existing = mapper.selectById(def.key());
-            if (existing == null) {
-                var entity = new SystemSettingEntity();
-                entity.setSettingKey(def.key());
-                entity.setSettingGroup(def.group());
-                entity.setValueType(def.valueType().name());
-                entity.setSettingValue(normalized);
-                entity.setUpdatedBy(username);
-                entity.setUpdatedAt(now);
-                mapper.insert(entity);
-            } else {
-                existing.setSettingGroup(def.group());
-                existing.setValueType(def.valueType().name());
-                existing.setSettingValue(normalized);
-                existing.setUpdatedBy(username);
-                existing.setUpdatedAt(now);
-                mapper.updateById(existing);
-            }
-        }
-        cache = null;
-        return listGroups();
+        return Map.copyOf(loaded);
     }
 
     /**
@@ -249,22 +273,26 @@ public class SystemSettings {
     }
 
     /**
-     * 懒加载并缓存数据库配置快照（单次全表读取，配置表体量极小且仅在保存时刷新）。
+     * 懒加载并缓存数据库配置快照（带 30 秒 TTL 并在写事务提交后主动失效）。
      */
     private Map<String, SystemSettingEntity> snapshot() {
+        long now = System.currentTimeMillis();
         var current = cache;
-        if (current != null) return current;
+        if (current != null && now - current.loadedAtMillis() < CACHE_TTL_MS) {
+            return current.rows();
+        }
         synchronized (this) {
-            if (cache == null) {
-                var loaded = new LinkedHashMap<String, SystemSettingEntity>();
-                for (var row : mapper.selectList(null)) {
-                    loaded.put(row.getSettingKey(), row);
-                }
-                cache = Map.copyOf(loaded);
+            current = cache;
+            now = System.currentTimeMillis();
+            if (current == null || now - current.loadedAtMillis() >= CACHE_TTL_MS) {
+                current = new CachedSnapshot(loadRowsFromDb(), now);
+                cache = current;
             }
-            return cache;
+            return current.rows();
         }
     }
+
+    private record CachedSnapshot(Map<String, SystemSettingEntity> rows, long loadedAtMillis) {}
 
     /** 配置值类型枚举 */
     public enum ValueType {

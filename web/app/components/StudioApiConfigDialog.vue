@@ -297,7 +297,7 @@ async function testConnection() {
               <div v-if="active !== 'comfy'" class="grid min-w-0 gap-1.5">
                 <ShadcnLabel class="text-xs font-medium">默认模型 ID</ShadcnLabel>
                 <UiSelect :model-value="modelChoice" :options="modelOptions" label="默认模型 ID" placeholder="选择预设模型"
-                          appearance="filter" class="w-full" @update:model-value="draft.model = $event" />
+                          appearance="filter" portal-to=".studio-api-dialog" class="w-full" @update:model-value="draft.model = $event" />
                 <p v-if="!modelChoice" class="text-[11px] text-amber-600 dark:text-amber-400">请选择一个预设模型后保存。</p>
               </div>
 
@@ -331,6 +331,7 @@ async function testConnection() {
               <div class="grid min-w-0 gap-1.5">
                 <ShadcnLabel class="text-xs font-medium">参考图传参方式</ShadcnLabel>
                 <UiSelect :model-value="imageTransfer" class="w-full" label="参考图传参方式" appearance="filter"
+                          portal-to=".studio-api-dialog"
                           :options="[{ value: 'url', label: '图片链接' }, { value: 'file', label: '上传图片内容' }]"
                           @update:model-value="imageTransfer = $event === 'file' ? 'file' : 'url'" />
                 <p class="text-[11px] text-muted-foreground">Gemini、PixAI 和 ComfyUI 使用图片内容。</p>

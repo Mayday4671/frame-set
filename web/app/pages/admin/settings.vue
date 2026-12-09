@@ -27,7 +27,9 @@ const groupOptions = computed(() => [
   ...groups.value.map(group => ({ value: group.key, label: group.label })),
 ])
 
-/** 将服务端返回的最新配置值同步到表单草稿 */
+const skipNextWatchSync = ref(false)
+
+/** 将服务端返回的最新配置值全量同步到表单草稿 */
 function syncDraft(list: SystemSettingGroup[]) {
   for (const key of Object.keys(draftValues)) delete draftValues[key]
   for (const group of list) {
@@ -38,7 +40,12 @@ function syncDraft(list: SystemSettingGroup[]) {
 }
 
 watch(data, (list) => {
-  if (list) syncDraft(list)
+  if (!list) return
+  if (skipNextWatchSync.value) {
+    skipNextWatchSync.value = false
+    return
+  }
+  syncDraft(list)
 }, { immediate: true })
 
 const visibleGroups = computed(() => {
@@ -103,12 +110,34 @@ async function saveSettings(groupKey?: string) {
   const count = Object.keys(payload).length
   if (!count) return
 
+  const prevServerValues: Record<string, string> = {}
+  for (const group of groups.value) {
+    for (const item of group.items) {
+      prevServerValues[item.key] = item.value
+    }
+  }
+  const savedKeys = new Set(Object.keys(payload))
+
   savingGroup.value = groupKey ?? '__all__'
   problem.value = ''
   try {
     const updated = await mutate<SystemSettingGroup[]>('/api/admin/settings', 'PUT', { values: payload })
+    // 局部保存时仅刷新已提交键及未修改键，保留其他分组尚未提交的表单草稿，避免静默丢失编辑。
+    skipNextWatchSync.value = true
     data.value = updated
-    syncDraft(updated)
+    if (!groupKey) {
+      syncDraft(updated)
+    } else {
+      for (const group of updated) {
+        for (const item of group.items) {
+          const prevServer = prevServerValues[item.key]
+          const wasClean = draftValues[item.key] === undefined || draftValues[item.key] === prevServer
+          if (savedKeys.has(item.key) || wasClean) {
+            draftValues[item.key] = item.value
+          }
+        }
+      }
+    }
     void refreshPublicSettings()
     notify({ status: 'success', title: `已保存 ${count} 项全局配置` })
   } catch (err) {

@@ -20,6 +20,7 @@ import {
   Trash2,
   X,
 } from '@lucide/vue'
+import type { ComponentPublicInstance } from 'vue'
 import { useToastManager } from 'reka-ui'
 import { imageProviderModelOptions, imageProviders, isImageProvider, type ImageProvider } from '#shared/utils/imageProviders'
 import type { StudioFavoritesTab } from '~/components/StudioFavoritesDialog.vue'
@@ -86,7 +87,7 @@ const generated = computed(() => history.value.find(item => item.id === activeHi
 const activeHistoryIndex = computed(() => generated.value ? history.value.findIndex(item => item.id === generated.value!.id) : -1)
 const previewOpen = ref(false)
 const lightboxRatio = ref(0.75)
-const stageRef = useTemplateRef<HTMLElement>('stageRef')
+const stageRef = useTemplateRef<ComponentPublicInstance | HTMLElement>('stageRef')
 
 /** 按成图自然宽高比更新灯箱容器比例（钳制在 0.4–2.4 之间避免极端长图撑爆视口） */
 function setLightboxRatio(width: number, height: number) {
@@ -418,7 +419,12 @@ async function generate() {
   stopElapsedTimer()
   elapsedTimer = setInterval(() => { elapsedSeconds.value += 1 }, 1000)
   if (window.innerWidth < 1024) {
-    void nextTick(() => stageRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+    void nextTick(() => {
+      const stageEl = stageRef.value instanceof HTMLElement
+        ? stageRef.value
+        : (stageRef.value?.$el instanceof HTMLElement ? stageRef.value.$el : null)
+      stageEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    })
   }
   try {
     const result = await generateProviderImage({ ...config, endpoint, model, key, signal }, requestPrompt,

@@ -57,6 +57,7 @@ final class XPostTitle {
             var setting = SETTING.matcher(part);
             if (!setting.find()) continue;
             String place = setting.group(1).replaceAll("的(?:蓬松|柔软|厚实)", "");
+            if (place.isEmpty()) continue;
             String last = place.substring(place.length() - 1);
             String location = "上中里旁前边下".contains(last) ? place : place + "中";
             return limit(location + "的" + tone + "人像");

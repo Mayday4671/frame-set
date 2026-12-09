@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,7 +18,6 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 前台三大参考图库（动作 {@code pose} / 服装 {@code costume} / 人像 {@code portrait}）公开查询接口。
  */
-@Validated
 @RestController
 @RequestMapping("/api/v1/references")
 class ReferenceController {

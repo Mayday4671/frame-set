@@ -11,10 +11,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 全局系统配置服务单元测试：验证默认值、类型边界校验及写后即时生效。
+ * 全局系统配置服务单元测试：验证默认值、类型边界校验、原子 Upsert 及写后缓存失效。
  */
 class SystemSettingsTest {
 
@@ -48,7 +49,7 @@ class SystemSettingsTest {
     }
 
     @Test
-    void updateRefreshesCachedSettingsImmediately() {
+    void updateUsesAtomicUpsertAndInvalidatesCachedSettings() {
         var mapper = mock(SystemSettingMapper.class);
         var saved = new SystemSettingEntity();
         saved.setSettingKey(SystemSettings.KEY_LOGIN_CAPTCHA_ADMIN);
@@ -58,14 +59,16 @@ class SystemSettingsTest {
 
         when(mapper.selectList(null))
                 .thenReturn(List.of())
+                .thenReturn(List.of(saved))
                 .thenReturn(List.of(saved));
-        when(mapper.selectById(SystemSettings.KEY_LOGIN_CAPTCHA_ADMIN)).thenReturn(null);
-        when(mapper.insert(any(SystemSettingEntity.class))).thenReturn(1);
+        when(mapper.upsertSetting(any(SystemSettingEntity.class))).thenReturn(1);
 
         var settings = new SystemSettings(mapper);
         assertThat(settings.adminLoginCaptchaEnabled()).isFalse();
 
-        settings.update(Map.of(SystemSettings.KEY_LOGIN_CAPTCHA_ADMIN, "true"), "admin");
+        var groups = settings.update(Map.of(SystemSettings.KEY_LOGIN_CAPTCHA_ADMIN, "true"), "admin");
+        verify(mapper).upsertSetting(any(SystemSettingEntity.class));
+        assertThat(groups).isNotEmpty();
         assertThat(settings.adminLoginCaptchaEnabled()).isTrue();
     }
 }

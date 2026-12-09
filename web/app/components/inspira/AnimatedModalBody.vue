@@ -63,6 +63,7 @@ const closeIfOutside = (event: Event) => {
   const target = event.target as Node | null;
   if (!target) return;
   if (el.contains(target)) return;
+  if (target instanceof Element && target.closest('[data-slot="select-content"], [data-slot="popover-content"]')) return;
   modal.closeModal();
 };
 

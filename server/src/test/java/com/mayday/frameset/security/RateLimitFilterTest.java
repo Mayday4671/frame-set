@@ -6,7 +6,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 限流过滤器单元测试：验证规则匹配、时间窗配额耗尽/重置及 X-Forwarded-For 防伪造策略。
+ * 限流过滤器单元测试：验证规则匹配、时间窗配额耗尽/重置、满容 Fail-Closed 及 X-Forwarded-For 右侧有效跳防伪造策略。
  */
 class RateLimitFilterTest {
 
@@ -32,15 +32,35 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void trustsForwardedHeaderOnlyFromLoopbackProxy() {
+    void trustsRightmostForwardedHopOnlyFromLoopbackProxy() {
         var fromProxy = new MockHttpServletRequest();
         fromProxy.setRemoteAddr("127.0.0.1");
-        fromProxy.addHeader("X-Forwarded-For", "203.0.113.5, 10.0.0.1");
+        // 最左侧为客户端可伪造值，最右侧为受信任本机反代追加/覆写的真实客户端 IP
+        fromProxy.addHeader("X-Forwarded-For", "1.1.1.1, 203.0.113.5");
         assertThat(RateLimitFilter.resolveClientIp(fromProxy)).isEqualTo("203.0.113.5");
+
+        var invalidForwarded = new MockHttpServletRequest();
+        invalidForwarded.setRemoteAddr("127.0.0.1");
+        invalidForwarded.addHeader("X-Forwarded-For", "spoofed-garbage-value");
+        assertThat(RateLimitFilter.resolveClientIp(invalidForwarded)).isEqualTo("127.0.0.1");
 
         var directExternal = new MockHttpServletRequest();
         directExternal.setRemoteAddr("198.51.100.7");
         directExternal.addHeader("X-Forwarded-For", "203.0.113.99");
         assertThat(RateLimitFilter.resolveClientIp(directExternal)).isEqualTo("198.51.100.7");
+    }
+
+    @Test
+    void failsClosedInsteadOfClearingBucketsWhenCapacityReached() {
+        var filter = new RateLimitFilter(null);
+        long t0 = 2_000_000L;
+        assertThat(filter.tryAcquire("k:hot-attacker", 1, t0)).isTrue();
+        assertThat(filter.tryAcquire("k:hot-attacker", 1, t0)).isFalse();
+        for (int i = 0; i < 10_000; i++) {
+            filter.tryAcquire("k:fill-" + i, 1, t0);
+        }
+        // 满容后严禁清空已有攻击者的限流计数，且新桶 Fail-Closed
+        assertThat(filter.tryAcquire("k:hot-attacker", 1, t0)).isFalse();
+        assertThat(filter.tryAcquire("k:brand-new", 1, t0)).isFalse();
     }
 }

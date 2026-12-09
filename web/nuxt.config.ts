@@ -37,6 +37,7 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     catalogApiBase: 'http://127.0.0.1:8080',
+    trustedProxyHops: 0,
   },
   routeRules: {
     '/**': {

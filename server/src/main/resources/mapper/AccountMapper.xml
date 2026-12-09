@@ -23,6 +23,10 @@
     WHERE id = #{id}
   </select>
 
+  <select id="lockUserForUpdate" resultType="long">
+    SELECT id FROM tbl_user_account WHERE id = #{id} FOR UPDATE
+  </select>
+
   <select id="findByEmail" resultType="com.mayday.frameset.account.AccountMapper$Account">
     <include refid="accountSelect"/>
     WHERE email = #{email}

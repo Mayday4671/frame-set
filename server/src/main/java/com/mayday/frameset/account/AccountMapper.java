@@ -56,6 +56,9 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
     /** 查询用户收藏的角色合成组合列表（按更新时间倒序，上限 100 条） */
     List<RecipeRow> listRecipes(@Param("id") long id);
 
+    /** 对指定用户行加悲观写锁，串行化单用户角色组合的并发写入与上限校验 */
+    Long lockUserForUpdate(@Param("id") long id);
+
     long countUsers(@Param("enabled") Boolean enabled, @Param("login") String login, @Param("q") String q);
 
     List<UserRow> listUsers(@Param("enabled") Boolean enabled, @Param("login") String login, @Param("q") String q,

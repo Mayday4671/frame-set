@@ -5,6 +5,7 @@ const validSlug = /^[a-z0-9-]{1,120}$/
 /**
  * 前台收藏同步 Composable。
  * 未登录时读写 localStorage（兼容旧版 key），登录后自动按每批 100 条把本地收藏合并入账号并清理已入库的本地项。
+ * 通过 `resyncNeeded` 排队标记避免并发切号/登录时丢弃同步请求造成属主锁死。
  */
 export function useFavorites() {
   const slugs = useState<string[]>('favorite-slugs', () => [])
@@ -12,6 +13,7 @@ export function useFavorites() {
   const owner = useState<number | null>('favorite-owner', () => null)
   const ready = useState('favorites-ready', () => false)
   const busy = useState('favorites-busy', () => false)
+  const resyncNeeded = useState('favorites-resync-needed', () => false)
   const problem = useState('favorites-problem', () => '')
   const { user, sessionKnown, check, mutate } = useUserAuth()
 
@@ -44,9 +46,13 @@ export function useFavorites() {
 
   /**
    * 同步当前会话与收藏列表：切换登录账号或退出时自动重置内存态并执行访客收藏合并。
+   * 若同步进行中再次触发，会标记并在本轮结束后自动补跑一轮。
    */
   async function sync() {
-    if (busy.value) return
+    if (busy.value) {
+      resyncNeeded.value = true
+      return
+    }
     busy.value = true
     ready.value = false
     problem.value = ''
@@ -79,6 +85,10 @@ export function useFavorites() {
     } finally {
       ready.value = sessionKnown.value
       busy.value = false
+      if (resyncNeeded.value) {
+        resyncNeeded.value = false
+        void sync()
+      }
     }
   }
 
@@ -86,9 +96,12 @@ export function useFavorites() {
    * 切换单件作品收藏状态，或不传 slug 时清空全部收藏。
    */
   async function update(slug?: string) {
-    if (!ready.value || busy.value) return false
+    if (busy.value) return false
+    if (!ready.value || (user.value?.id ?? null) !== owner.value) {
+      await sync()
+    }
     const id = user.value?.id ?? null
-    if (id !== owner.value) return false
+    if (!ready.value || busy.value || id !== owner.value) return false
     const current = id === null ? readGuest() : slugs.value
     const removing = slug === undefined || current.includes(slug)
     const next = slug === undefined ? [] : removing ? current.filter(item => item !== slug) : [slug, ...current]
@@ -109,6 +122,10 @@ export function useFavorites() {
       return false
     } finally {
       busy.value = false
+      if (resyncNeeded.value) {
+        resyncNeeded.value = false
+        void sync()
+      }
     }
   }
 

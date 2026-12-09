@@ -35,6 +35,8 @@ export function useReferenceFavorites() {
   const owner = useState<number | null>('reference-favorite-owner', () => null)
   const ready = useState('reference-favorites-ready', () => false)
   const busy = useState('reference-favorites-busy', () => false)
+  const resyncNeeded = useState('reference-favorites-resync-needed', () => false)
+  const resyncCheckSession = useState('reference-favorites-resync-check', () => false)
   const problem = useState('reference-favorites-problem', () => '')
   const { user, sessionKnown, check, mutate } = useUserAuth()
 
@@ -138,12 +140,35 @@ export function useReferenceFavorites() {
     }
   }
 
+  /** 若同步期间曾触发切号或登录刷新，释放锁后立即补跑最新同步 */
+  function flushPendingResync() {
+    if (!resyncNeeded.value) return
+    const shouldCheck = resyncCheckSession.value
+    resyncNeeded.value = false
+    resyncCheckSession.value = false
+    void sync(shouldCheck)
+  }
+
+  /** 写操作前确保已完成同步且属主一致，避免切号竞态造成长期静默失效 */
+  async function ensureOwnerSynced(): Promise<boolean> {
+    if (busy.value) return false
+    if (!ready.value || (user.value?.id ?? null) !== owner.value) {
+      await sync(false)
+    }
+    return ready.value && !busy.value && (user.value?.id ?? null) === owner.value
+  }
+
   /**
    * 同步参考收藏与角色组合：未登录读取本地存储；登录后分批合并本地记录至云端并拉取最新账号数据。
+   * 若同步进行中再次触发，会记录并在本轮结束后自动补跑，避免切号后属主错位锁死。
    * @param checkSession 是否在同步前先刷新一次登录态（默认 true）
    */
   async function sync(checkSession = true) {
-    if (busy.value) return
+    if (busy.value) {
+      resyncNeeded.value = true
+      resyncCheckSession.value = resyncCheckSession.value || checkSession
+      return
+    }
     busy.value = true
     ready.value = false
     problem.value = ''
@@ -213,6 +238,7 @@ export function useReferenceFavorites() {
     } finally {
       ready.value = sessionKnown.value
       busy.value = false
+      flushPendingResync()
     }
   }
 
@@ -238,9 +264,8 @@ export function useReferenceFavorites() {
    * @returns `'added'` 表示新增收藏，`'removed'` 表示取消收藏，`false` 表示当前忙或请求失败
    */
   async function toggleReference(item: Pick<ReferenceItem, 'id' | 'library'>, imageUrl?: string | null): Promise<'added' | 'removed' | false> {
-    if (!ready.value || busy.value) return false
+    if (!await ensureOwnerSynced()) return false
     const id = user.value?.id ?? null
-    if (id !== owner.value) return false
     const current = id === null ? readGuestItems() : items.value
     const removing = current.some(entry => entry.itemId === item.id)
     const entry: ReferenceFavorite = {
@@ -270,14 +295,14 @@ export function useReferenceFavorites() {
       return false
     } finally {
       busy.value = false
+      flushPendingResync()
     }
   }
 
   /** 清空指定参考图库（或不传参数清空全部）的参考素材收藏 */
   async function clearReferences(library?: ReferenceLibrary) {
-    if (!ready.value || busy.value) return false
+    if (!await ensureOwnerSynced()) return false
     const id = user.value?.id ?? null
-    if (id !== owner.value) return false
     const current = id === null ? readGuestItems() : items.value
     const next = library ? current.filter(item => item.library !== library) : []
     busy.value = true
@@ -296,14 +321,14 @@ export function useReferenceFavorites() {
       return false
     } finally {
       busy.value = false
+      flushPendingResync()
     }
   }
 
   /** 保存当前角色合成组合（至少需包含 1 个参考槽位，上限保留最近 100 条） */
   async function saveRecipe(input: SaveCharacterRecipeInput): Promise<SavedCharacterRecipe | null> {
-    if (!ready.value || busy.value) return null
+    if (!await ensureOwnerSynced()) return null
     const id = user.value?.id ?? null
-    if (id !== owner.value) return null
     const name = input.name.trim().slice(0, 120)
     if (!name || (!input.portraitItemId && !input.costumeItemId && !input.poseItemId)) return null
     const payload = {
@@ -340,14 +365,14 @@ export function useReferenceFavorites() {
       return null
     } finally {
       busy.value = false
+      flushPendingResync()
     }
   }
 
   /** 删除单条已保存的角色合成组合 */
   async function deleteRecipe(recipeId: number) {
-    if (!ready.value || busy.value) return false
+    if (!await ensureOwnerSynced()) return false
     const id = user.value?.id ?? null
-    if (id !== owner.value) return false
     const next = (id === null ? readGuestRecipes() : recipes.value).filter(entry => entry.id !== recipeId)
     busy.value = true
     problem.value = ''
@@ -364,14 +389,14 @@ export function useReferenceFavorites() {
       return false
     } finally {
       busy.value = false
+      flushPendingResync()
     }
   }
 
   /** 清空全部已保存的角色合成组合 */
   async function clearRecipes() {
-    if (!ready.value || busy.value) return false
+    if (!await ensureOwnerSynced()) return false
     const id = user.value?.id ?? null
-    if (id !== owner.value) return false
     busy.value = true
     problem.value = ''
     try {
@@ -387,6 +412,7 @@ export function useReferenceFavorites() {
       return false
     } finally {
       busy.value = false
+      flushPendingResync()
     }
   }
 

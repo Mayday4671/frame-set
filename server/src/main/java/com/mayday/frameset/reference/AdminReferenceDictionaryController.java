@@ -13,7 +13,6 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,7 +26,6 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * 后台参考图库筛选字典管理接口，使用 MyBatis-Plus 维护各图库分组下的筛选项。
  */
-@Validated
 @RestController
 @RequestMapping("/api/admin/references/dictionary/{library}/{group}")
 class AdminReferenceDictionaryController {

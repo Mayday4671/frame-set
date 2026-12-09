@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -32,7 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 管理后台参考素材管理接口，支持分页检索、ZIP 清单导出、单条增改删、上下架切换与批量 JSON 导入。
  */
-@Validated
 @RestController
 @RequestMapping("/api/admin/references")
 class AdminReferenceController {

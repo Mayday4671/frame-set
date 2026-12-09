@@ -78,14 +78,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return null;
     }
 
+    /** 合法 IPv4/IPv6 字符校验，拒绝伪造注入或超长字符串 */
+    private static final java.util.regex.Pattern IP_PATTERN = java.util.regex.Pattern.compile("^[0-9a-fA-F:.]{2,45}$");
+
     /**
      * 尝试在 60 秒固定时间窗内扣减一次配额，超限时返回 {@code false}。
+     * 满容时先清理过期桶，若仍满载则采取 Fail-Closed 拒绝新桶，严禁清空已有计数防清桶绕过。
      */
     boolean tryAcquire(String bucketKey, int limit, long nowMillis) {
-        if (buckets.size() >= MAX_BUCKETS) {
+        WindowBucket current = buckets.get(bucketKey);
+        if (current == null && buckets.size() >= MAX_BUCKETS) {
             purgeExpired(nowMillis);
             if (buckets.size() >= MAX_BUCKETS) {
-                buckets.clear();
+                return false;
             }
         }
         WindowBucket bucket = buckets.compute(bucketKey, (key, existing) -> {
@@ -98,20 +103,34 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 安全解析客户端真实 IP：仅当直连来源为本机回环（本地 Nuxt SSR 代理）时信任 {@code X-Forwarded-For} 首跳地址。
+     * 安全解析客户端真实 IP：仅当直连来源为本机回环（本地 Nuxt SSR / Nginx 代理）时读取
+     * {@code X-Forwarded-For} 最右侧有效跳（标准反代追加到右侧，避免信任客户端可伪造的最左侧首跳）。
      */
     static String resolveClientIp(HttpServletRequest request) {
         String remote = request.getRemoteAddr();
         if ("127.0.0.1".equals(remote) || "::1".equals(remote) || "0:0:0:0:0:0:0:1".equals(remote)) {
             String forwarded = request.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {
-                String first = forwarded.split(",", 2)[0].strip();
-                if (!first.isEmpty() && first.length() <= 64) {
-                    return first;
+                String[] hops = forwarded.split(",");
+                for (int i = hops.length - 1; i >= 0; i--) {
+                    String candidate = normalizeIp(hops[i]);
+                    if (candidate != null) {
+                        return candidate;
+                    }
                 }
             }
         }
-        return remote == null || remote.isBlank() ? "unknown" : remote;
+        String normalizedRemote = normalizeIp(remote);
+        return normalizedRemote != null ? normalizedRemote : "unknown";
+    }
+
+    private static String normalizeIp(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.strip();
+        if (trimmed.regionMatches(true, 0, "::ffff:", 0, 7)) {
+            trimmed = trimmed.substring(7);
+        }
+        return IP_PATTERN.matcher(trimmed).matches() ? trimmed : null;
     }
 
     /**

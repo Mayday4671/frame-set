@@ -1,5 +1,5 @@
 import { useLocalStorage } from '@vueuse/core'
-import { imageProviderDefault, type ImageApiProfile, type ImageProvider, type ImageTransfer } from '#shared/utils/imageProviders'
+import { imageProviderDefault, isImageProvider, type ImageApiProfile, type ImageProvider, type ImageTransfer } from '#shared/utils/imageProviders'
 
 /**
  * 前端 API Key 暂存策略：
@@ -26,14 +26,23 @@ interface ImageApiSettings {
 const SESSION_KEYS_STORAGE = 'frameset-image-api-keys'
 type StoredKeys = Partial<Record<ImageProvider, { endpoint: string; key: string }>>
 
-/** 从当前标签页 sessionStorage 恢复各服务商已保存的 API 密钥 */
+/** 从当前标签页 sessionStorage 恢复各服务商已保存的 API 密钥（严格校验结构防损坏数据崩溃） */
 function readSessionKeys(): StoredKeys {
   if (!import.meta.client) return {}
   try {
     const raw = window.sessionStorage.getItem(SESSION_KEYS_STORAGE)
     if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed as StoredKeys : {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const safe: StoredKeys = {}
+    for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!isImageProvider(key) || !entry || typeof entry !== 'object') continue
+      const record = entry as { endpoint?: unknown; key?: unknown }
+      if (typeof record.endpoint === 'string' && typeof record.key === 'string') {
+        safe[key] = { endpoint: record.endpoint, key: record.key }
+      }
+    }
+    return safe
   } catch {
     return {}
   }
@@ -71,14 +80,20 @@ export function useImageApiConfig() {
   const keys = useState<StoredKeys>('frameset-image-api-keys', () => ({}))
   const keysHydrated = useState('frameset-image-api-keys-hydrated', () => false)
 
-  const provider = computed(() => stored.value.provider ?? (stored.value.endpoint ? 'openai' : 'gemini'))
+  const provider = computed<ImageProvider>(() => {
+    const raw = stored.value.provider
+    if (typeof raw === 'string' && isImageProvider(raw)) return raw
+    return stored.value.endpoint ? 'openai' : 'gemini'
+  })
   const profiles = computed(() => stored.value.profiles ?? (stored.value.endpoint
     ? { openai: { endpoint: stored.value.endpoint, model: stored.value.model ?? '' } } : {}))
   const transfer = computed(() => stored.value.transfer ?? 'url')
   const proxy = computed(() => stored.value.proxy ?? false)
   const keyPersistence = computed<ImageApiKeyPersistence>(() => stored.value.keyPersistence === 'memory' ? 'memory' : 'session')
 
-  if (import.meta.client && !keysHydrated.value) {
+  // 与 useLocalStorage({ initOnMounted: true }) 保持水合时序一致，避免 SSR 与首屏客户端水合不匹配。
+  onMounted(() => {
+    if (keysHydrated.value) return
     keysHydrated.value = true
     const initialMode = readInitialPersistence()
     if (initialMode === 'memory') {
@@ -88,22 +103,23 @@ export function useImageApiConfig() {
       if (Object.keys(restored).length) keys.value = { ...restored, ...keys.value }
       else if (Object.keys(keys.value).length) writeSessionKeys(keys.value, 'session')
     }
-  }
+  })
 
   /** 当前会话内已填写密钥的服务商数量 */
   const savedKeyCount = computed(() =>
-    Object.values(keys.value).filter(entry => Boolean(entry?.key?.trim())).length,
+    Object.values(keys.value).filter(entry => typeof entry?.key === 'string' && Boolean(entry.key.trim())).length,
   )
 
   /** 按服务商与接口地址匹配读取当前会话内的 API 密钥（切换地址后不会误用旧密钥） */
   function keyFor(type: ImageProvider, endpoint: string) {
     const config = keys.value[type]
-    return config?.endpoint === endpoint ? config.key : ''
+    return config?.endpoint === endpoint && typeof config.key === 'string' ? config.key : ''
   }
 
   /** 读取指定服务商的合并配置（用户自定义值覆盖内置默认值） */
   function profileFor(type: ImageProvider) {
-    return { ...imageProviderDefault(type), ...profiles.value[type] }
+    const fallback = isImageProvider(type) ? type : 'gemini'
+    return { ...imageProviderDefault(fallback), ...profiles.value[fallback] }
   }
 
   /** 切换密钥暂存策略：切为纯内存模式时立即清除 sessionStorage 中的残留副本 */

@@ -1,10 +1,6 @@
 package com.mayday.frameset.account;
 
-import java.net.URI;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,7 +17,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -36,30 +31,30 @@ import com.mayday.frameset.setting.SystemSettings;
  * 前台用户账号与跨设备收藏 REST 接口。
  * <p>涵盖会话探测、CSRF 令牌下发、邮箱密码注册登录、个人资料/头像维护，以及作品案例、参考素材与角色组合收藏的增删合并。</p>
  */
-@Validated
 @RestController
 @RequestMapping("/api/account")
 class AccountController {
     private static final String SLUG = "[a-z0-9-]{1,120}";
     private static final String LIBRARY = "pose|costume|portrait";
     private static final String STYLE_KEY = "realistic|cinematic|anime|render-3d|watercolor";
-    private static final int MAX_RECIPES_PER_USER = 100;
     private final Accounts accounts;
     private final AccountSecurity security;
     private final AccountMapper mapper;
     private final SiteUserFavoriteMapper favoriteMapper;
     private final SiteUserCharacterRecipeMapper recipeMapper;
+    private final AccountRecipes accountRecipes;
     private final SystemSettings settings;
     private final SliderCaptchaService captcha;
 
     AccountController(Accounts accounts, AccountSecurity security, AccountMapper mapper,
                       SiteUserFavoriteMapper favoriteMapper, SiteUserCharacterRecipeMapper recipeMapper,
-                      SystemSettings settings, SliderCaptchaService captcha) {
+                      AccountRecipes accountRecipes, SystemSettings settings, SliderCaptchaService captcha) {
         this.accounts = accounts;
         this.security = security;
         this.mapper = mapper;
         this.favoriteMapper = favoriteMapper;
         this.recipeMapper = recipeMapper;
+        this.accountRecipes = accountRecipes;
         this.settings = settings;
         this.captcha = captcha;
     }
@@ -268,46 +263,17 @@ class AccountController {
     @ResponseStatus(HttpStatus.CREATED)
     AccountMapper.RecipeRow createRecipe(Authentication authentication, @PathVariable long userId,
                                          @Valid @RequestBody RecipeInput input) {
-        long ownerId = requireOwner(authentication, userId);
-        long count = recipeMapper.selectCount(Wrappers.<SiteUserCharacterRecipeEntity>lambdaQuery()
-                .eq(SiteUserCharacterRecipeEntity::getUserId, ownerId));
-        if (count >= MAX_RECIPES_PER_USER) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "最多只能保存 100 组角色组合，请先清理旧组合");
-        }
-        var entity = buildRecipeEntity(ownerId, input);
-        if (entity == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请至少保留一项已发布的参考素材");
-        }
-        recipeMapper.insert(entity);
-        var created = recipeMapper.selectById(entity.getId());
-        return toRecipeRow(created);
+        return accountRecipes.create(requireOwner(authentication, userId), input);
     }
 
     /**
-     * 将访客本地收藏的角色组合合并入当前账号（按名称、槽位与画风去重，并受单用户 100 组上限保护）。
+     * 将访客本地收藏的角色组合合并入当前账号（事务加锁保护，按名称、槽位与画风去重并受单用户 100 组上限保护）。
      */
     @PostMapping("/{userId}/recipes/merge")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void mergeRecipes(Authentication authentication, @PathVariable long userId,
                       @Valid @RequestBody RecipeBatch batch) {
-        long ownerId = requireOwner(authentication, userId);
-        var existing = new ArrayList<>(mapper.listRecipes(ownerId));
-        for (var input : batch.recipes()) {
-            if (existing.size() >= MAX_RECIPES_PER_USER) break;
-            var entity = buildRecipeEntity(ownerId, input);
-            if (entity == null) continue;
-            boolean duplicate = existing.stream().anyMatch(row ->
-                    Objects.equals(row.name(), entity.getName())
-                            && Objects.equals(row.portraitItemId(), entity.getPortraitItemId())
-                            && Objects.equals(row.costumeItemId(), entity.getCostumeItemId())
-                            && Objects.equals(row.poseItemId(), entity.getPoseItemId())
-                            && Objects.equals(row.styleKey(), entity.getStyleKey())
-                            && Objects.equals(row.customPrompt(), entity.getCustomPrompt()));
-            if (!duplicate) {
-                recipeMapper.insert(entity);
-                existing.add(toRecipeRow(entity));
-            }
-        }
+        accountRecipes.merge(requireOwner(authentication, userId), batch.recipes());
     }
 
     /**
@@ -332,73 +298,10 @@ class AccountController {
     }
 
     /**
-     * 校验三槽位参考素材的发布状态与图库归属并构造待入库组合实体；若全部槽位均无效则返回 {@code null}。
-     */
-    private SiteUserCharacterRecipeEntity buildRecipeEntity(long ownerId, RecipeInput input) {
-        Long portraitId = verifiedSlotId(input.portraitItemId(), "portrait");
-        Long costumeId = verifiedSlotId(input.costumeItemId(), "costume");
-        Long poseId = verifiedSlotId(input.poseItemId(), "pose");
-        if (portraitId == null && costumeId == null && poseId == null) return null;
-        var entity = new SiteUserCharacterRecipeEntity();
-        entity.setUserId(ownerId);
-        entity.setName(input.name().strip());
-        entity.setPortraitItemId(portraitId);
-        entity.setPortraitImageUrl(portraitId == null ? null : sanitizeImageUrl(input.portraitImageUrl()));
-        entity.setCostumeItemId(costumeId);
-        entity.setCostumeImageUrl(costumeId == null ? null : sanitizeImageUrl(input.costumeImageUrl()));
-        entity.setPoseItemId(poseId);
-        entity.setPoseImageUrl(poseId == null ? null : sanitizeImageUrl(input.poseImageUrl()));
-        entity.setStyleKey(input.styleKey() == null || input.styleKey().isBlank() ? "realistic" : input.styleKey());
-        entity.setCustomPrompt(blankToNull(input.customPrompt()));
-        return entity;
-    }
-
-    /** 校验槽位参考素材是否已发布且属于预期图库，不满足时返回 {@code null} */
-    private Long verifiedSlotId(Long itemId, String expectedLibrary) {
-        if (itemId == null) return null;
-        String library = mapper.findPublishedReferenceLibrary(itemId);
-        return expectedLibrary.equals(library) ? itemId : null;
-    }
-
-    /**
-     * 清洗可选的参考图链接：仅放行不含控制字符的 HTTP/HTTPS 公网地址或站内单斜杠相对路径，其余一律丢弃为 {@code null}。
+     * 清洗可选的参考图链接，统一委托给 {@link AccountRecipes#sanitizeImageUrl(String)}。
      */
     private static String sanitizeImageUrl(String value) {
-        String trimmed = blankToNull(value);
-        if (trimmed == null || trimmed.chars().anyMatch(ch -> Character.isISOControl(ch) || Character.isWhitespace(ch))) {
-            return null;
-        }
-        if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-            return trimmed;
-        }
-        try {
-            var uri = URI.create(trimmed);
-            if (uri.getHost() != null && uri.getUserInfo() == null
-                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
-                return trimmed;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // 非法 URL 格式统一忽略，回退由参考素材默认主图展示。
-        }
-        return null;
-    }
-
-    private static String blankToNull(String value) {
-        if (value == null) return null;
-        String trimmed = value.strip();
-        return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private static AccountMapper.RecipeRow toRecipeRow(SiteUserCharacterRecipeEntity entity) {
-        LocalDateTime now = LocalDateTime.now();
-        return new AccountMapper.RecipeRow(
-                entity.getId(), entity.getName(),
-                entity.getPortraitItemId(), entity.getPortraitImageUrl(),
-                entity.getCostumeItemId(), entity.getCostumeImageUrl(),
-                entity.getPoseItemId(), entity.getPoseImageUrl(),
-                entity.getStyleKey(), entity.getCustomPrompt(),
-                entity.getCreatedAt() == null ? now : entity.getCreatedAt(),
-                entity.getUpdatedAt() == null ? now : entity.getUpdatedAt());
+        return AccountRecipes.sanitizeImageUrl(value);
     }
 
     private long requireOwner(Authentication authentication, long userId) {
