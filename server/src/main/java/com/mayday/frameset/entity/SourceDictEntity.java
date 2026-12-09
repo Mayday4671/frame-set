@@ -12,9 +12,13 @@ import lombok.Data;
 @TableName("source_dict")
 public class SourceDictEntity {
 
+    /** 来源唯一编码（主键） */
     @TableId(type = IdType.INPUT)
     private String slug;
+    /** 来源展示名称 */
     private String name;
+    /** 排序权重（越小越靠前） */
     private Integer sortOrder;
+    /** 是否启用 */
     private Boolean enabled;
 }

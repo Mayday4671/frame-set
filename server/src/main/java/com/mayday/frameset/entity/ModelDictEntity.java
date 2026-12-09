@@ -12,10 +12,15 @@ import lombok.Data;
 @TableName("model_dict")
 public class ModelDictEntity {
 
+    /** 模型主键 ID */
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 模型唯一编码 */
     private String slug;
+    /** 模型展示名称 */
     private String name;
+    /** 排序权重（越小越靠前） */
     private Integer sortOrder;
+    /** 是否启用 */
     private Boolean enabled;
 }

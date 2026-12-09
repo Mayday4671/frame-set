@@ -14,10 +14,15 @@ import lombok.Data;
 @TableName("admin_user")
 public class AdminUserEntity {
 
+    /** 管理员主键 ID */
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 管理员登录用户名（区分大小写） */
     private String username;
+    /** BCrypt 密码哈希 */
     private String passwordHash;
+    /** 账号是否启用 */
     private Boolean enabled;
+    /** 账号创建时间 */
     private LocalDateTime createdAt;
 }

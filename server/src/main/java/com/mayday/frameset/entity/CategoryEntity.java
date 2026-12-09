@@ -12,10 +12,15 @@ import lombok.Data;
 @TableName("category")
 public class CategoryEntity {
 
+    /** 分类主键 ID */
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 分类唯一编码（URL/筛选标识） */
     private String slug;
+    /** 分类中文展示名称 */
     private String name;
+    /** 排序权重（越小越靠前） */
     private Integer sortOrder;
+    /** 是否启用 */
     private Boolean enabled;
 }

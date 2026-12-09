@@ -12,7 +12,10 @@ import lombok.Data;
 @TableName("site_user_favorite")
 public class SiteUserFavoriteEntity {
 
+    /** 用户 ID（关联 site_user.id） */
     private Long userId;
+    /** 收藏的作品案例 ID（关联 prompt_case.id） */
     private Long caseId;
+    /** 收藏时间 */
     private LocalDateTime savedAt;
 }

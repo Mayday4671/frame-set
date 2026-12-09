@@ -12,10 +12,15 @@ import lombok.Data;
 @TableName("tag")
 public class TagEntity {
 
+    /** 标签主键 ID */
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 标签唯一编码 */
     private String slug;
+    /** 标签展示名称 */
     private String name;
+    /** 排序权重（越小越靠前） */
     private Integer sortOrder;
+    /** 是否启用 */
     private Boolean enabled;
 }

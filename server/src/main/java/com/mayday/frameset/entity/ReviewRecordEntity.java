@@ -14,11 +14,17 @@ import lombok.Data;
 @TableName("review_record")
 public class ReviewRecordEntity {
 
+    /** 日志主键 ID */
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 关联案例 ID（关联 prompt_case.id） */
     private Long caseId;
+    /** 执行的操作动作（publish/withdraw 等） */
     private String action;
+    /** 操作备注说明 */
     private String note;
+    /** 执行操作的管理员用户名 */
     private String reviewedBy;
+    /** 操作发生时间 */
     private LocalDateTime createdAt;
 }

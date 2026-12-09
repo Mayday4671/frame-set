@@ -10,6 +10,8 @@ import lombok.Data;
 @TableName("prompt_case_tag")
 public class PromptCaseTagEntity {
 
+    /** 案例 ID（关联 prompt_case.id） */
     private Long caseId;
+    /** 标签 ID（关联 tag.id） */
     private Long tagId;
 }

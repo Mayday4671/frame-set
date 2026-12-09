@@ -12,8 +12,11 @@ import lombok.Data;
 @TableName("admin_auth_key")
 public class AdminAuthKeyEntity {
 
+    /** 固定单例主键（恒为 1） */
     @TableId(type = IdType.INPUT)
     private Integer id;
+    /** Access JWT HS256 签名密钥（32 字节随机数） */
     private byte[] signingKey;
+    /** Refresh Token HMAC-SHA256 派生密钥（32 字节随机数） */
     private byte[] refreshKey;
 }

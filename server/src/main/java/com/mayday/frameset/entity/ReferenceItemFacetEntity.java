@@ -10,6 +10,8 @@ import lombok.Data;
 @TableName("reference_item_facet")
 public class ReferenceItemFacetEntity {
 
+    /** 参考素材 ID（关联 reference_item.id） */
     private Long itemId;
+    /** 筛选字典 ID（关联 reference_facet.id） */
     private Long facetId;
 }
