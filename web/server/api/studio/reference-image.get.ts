@@ -18,8 +18,9 @@ export default defineEventHandler(async (event) => {
   try {
     response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
   } catch (error) {
-    console.error(`[studio/reference-image] fetch failed (${url.href}):`, error)
-    throw createError({ statusCode: 502 })
+    const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
+    console.error(`[studio/reference-image] fetch failed (${url.href}):`, error instanceof Error ? error.message : String(error))
+    throw createError({ statusCode: timedOut ? 504 : 502 })
   }
   const rawType = response.headers.get('content-type') ?? ''
   const mediaType = rawType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
@@ -32,21 +33,26 @@ export default defineEventHandler(async (event) => {
   const chunks: Uint8Array[] = []
   let length = 0
   const reader = response.body.getReader()
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    length += value.byteLength
-    if (length > limit) {
-      await reader.cancel()
-      throw createError({ statusCode: 413 })
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      length += value.byteLength
+      if (length > limit) {
+        await reader.cancel().catch(() => {})
+        throw createError({ statusCode: 413 })
+      }
+      chunks.push(value)
     }
-    chunks.push(value)
+  } catch (error) {
+    if (isError(error)) throw error
+    await reader.cancel().catch(() => {})
+    const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
+    console.error(`[studio/reference-image] stream read failed (${url.href}):`, error instanceof Error ? error.message : String(error))
+    throw createError({ statusCode: timedOut ? 504 : 502 })
+  } finally {
+    reader.releaseLock()
   }
-  const bytes = new Uint8Array(length)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
+  const bytes = Buffer.concat(chunks, length)
   return new Response(bytes, { headers: { 'content-type': mediaType, 'x-content-type-options': 'nosniff' } })
 })

@@ -44,10 +44,16 @@ final class AvatarImages {
                 reader.setInput(image, true, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
-                if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "头像宽高不能超过 4096 像素");
+                if (width < 1 || height < 1 || width > MAX_DIMENSION || height > MAX_DIMENSION) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "头像宽高需在 1 至 4096 像素之间");
                 }
-                return squareJpeg(reader.read(0));
+                // 按目标 384px 头像尺寸的 2 倍做读取期降采样，防止 4096×4096 高压缩 PNG 解码瞬间占用 64MB 堆内存。
+                int sample = Math.max(1, Math.min(width, height) / (AVATAR_SIZE * 2));
+                var param = reader.getDefaultReadParam();
+                if (sample > 1) {
+                    param.setSourceSubsampling(sample, sample, 0, 0);
+                }
+                return squareJpeg(reader.read(0, param));
             } finally {
                 reader.dispose();
             }

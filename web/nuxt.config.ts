@@ -9,9 +9,9 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*",
+  "img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:* http://[::1]:*",
   "font-src 'self' data:",
-  `connect-src 'self' https: http://127.0.0.1:* http://localhost:*${isDev ? ' ws://127.0.0.1:* ws://localhost:*' : ''}`,
+  `connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*${isDev ? ' ws://127.0.0.1:* ws://localhost:* ws://[::1]:*' : ''}`,
 ].join('; ')
 
 export default defineNuxtConfig({

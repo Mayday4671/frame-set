@@ -72,6 +72,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 default -> null;
             };
         }
+        if (HttpMethod.PUT.matches(method) && path.startsWith("/api/account/") && path.endsWith("/profile")) {
+            return new Rule("account-profile", 10);
+        }
         if (HttpMethod.GET.matches(method) && "/api/v1/captcha/slider".equals(path)) {
             return new Rule("captcha-issue", 30);
         }

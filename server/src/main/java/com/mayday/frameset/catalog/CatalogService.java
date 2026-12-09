@@ -80,6 +80,21 @@ class CatalogService {
         return new Facets(mapper.findCategories(), mapper.findModels(), mapper.findTags());
     }
 
+    /** 查询公开可用分类列表（独立单表聚合，避免重复查询模型与标签） */
+    List<Facet> categories() {
+        return mapper.findCategories();
+    }
+
+    /** 查询公开可用模型列表（独立单表聚合） */
+    List<Facet> models() {
+        return mapper.findModels();
+    }
+
+    /** 查询公开可用标签列表及关联案例数（独立单表聚合） */
+    List<TagFacet> tags() {
+        return mapper.findTags();
+    }
+
     /**
      * 按收藏 slug 列表查询仍公开可见的作品卡片。
      */

@@ -6,7 +6,7 @@ import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[] }>()
 defineEmits<{ preview: [ReferenceImage]; pick: [ReferenceImage] }>()
 const { slots } = useReferenceRecipe()
-const { isFavorited, ready: favReady, busy: favBusy, toggleReference } = useReferenceFavorites()
+const { isFavorited, ready: favReady, busy: favBusy, problem: favProblem, toggleReference } = useReferenceFavorites()
 const { add: notify } = useToastManager()
 const pickedImage = shallowRef<ReferenceImage>()
 const current = computed(() => pickedImage.value && props.related.includes(pickedImage.value) ? pickedImage.value : props.image)
@@ -18,6 +18,7 @@ async function toggleFavorite() {
   const result = await toggleReference(props.item, current.value.url)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+  else notify({ status: 'error', title: favProblem.value || '收藏操作失败，请重试' })
 }
 const facet = (group: string) => props.item.facets.find(value => value.group === group)?.label
 const leftBadge = computed(() => {

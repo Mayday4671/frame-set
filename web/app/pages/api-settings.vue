@@ -116,13 +116,13 @@ async function testConnection() {
   const endpoint = resolveEndpoint()
   if (!endpoint) return
   const controller = new AbortController()
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
   request = controller
   testing.value = true
   const model = encodeURIComponent(draft.value.model.trim())
   const type = active.value
   try {
-    const config = { provider: type, key: draft.value.key.trim(), proxy: serverProxy.value,
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) }
+    const config = { provider: type, key: draft.value.key.trim(), proxy: serverProxy.value, signal }
     const address = type === 'comfy' ? endpoint + '/system_stats'
       : type === 'pixai' ? endpoint + '/generation-model/' + model + '/size-config'
         : type === 'qwen' ? endpoint.replace(/\/api\/v1$/, '/compatible-mode/v1') + '/models'
@@ -136,12 +136,19 @@ async function testConnection() {
     }
     notify({ status: 'success', title: type === 'pixai' ? '模型可访问，密钥将在生成时验证' : '接口连接成功' })
   } catch (error) {
-    if (!controller.signal.aborted) notify({
-      status: 'error', title: error instanceof TypeError ? '连接失败，请检查地址和服务商的跨域设置' : error instanceof Error ? error.message : '连接失败',
-    })
+    if (!controller.signal.aborted) {
+      const message = signal.aborted
+        ? '连接测试超时，请检查接口地址与网络'
+        : error instanceof TypeError
+          ? '连接失败，请检查地址和服务商的跨域设置'
+          : error instanceof Error ? error.message : '连接失败'
+      notify({ status: 'error', title: message })
+    }
   } finally {
-    request = undefined
-    testing.value = false
+    if (request === controller) {
+      request = undefined
+      testing.value = false
+    }
   }
 }
 </script>

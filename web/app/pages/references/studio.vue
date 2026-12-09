@@ -52,6 +52,7 @@ const {
   recipes: savedRecipes,
   ready: favReady,
   busy: favBusy,
+  problem: favProblem,
   isFavorited,
   itemsByLibrary,
   toggleReference,
@@ -122,6 +123,26 @@ const { data: picked, status } = useLazyAsyncData('reference-studio-selection', 
   }))
   return entries.map(entry => entry.status === 'fulfilled' ? entry.value : null)
 }, { watch: [slots, safe] })
+
+// 同步后端真实 sensitive 标记回配方槽位，避免套用已存组合后切回安全模式时底部配方栏仍残留 18+ 缩略图。
+watch(picked, (items) => {
+  if (!items) return
+  let changed = false
+  const next = { ...slots.value }
+  studioLibraries.forEach((library, index) => {
+    const item = items[index]
+    const slot = next[library.key]
+    if (item && slot && slot.id === item.id && slot.sensitive !== item.sensitive) {
+      if (safe.value && item.sensitive) {
+        delete next[library.key]
+      } else {
+        next[library.key] = { ...slot, sensitive: item.sensitive }
+      }
+      changed = true
+    }
+  })
+  if (changed) slots.value = next
+})
 const sections = computed(() => studioLibraries.map((library, index) => {
   const slot = slots.value[library.key]
   const item = picked.value?.[index]
@@ -240,6 +261,7 @@ async function toggleSlotFavorite(item: ReferenceItem, imageUrl: string) {
   const result = await toggleReference(item, imageUrl)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+  else notify({ status: 'error', title: favProblem.value || '收藏操作失败，请重试' })
 }
 
 /** 从收藏弹窗选中单条参考素材并填入对应槽位 */

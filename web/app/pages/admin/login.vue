@@ -3,7 +3,7 @@ definePageMeta({ layout: 'admin' })
 useSeoMeta({ title: '管理员登录', robots: 'noindex' })
 
 const { login } = useAdminAuth()
-const { settings: publicSettings, refresh: refreshPublicSettings } = usePublicSettings()
+const { settings: publicSettings, ensureLoaded: ensurePublicSettings, refresh: refreshPublicSettings } = usePublicSettings()
 const captchaRef = ref<{ reset: () => void }>()
 const username = ref('')
 const password = ref('')
@@ -25,6 +25,7 @@ async function submit() {
     loginError.value = !account ? '请输入账号。' : '请输入密码。'
     return
   }
+  await ensurePublicSettings()
   if (captchaRequired.value && !captchaTicket.value) {
     loginError.value = '请先向右拖动滑块完成安全验证。'
     return
@@ -41,6 +42,7 @@ async function submit() {
       : status === 429
         ? '尝试次数过多，请稍后再试。'
         : adminErrorMessage(error, '暂时无法登录，请稍后重试。')
+    if (status === 400) void refreshPublicSettings()
     if (captchaRequired.value) {
       captchaTicket.value = ''
       captchaRef.value?.reset()

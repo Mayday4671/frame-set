@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 前台站点用户实体，对应 {@code tbl_user_account} 表。
@@ -20,6 +21,7 @@ public class SiteUserEntity {
     /** 归一化后的绑定邮箱（全局唯一） */
     private String email;
     /** BCrypt 密码哈希（仅 Google 登录用户可为空） */
+    @ToString.Exclude
     private String passwordHash;
     /** Google OIDC 账号唯一标识 sub */
     private String googleSubject;
@@ -34,6 +36,7 @@ public class SiteUserEntity {
     /** 用户个人简介 */
     private String bio;
     /** 重编码后的 384x384 自定义 JPEG 头像二进制数据 */
+    @ToString.Exclude
     private byte[] avatarBytes;
     /** 自定义头像版本号（用于刷新头像缓存） */
     private Long avatarVersion;

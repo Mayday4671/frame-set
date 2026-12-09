@@ -23,11 +23,11 @@ class SliderCaptchaServiceTest {
         Integer target = service.targetOffsetForTest(challenge.token());
         assertThat(target).isNotNull();
 
-        String ticket = service.verify(challenge.token(), target + 3, 450);
+        String ticket = service.verifyAt(challenge.token(), target + 3, 450, System.currentTimeMillis() + 500);
         assertThat(ticket).isNotBlank();
 
         // 同一 challenge 不可二次校验
-        assertThatThrownBy(() -> service.verify(challenge.token(), target, 450))
+        assertThatThrownBy(() -> service.verifyAt(challenge.token(), target, 450, System.currentTimeMillis() + 600))
                 .isInstanceOf(ResponseStatusException.class);
 
         // ticket 仅允许消费一次
@@ -41,7 +41,7 @@ class SliderCaptchaServiceTest {
         int target = service.targetOffsetForTest(challenge.token());
         int wrong = target > 150 ? 20 : 240;
 
-        assertThatThrownBy(() -> service.verify(challenge.token(), wrong, 500))
+        assertThatThrownBy(() -> service.verifyAt(challenge.token(), wrong, 500, System.currentTimeMillis() + 600))
                 .isInstanceOf(ResponseStatusException.class);
 
         // 失败一次后原挑战立即失效，无法继续枚举
@@ -49,11 +49,16 @@ class SliderCaptchaServiceTest {
     }
 
     @Test
-    void rejectsInhumanDragDuration() {
-        var challenge = service.createChallenge();
-        int target = service.targetOffsetForTest(challenge.token());
+    void rejectsInhumanDragDurationAndSpoofedServerElapsedTime() {
+        var c1 = service.createChallenge();
+        int target1 = service.targetOffsetForTest(c1.token());
+        assertThatThrownBy(() -> service.verifyAt(c1.token(), target1, 40, System.currentTimeMillis() + 500))
+                .isInstanceOf(ResponseStatusException.class);
 
-        assertThatThrownBy(() -> service.verify(challenge.token(), target, 40))
+        // 客户端伪造 500ms，但服务端签发后仅经过 10ms，应同样拦截
+        var c2 = service.createChallenge();
+        int target2 = service.targetOffsetForTest(c2.token());
+        assertThatThrownBy(() -> service.verifyAt(c2.token(), target2, 500, System.currentTimeMillis() + 10))
                 .isInstanceOf(ResponseStatusException.class);
     }
 }

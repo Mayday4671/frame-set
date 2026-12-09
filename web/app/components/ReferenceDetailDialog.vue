@@ -16,7 +16,7 @@ const current = computed(() => props.item.images[imageIndex.value] ?? props.item
 const isPose = computed(() => props.item.library === 'pose')
 const isCostume = computed(() => props.item.library === 'costume')
 const { add, slots } = useReferenceRecipe()
-const { isFavorited, ready: favReady, busy: favBusy, toggleReference } = useReferenceFavorites()
+const { isFavorited, ready: favReady, busy: favBusy, problem: favProblem, toggleReference } = useReferenceFavorites()
 const { add: notify } = useToastManager()
 const pixelSize = ref({ width: 0, height: 0 })
 const openingImage = current.value
@@ -64,6 +64,7 @@ async function toggleFavorite() {
   const result = await toggleReference(props.item, current.value.url)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+  else notify({ status: 'error', title: favProblem.value || '收藏操作失败，请重试' })
 }
 
 /** 切换到指定视角参考图 */

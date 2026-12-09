@@ -19,7 +19,7 @@ const emit = defineEmits<{
 }>()
 
 const { safe, slots } = useReferenceRecipe()
-const { items, recipes, busy, itemsByLibrary, favoriteImageUrl, toggleReference, deleteRecipe } = useReferenceFavorites()
+const { items, recipes, busy, problem: favProblem, itemsByLibrary, favoriteImageUrl, toggleReference, deleteRecipe } = useReferenceFavorites()
 const { add: notify } = useToastManager()
 const activeTab = ref<StudioFavoritesTab>(props.initialTab ?? 'recipes')
 const searchQuery = ref('')
@@ -71,13 +71,14 @@ const neededIds = computed(() => {
 })
 
 const fetchKey = computed(() => `studio-saved-refs:${safe.value}:${neededIds.value.join(',')}`)
-const { data: resolvedItems, status } = useLazyAsyncData(fetchKey, async () => {
+const { data: resolvedItems, status, error: loadError, refresh: refreshSaved } = useLazyAsyncData(fetchKey, async (_app, { signal }) => {
   const ids = neededIds.value
   if (!ids.length) return [] as ReferenceItem[]
   const batches: Promise<ReferenceItem[]>[] = []
   for (let offset = 0; offset < ids.length; offset += 60) {
     batches.push($fetch<ReferenceItem[]>('/api/v1/references/saved', {
       query: { ids: ids.slice(offset, offset + 60).join(','), safe: safe.value },
+      signal,
     }))
   }
   return (await Promise.all(batches)).flat()
@@ -200,6 +201,7 @@ function chooseRecipe(recipe: SavedCharacterRecipe) {
 async function removeFavorite(item: ReferenceItem) {
   const result = await toggleReference(item)
   if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
+  else if (!result) notify({ status: 'error', title: favProblem.value || '取消收藏失败，请重试' })
 }
 
 /** 二次点击确认删除单条已保存的角色组合，防止误点直接删除 */
@@ -212,6 +214,7 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
   }
   resetDeleteConfirm()
   if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
+  else notify({ status: 'error', title: favProblem.value || '删除角色组合失败，请重试' })
 }
 </script>
 
@@ -259,6 +262,13 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
              class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           <ShadcnSkeleton v-for="idx in 8" :key="idx" class="aspect-[3/4] rounded-xl" aria-hidden="true" />
         </div>
+
+        <UiEmptyState v-else-if="loadError && neededIds.length && !resolvedItems.length" class="py-12" role="alert">
+          <Bookmark class="size-6" aria-hidden="true" />
+          <h3>收藏素材加载失败</h3>
+          <p class="text-xs text-muted-foreground">请检查网络连接后重试。</p>
+          <UiButton type="button" size="sm" variant="outline" @click="refreshSaved()">重新加载</UiButton>
+        </UiEmptyState>
 
         <!-- 已收藏角色组合 -->
         <template v-else-if="activeTab === 'recipes'">
@@ -311,6 +321,11 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
             <p class="text-xs text-muted-foreground">换个关键词试试，或清空搜索查看全部角色组合。</p>
             <UiButton type="button" size="sm" variant="outline" @click="searchQuery = ''">清空搜索</UiButton>
           </UiEmptyState>
+          <UiEmptyState v-else-if="itemsByLibrary(activeTab).length > 0" class="py-12">
+            <Bookmark class="size-6" aria-hidden="true" />
+            <h3>已收藏的{{ getReferenceLibrary(activeTab).short }}当前不可见</h3>
+            <p class="text-xs text-muted-foreground">这些素材可能已下架，或因已开启「安全模式」而被自动隐藏。</p>
+          </UiEmptyState>
           <UiEmptyState v-else class="py-12">
             <Bookmark class="size-6" aria-hidden="true" />
             <h3>还没有收藏的角色组合</h3>
@@ -362,6 +377,11 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
             <h3>没有匹配的收藏{{ getReferenceLibrary(activeTab).short }}</h3>
             <p class="text-xs text-muted-foreground">尝试其他标题关键词，或清空搜索查看全部收藏。</p>
             <UiButton type="button" size="sm" variant="outline" @click="searchQuery = ''">清空搜索</UiButton>
+          </UiEmptyState>
+          <UiEmptyState v-else-if="itemsByLibrary(activeTab).length > 0" class="py-12">
+            <Bookmark class="size-6" aria-hidden="true" />
+            <h3>已收藏的{{ getReferenceLibrary(activeTab).short }}当前不可见</h3>
+            <p class="text-xs text-muted-foreground">这些素材可能已下架，或因已开启「安全模式」而被自动隐藏。</p>
           </UiEmptyState>
           <UiEmptyState v-else class="py-12">
             <Bookmark class="size-6" aria-hidden="true" />

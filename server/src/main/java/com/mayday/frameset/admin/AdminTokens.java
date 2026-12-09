@@ -139,7 +139,14 @@ class AdminTokens {
         AdminAuthGrantMapper.Grant grant = grantMapper.lockGrant(token.id());
         Instant now = Instant.now();
         long nowMillis = now.toEpochMilli();
-        if (grant == null || !grant.enabled() || !grant.accepts(token.id(), token.generation(), nowMillis)) return false;
+        if (grant == null || !grant.enabled()) return false;
+        if (!grant.accepts(token.id(), token.generation(), nowMillis)) {
+            // 检测到超出 15 秒并发宽限期的旧代次 Refresh Token 重放，主动吊销整条授权防止盗用持久化。
+            if (token.generation() < grant.generation() && grant.previousValidUntil() <= nowMillis) {
+                grantMapper.deleteById(token.id());
+            }
+            return false;
+        }
 
         long generation = grant.generation();
         long previousValidUntil = grant.previousValidUntil();

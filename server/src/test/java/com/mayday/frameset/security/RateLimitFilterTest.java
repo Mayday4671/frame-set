@@ -15,6 +15,7 @@ class RateLimitFilterTest {
         assertThat(RateLimitFilter.matchRule("POST", "/api/admin/auth/login")).isNotNull();
         assertThat(RateLimitFilter.matchRule("POST", "/api/account/login")).isNotNull();
         assertThat(RateLimitFilter.matchRule("POST", "/api/account/register")).isNotNull();
+        assertThat(RateLimitFilter.matchRule("PUT", "/api/account/42/profile")).isNotNull();
         assertThat(RateLimitFilter.matchRule("POST", "/api/v1/feedback")).isNotNull();
         assertThat(RateLimitFilter.matchRule("GET", "/api/v1/captcha/slider")).isNotNull();
         assertThat(RateLimitFilter.matchRule("GET", "/api/v1/cases")).isNull();

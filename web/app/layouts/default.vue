@@ -18,6 +18,8 @@ const { user, sessionKnown } = useUserAuth()
 const accountLabel = computed(() => sessionKnown.value && !user.value ? '登录 / 注册' : '我的账号')
 const { show: showAccount } = useAccountDialog()
 const { problem, busy, sync } = useFavorites()
+const { problem: refProblem } = useReferenceFavorites()
+const syncProblem = computed(() => problem.value || refProblem.value)
 onMounted(sync)
 const { add: notify } = useToastManager()
 const preferences = { maxAge: 31_536_000, sameSite: 'lax' } as const
@@ -150,8 +152,8 @@ async function pickRandom() {
             :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage, 'site-content-studio': studioPage, 'min-[821px]:pb-3': route.path === '/prompts' }"
             tabindex="-1">
         <GallerySearch v-if="!galleryPage && !promptPage && !referencePage && !settingsPage" class="mb-4" />
-        <div v-if="problem && route.path !== '/favorites'" class="inline-status" role="alert">
-          {{ problem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
+        <div v-if="syncProblem && route.path !== '/favorites'" class="inline-status" role="alert">
+          {{ syncProblem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
         </div>
         <slot />
       </main>

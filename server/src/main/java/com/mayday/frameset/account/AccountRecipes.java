@@ -120,8 +120,9 @@ class AccountRecipes {
         }
         try {
             var uri = URI.create(trimmed);
-            if (uri.getHost() != null && uri.getUserInfo() == null
-                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+            String host = uri.getHost();
+            if (host != null && uri.getUserInfo() == null && "https".equalsIgnoreCase(uri.getScheme())
+                    && !"localhost".equalsIgnoreCase(host) && !host.startsWith("127.") && !host.equals("::1")) {
                 return trimmed;
             }
         } catch (IllegalArgumentException ignored) {

@@ -120,7 +120,7 @@ class CatalogController {
      */
     @GetMapping("/categories")
     ResponseEntity<List<Facet>> categories() {
-        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets().categories());
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.categories());
     }
 
     /**
@@ -128,7 +128,7 @@ class CatalogController {
      */
     @GetMapping("/models")
     ResponseEntity<List<Facet>> models() {
-        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets().models());
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.models());
     }
 
     /**
@@ -136,7 +136,7 @@ class CatalogController {
      */
     @GetMapping("/tags")
     ResponseEntity<List<TagFacet>> tags() {
-        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets().tags());
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.tags());
     }
 
     /**

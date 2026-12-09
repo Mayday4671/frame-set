@@ -6,7 +6,7 @@ const route = useRoute()
 const { open, googleError } = useAccountDialog()
 const { user, sessionKnown, checkFailed, googleEnabled, authenticate, logout } = useUserAuth()
 const { busy: syncing, problem: syncProblem, sync } = useFavorites()
-const { settings: publicSettings, refresh: refreshPublicSettings } = usePublicSettings()
+const { settings: publicSettings, ensureLoaded: ensurePublicSettings, refresh: refreshPublicSettings } = usePublicSettings()
 const captchaRef = ref<{ reset: () => void }>()
 const captchaTicket = ref('')
 const registering = ref(false)
@@ -39,6 +39,7 @@ function resetForm() {
 }
 
 watch(registering, () => {
+  googleError.value = null
   resetForm()
   if (captchaRequired.value) captchaRef.value?.reset()
 })
@@ -48,6 +49,7 @@ watch(open, (isOpen) => {
     resetForm()
     void refreshPublicSettings()
   } else {
+    googleError.value = null
     email.value = ''
     resetForm()
   }
@@ -66,6 +68,8 @@ function rememberGoogleReturn() {
 async function submit() {
   if (submitting.value || syncing.value) return
   problem.value = ''
+  googleError.value = null
+  await ensurePublicSettings()
   if (registering.value && password.value !== confirmation.value) {
     problem.value = '两次输入的密码不一致。'
     return
@@ -96,6 +100,7 @@ async function submit() {
       : status === 409 ? '此邮箱已注册，请切换到登录。'
         : status === 429 ? '尝试次数过多，请稍后再试。'
           : status === 400 ? (response.data?.detail || '请检查邮箱格式和密码长度。') : '操作失败，请重试。'
+    if (status === 400) void refreshPublicSettings()
     if (captchaRequired.value) {
       captchaTicket.value = ''
       captchaRef.value?.reset()

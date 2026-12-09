@@ -44,8 +44,8 @@ public class SliderCaptchaService {
     static final int TAB_RADIUS = 8;
     /** 拼图画布总宽/高（主体 + 凸耳 + 描边留白） */
     static final int PIECE_CANVAS = PIECE_BODY + TAB_RADIUS * 2 + 4;
-    /** 允许的对齐误差像素（±6px） */
-    static final int TOLERANCE_PX = 6;
+    /** 允许的对齐误差像素（±5px） */
+    static final int TOLERANCE_PX = 5;
 
     private static final long CHALLENGE_TTL_MS = Duration.ofMinutes(2).toMillis();
     private static final long TICKET_TTL_MS = Duration.ofMinutes(2).toMillis();
@@ -73,7 +73,7 @@ public class SliderCaptchaService {
         if (challenges.size() >= MAX_PENDING_ENTRIES) {
             purgeExpired();
             if (challenges.size() >= MAX_PENDING_ENTRIES) {
-                challenges.clear();
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "验证服务繁忙，请稍后再试");
             }
         }
         int targetX = 88 + random.nextInt(BG_WIDTH - PIECE_CANVAS - 104);
@@ -87,8 +87,9 @@ public class SliderCaptchaService {
         BufferedImage background = drawCutout(base, localShape, targetX, targetY);
 
         String token = UUID.randomUUID().toString();
-        long expiresAt = System.currentTimeMillis() + CHALLENGE_TTL_MS;
-        challenges.put(token, new PendingChallenge(targetX, expiresAt));
+        long createdAt = System.currentTimeMillis();
+        long expiresAt = createdAt + CHALLENGE_TTL_MS;
+        challenges.put(token, new PendingChallenge(targetX, createdAt, expiresAt));
 
         return new Challenge(
                 token,
@@ -102,18 +103,24 @@ public class SliderCaptchaService {
     }
 
     /**
-     * 校验用户拖动的滑块横坐标与拖动耗时；每次挑战单次消费，验证通过返回一次性 ticket。
+     * 校验用户拖动的滑块横坐标与拖动耗时；每次挑战单次消费，同时校验客户端声明耗时与服务端真实间隔。
      */
     public String verify(String token, int offsetX, long durationMs) {
+        return verifyAt(token, offsetX, durationMs, System.currentTimeMillis());
+    }
+
+    /** 包内可见校验入口，支持单元测试传入可控时间戳校验服务端真实耗时 */
+    String verifyAt(String token, int offsetX, long durationMs, long now) {
         if (token == null || token.isBlank()) {
             throw invalid("验证码已失效，请刷新滑块后重试");
         }
         PendingChallenge challenge = challenges.remove(token.strip());
-        long now = System.currentTimeMillis();
         if (challenge == null || challenge.expiresAt() < now) {
             throw invalid("滑块验证已过期，请重新拖动");
         }
-        if (durationMs < MIN_HUMAN_DURATION_MS || durationMs > MAX_HUMAN_DURATION_MS) {
+        long serverElapsed = now - challenge.createdAt();
+        if (durationMs < MIN_HUMAN_DURATION_MS || durationMs > MAX_HUMAN_DURATION_MS
+                || serverElapsed < MIN_HUMAN_DURATION_MS) {
             throw invalid("拖动行为异常，请重新拖动验证");
         }
         if (Math.abs(offsetX - challenge.targetX()) > TOLERANCE_PX) {
@@ -122,6 +129,9 @@ public class SliderCaptchaService {
         purgeExpiredIfNeeded();
         if (tickets.size() >= MAX_PENDING_ENTRIES) {
             purgeExpired();
+            if (tickets.size() >= MAX_PENDING_ENTRIES) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "验证服务繁忙，请稍后再试");
+            }
         }
         String ticket = UUID.randomUUID().toString();
         tickets.put(ticket, now + TICKET_TTL_MS);
@@ -280,7 +290,7 @@ public class SliderCaptchaService {
         return challenge == null ? null : challenge.targetX();
     }
 
-    private record PendingChallenge(int targetX, long expiresAt) {}
+    private record PendingChallenge(int targetX, long createdAt, long expiresAt) {}
 
     /** 下发给前端渲染的滑块拼图挑战对象（不含目标横坐标） */
     public record Challenge(

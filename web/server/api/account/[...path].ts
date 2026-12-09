@@ -2,14 +2,18 @@ import { prepareTrustedProxyHeaders, resolveUpstreamUrl } from '../../utils/upst
 
 /**
  * 前台账号接口同源代理（/api/account/**）。
- * 阻断路径穿越、覆写可信客户端 IP，并禁用自动跟随重定向（由浏览器直接处理 Google OAuth2 302 跳转）。
+ * 阻断路径穿越、覆写可信客户端 IP、禁用自动跟随重定向，并在 onResponse 中强制 no-store（头像读取除外）。
  */
 export default defineEventHandler((event) => {
-  const { url } = resolveUpstreamUrl(event, '/api/account')
+  const { url, pathname } = resolveUpstreamUrl(event, '/api/account')
   const headers = prepareTrustedProxyHeaders(event)
-  setResponseHeader(event, 'cache-control', 'no-store')
+  const isAvatarGet = event.method === 'GET' && /\/avatar$/.test(pathname)
+  if (!isAvatarGet) setResponseHeader(event, 'cache-control', 'no-store')
   return proxyRequest(event, url, {
     headers,
     fetchOptions: { redirect: 'manual' },
+    onResponse: (event) => {
+      if (!isAvatarGet) setResponseHeader(event, 'cache-control', 'no-store')
+    },
   })
 })
