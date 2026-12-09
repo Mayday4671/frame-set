@@ -54,10 +54,14 @@ const visibleGroups = computed(() => {
     .filter(group => activeGroup.value === 'all' || group.key === activeGroup.value)
     .map((group) => {
       if (!term) return group
+      const groupMatched = group.label.toLowerCase().includes(term) || group.description.toLowerCase().includes(term)
       const items = group.items.filter(item =>
         item.label.toLowerCase().includes(term)
         || item.key.toLowerCase().includes(term)
         || item.description.toLowerCase().includes(term))
+      if (group.key === 'ai') {
+        return groupMatched || items.length > 0 ? group : { ...group, items: [] }
+      }
       return { ...group, items }
     })
     .filter(group => group.items.length > 0)
@@ -141,7 +145,9 @@ async function saveSettings(groupKey?: string) {
     void refreshPublicSettings()
     notify({ status: 'success', title: `已保存 ${count} 项全局配置` })
   } catch (err) {
-    problem.value = adminErrorMessage(err, '保存全局配置失败，请检查参数后重试。')
+    const message = adminErrorMessage(err, '保存全局配置失败，请检查参数后重试。')
+    problem.value = ''
+    notify({ status: 'error', title: '保存全局配置失败', description: message, duration: 5500 })
   } finally {
     savingGroup.value = null
   }
@@ -184,10 +190,16 @@ async function saveSettings(groupKey?: string) {
       </UiButton>
     </AdminEmptyState>
     <div v-else class="grid gap-4">
-      <AdminSettingGroupCard v-for="group in visibleGroups" :key="group.key"
-                             :group="group" :values="draftValues" :busy="busy"
-                             :saving="savingGroup === group.key || savingGroup === '__all__'"
-                             @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
+      <template v-for="group in visibleGroups" :key="group.key">
+        <AdminAiOptimizerCard v-if="group.key === 'ai'"
+                              :group="group" :values="draftValues" :busy="busy"
+                              :saving="savingGroup === group.key || savingGroup === '__all__'"
+                              @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
+        <AdminSettingGroupCard v-else
+                               :group="group" :values="draftValues" :busy="busy"
+                               :saving="savingGroup === group.key || savingGroup === '__all__'"
+                               @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
+      </template>
     </div>
   </div>
 </template>

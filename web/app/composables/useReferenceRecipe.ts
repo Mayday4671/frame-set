@@ -1,7 +1,13 @@
 import type { ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
 import type { CharacterStyle } from '~/utils/characterPrompt'
+import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
 
-interface Selection { id: number; imageUrl: string; sensitive: boolean }
+interface Selection {
+  id: number
+  imageUrl: string
+  sensitive: boolean
+  local?: LocalReferenceUpload
+}
 type Recipe = Partial<Record<ReferenceLibrary, Selection>>
 
 /**
@@ -11,13 +17,36 @@ type Recipe = Partial<Record<ReferenceLibrary, Selection>>
 export function useReferenceRecipe() {
   const safe = useCookie<boolean>('frameset-reference-safe', { default: () => true, sameSite: 'lax', maxAge: 31_536_000 })
   const slots = useState<Recipe>('reference-recipe', () => ({}))
+  const baseImage = useState<LocalReferenceUpload | null>('reference-recipe-base-image', () => null)
+  const itemCache = useState<Record<number, ReferenceItem>>('reference-recipe-cache', () => ({}))
   const randomizing = useState('reference-recipe-randomizing', () => false)
   const pendingCustomPrompt = useState<string | null>('reference-recipe-pending-prompt', () => null)
+
+  /** 缓存完整参考素材对象，供合成台同步读取避免切换槽位时回退空态闪烁 */
+  function remember(item: ReferenceItem) {
+    if (itemCache.value[item.id] !== item) {
+      itemCache.value = { ...itemCache.value, [item.id]: item }
+    }
+  }
 
   /** 将指定参考素材及当前选中视角图放入对应图库槽位（安全模式下忽略敏感素材） */
   function add(item: ReferenceItem, imageUrl: string) {
     if (safe.value && item.sensitive) return
+    remember(item)
     slots.value = { ...slots.value, [item.library]: { id: item.id, imageUrl, sensitive: item.sensitive } }
+  }
+
+  /** 将本地上传图片放入指定槽位（人像 / 服装 / 姿势），仅驻留浏览器内存不上传站点服务器 */
+  function setLocalSlot(library: ReferenceLibrary, upload: LocalReferenceUpload) {
+    slots.value = {
+      ...slots.value,
+      [library]: { id: -Date.now(), imageUrl: upload.dataUrl, sensitive: false, local: upload },
+    }
+  }
+
+  /** 设置或清除用户自传的主图 / 底图（用于保留原图主体与场景，按槽位做局部替换） */
+  function setBaseImage(upload: LocalReferenceUpload | null) {
+    baseImage.value = upload
   }
 
   /** 从当前角色配方中移除指定图库的槽位 */
@@ -27,9 +56,10 @@ export function useReferenceRecipe() {
     slots.value = next
   }
 
-  /** 清空当前角色配方的全部槽位 */
+  /** 清空当前角色配方的全部槽位与主图 */
   function clear() {
     slots.value = {}
+    baseImage.value = null
   }
 
   /** 将已收藏的角色组合一键应用到当前合成台（同步恢复画风预设与自定义提示词） */
@@ -71,11 +101,20 @@ export function useReferenceRecipe() {
       })))
       if (safe.value !== initialSafety) return 0
       let count = 0
+      const nextSlots: Recipe = { ...slots.value }
+      const nextCache: Record<number, ReferenceItem> = { ...itemCache.value }
       for (const response of responses) {
         if (response.status === 'fulfilled' && response.value.images[0]) {
-          add(response.value, response.value.images[0].url)
+          const item = response.value
+          if (safe.value && item.sensitive) continue
+          nextCache[item.id] = item
+          nextSlots[item.library] = { id: item.id, imageUrl: item.images[0].url, sensitive: item.sensitive }
           count++
         }
+      }
+      if (count > 0) {
+        itemCache.value = nextCache
+        slots.value = nextSlots
       }
       return count
     } finally {
@@ -83,5 +122,8 @@ export function useReferenceRecipe() {
     }
   }
 
-  return { safe, slots, pendingCustomPrompt, setSafe, add, remove, clear, applySavedRecipe, randomizing, randomize }
+  return {
+    safe, slots, baseImage, itemCache, remember, pendingCustomPrompt,
+    setSafe, add, setLocalSlot, setBaseImage, remove, clear, applySavedRecipe, randomizing, randomize,
+  }
 }

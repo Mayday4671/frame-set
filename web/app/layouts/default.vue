@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, Bookmark, BookOpen, FileText, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
+import { Aperture, Bookmark, BookOpen, Bot, FileText, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
 import { NuxtLink } from '#components'
 import { useToastManager } from 'reka-ui'
 import type { Component } from 'vue'
@@ -30,6 +30,7 @@ const primaryLinks = [
   { label: '图库总览', to: '/', icon: LayoutGrid },
   { label: '纯提示词', to: '/prompts', icon: FileText },
   { ...referenceStudioLink, shortLabel: '合成台', icon: Sparkles },
+  { label: 'AI 娘化', shortLabel: 'AI 娘化', to: '/ai-niang', icon: Bot },
 ]
 const accountLinks = [
   { label: '我的收藏', to: '/favorites', icon: Bookmark },
@@ -62,6 +63,7 @@ const formatCount = new Intl.NumberFormat('zh-CN')
 
 const galleryPage = computed(() => isFilterableGalleryPath(route.path))
 const promptPage = computed(() => route.path === '/prompts' || route.path.startsWith('/prompts/'))
+const aiNiangPage = computed(() => route.path === '/ai-niang' || route.path.startsWith('/ai-niang/'))
 const referencePage = computed(() => route.path === '/references' || route.path.startsWith('/references/'))
 const referenceLibraryPage = computed(() => referenceLibraries.some(library => route.path === '/references/' + library.key))
 const settingsPage = computed(() => settingsLinks.some(entry => route.path === entry.to))
@@ -132,8 +134,8 @@ async function pickRandom() {
             <span class="site-action-label">{{ safe ? '安全模式' : '18+ 完整模式' }}</span>
           </UiButton>
           <UiButton v-if="referencePage" type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2" aria-label="随机搭配" title="随机搭配"
-                    :disabled="randomizing || generating" :aria-busy="randomizing" @click="pickRandom">
-            <Shuffle aria-hidden="true" /><span class="site-action-label">随机搭配</span>
+                    :disabled="generating" :aria-busy="randomizing" @click="pickRandom">
+            <Shuffle :class="{ 'animate-spin': randomizing }" aria-hidden="true" /><span class="site-action-label">随机搭配</span>
           </UiButton>
           <UiButton v-if="!studioPage" :to="referenceStudioLink.to" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
                     :aria-label="referenceStudioLink.label + (recipeCount ? `（已选 ${recipeCount}/3）` : '')" :title="referenceStudioLink.label">
@@ -151,7 +153,7 @@ async function pickRandom() {
       <main id="main-content" class="site-content"
             :class="{ 'site-content-gallery': galleryPage || referenceLibraryPage, 'site-content-settings': settingsPage, 'site-content-studio': studioPage, 'min-[821px]:pb-3': route.path === '/prompts' }"
             tabindex="-1">
-        <GallerySearch v-if="!galleryPage && !promptPage && !referencePage && !settingsPage" class="mb-4" />
+        <GallerySearch v-if="!galleryPage && !promptPage && !aiNiangPage && !referencePage && !settingsPage" class="mb-4" />
         <div v-if="syncProblem && route.path !== '/favorites'" class="inline-status" role="alert">
           {{ syncProblem }} <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="sync()">刷新收藏</UiButton>
         </div>

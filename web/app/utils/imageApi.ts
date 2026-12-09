@@ -26,10 +26,32 @@ function imageUrl(value: string) {
   return url
 }
 
+const LOCAL_DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/i
+
+/** 判断参考图地址是否为浏览器本地上传的受支持图片 Data URL */
+export function isLocalImageDataUrl(value: string) {
+  return LOCAL_DATA_URL_RE.test(value)
+}
+
+function decodeLocalImageBlob(value: string): Blob {
+  const match = LOCAL_DATA_URL_RE.exec(value)
+  if (!match) throw new Error('请选择 PNG、JPEG 或 WebP 格式的本地图片')
+  const mime = match[1]!.toLowerCase()
+  const base64 = match[2]!.replace(/\s+/g, '')
+  const binary = atob(base64)
+  if (binary.length > 15 * 1024 * 1024) {
+    throw new Error('请选择小于 15 MB 的 PNG、JPEG 或 WebP 参考图')
+  }
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
 /**
- * 读取参考图为 Blob（托管外链自动经由同源代理绕过 CORS），并校验图片类型与 15 MB 体积上限。
+ * 读取参考图为 Blob（支持本地上传 Data URL，托管外链自动经由同源代理绕过 CORS），并校验图片类型与 15 MB 体积上限。
  */
 export async function referenceImageBlob(value: string, signal: AbortSignal) {
+  if (isLocalImageDataUrl(value)) return decodeLocalImageBlob(value)
   const url = imageUrl(value)
   const current = new URL(window.location.href)
   const sameLocalApp = isLoopback(url) && isLoopback(current) && url.port === current.port
@@ -46,9 +68,13 @@ export async function referenceImageBlob(value: string, signal: AbortSignal) {
 }
 
 /**
- * 将参考图转为模型可消费的输入格式：允许直传公网 URL 时原样返回，否则读取为 Data URL（Base64）。
+ * 将参考图转为模型可消费的输入格式：本地 Data URL 直接返回，允许直传公网 URL 时原样返回，否则读取为 Data URL（Base64）。
  */
 export async function referenceImageInput(value: string, signal: AbortSignal, useFile = false) {
+  if (isLocalImageDataUrl(value)) {
+    decodeLocalImageBlob(value)
+    return value
+  }
   const url = imageUrl(value)
   if (!useFile && url.origin !== window.location.origin && !isLoopback(url)) return url.href
   const blob = await referenceImageBlob(value, signal)

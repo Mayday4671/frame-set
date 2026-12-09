@@ -1,5 +1,6 @@
 package com.mayday.frameset.setting;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -9,6 +10,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.mayday.frameset.entity.SystemSettingEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +27,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class SystemSettings {
 
+    private static final Logger log = LoggerFactory.getLogger(SystemSettings.class);
+
     /** 后台管理员登录滑块验证开关 */
     public static final String KEY_LOGIN_CAPTCHA_ADMIN = "security.login_captcha_admin";
     /** 前台用户登录与注册滑块验证开关 */
@@ -33,8 +38,22 @@ public class SystemSettings {
     /** 前台匿名问题反馈开关 */
     public static final String KEY_FEEDBACK_ENABLED = "security.feedback_enabled";
 
+    /** AI 提示词优化功能总开关 */
+    public static final String KEY_PROMPT_OPTIMIZE_ENABLED = "ai.prompt_optimize_enabled";
+    /** AI 提示词优化服务商标识 */
+    public static final String KEY_PROMPT_OPTIMIZE_PROVIDER = "ai.prompt_optimize_provider";
+    /** AI 提示词优化接口协议类型 */
+    public static final String KEY_PROMPT_OPTIMIZE_PROTOCOL = "ai.prompt_optimize_protocol";
+    /** AI 提示词优化自定义接口地址（留空使用厂家官方默认地址） */
+    public static final String KEY_PROMPT_OPTIMIZE_ENDPOINT = "ai.prompt_optimize_endpoint";
+    /** AI 提示词优化模型名称 */
+    public static final String KEY_PROMPT_OPTIMIZE_MODEL = "ai.prompt_optimize_model";
+    /** AI 提示词优化服务商 API Key（仅服务端使用，界面脱敏展示） */
+    public static final String KEY_PROMPT_OPTIMIZE_API_KEY = "ai.prompt_optimize_api_key";
+
     private static final List<GroupMeta> GROUPS = List.of(
-            new GroupMeta("security", "安全与访问控制", "控制登录滑块人机验证、接口限流及公开提交开关，保存后立即全局生效。")
+            new GroupMeta("security", "安全与访问控制", "控制登录滑块人机验证、接口限流及公开提交开关，保存后立即全局生效。"),
+            new GroupMeta("ai", "AI 提示词优化", "配置前台「AI 角色合成台」一键优化提示词所使用的 AI 厂家、接口地址、模型与 API Key；密钥仅保存在服务端，绝不向前端暴露。")
     );
 
     private static final List<SettingDefinition> DEFINITIONS = List.of(
@@ -57,7 +76,52 @@ public class SystemSettings {
                     KEY_FEEDBACK_ENABLED, "security",
                     "允许前台匿名提交问题反馈",
                     "关闭后将暂时禁止匿名访客提交作品问题反馈，用于应急防刷或维护期间止损。",
-                    true, true)
+                    true, true),
+            SettingDefinition.bool(
+                    KEY_PROMPT_OPTIMIZE_ENABLED, "ai",
+                    "启用 AI 提示词优化",
+                    "开启并填写下方模型与 API Key 后，前台合成台可使用「AI 优化」自动润色配方提示词。",
+                    false, false),
+            SettingDefinition.select(
+                    KEY_PROMPT_OPTIMIZE_PROVIDER, "ai",
+                    "AI 厂家 / 服务商",
+                    "选择用于优化提示词的大模型厂家；如使用第三方中转或自建 OpenAI 兼容接口，选择「OpenAI / 兼容接口」并在下方填入接口地址。",
+                    "openai", false,
+                    List.of(
+                            new SettingOption("openai", "OpenAI"),
+                            new SettingOption("openrouter", "OpenRouter"),
+                            new SettingOption("gemini", "Google Gemini"),
+                            new SettingOption("qwen", "阿里云百炼 (Qwen)"),
+                            new SettingOption("doubao", "字节火山方舟 (Doubao)"),
+                            new SettingOption("anthropic", "Anthropic Claude"),
+                            new SettingOption("custom", "自定义 OpenAI 兼容")
+                    )),
+            SettingDefinition.select(
+                    KEY_PROMPT_OPTIMIZE_PROTOCOL, "ai",
+                    "API 协议",
+                    "指定服务端调用上游模型时使用的接口协议格式，切换厂家时会自动匹配默认协议，也可按中转站实际协议手动调整。",
+                    "openai_chat", false,
+                    List.of(
+                            new SettingOption("openai_chat", "OpenAI Chat Completions"),
+                            new SettingOption("openai_responses", "OpenAI Responses API"),
+                            new SettingOption("anthropic_messages", "Anthropic Messages"),
+                            new SettingOption("gemini_generate", "Google Gemini (generateContent)")
+                    )),
+            SettingDefinition.string(
+                    KEY_PROMPT_OPTIMIZE_ENDPOINT, "ai",
+                    "自定义接口地址（可选）",
+                    "留空自动使用所选厂家的官方默认地址；填写自定义中转地址时需以 https:// 开头（例如 https://api.example.com/v1）。",
+                    "", false),
+            SettingDefinition.string(
+                    KEY_PROMPT_OPTIMIZE_MODEL, "ai",
+                    "模型名称",
+                    "推荐使用支持视觉理解的多模态模型，可结合参考图自动对齐姿势角度与穿搭细节（如 gpt-4o-mini、gpt-4o、gemini-2.5-flash、qwen-vl-max、doubao-1-5-vision-pro-32k-250115、claude-sonnet-4-5）。",
+                    "gpt-4o-mini", false),
+            SettingDefinition.secret(
+                    KEY_PROMPT_OPTIMIZE_API_KEY, "ai",
+                    "API Key 密钥",
+                    "由服务端调用上游 AI 接口时携带，后台仅以脱敏形式展示，绝不下发至前台浏览器。",
+                    "", false)
     );
 
     private static final Map<String, SettingDefinition> DEFINITION_BY_KEY = DEFINITIONS.stream()
@@ -91,6 +155,25 @@ public class SystemSettings {
     /** 是否允许前台提交问题反馈 */
     public boolean feedbackEnabled() {
         return getBoolean(KEY_FEEDBACK_ENABLED);
+    }
+
+    /** 是否已开启且完成 AI 提示词优化配置（开关打开、模型与密钥非空） */
+    public boolean promptOptimizeEnabled() {
+        return getBoolean(KEY_PROMPT_OPTIMIZE_ENABLED)
+                && !getString(KEY_PROMPT_OPTIMIZE_MODEL).isBlank()
+                && !getString(KEY_PROMPT_OPTIMIZE_API_KEY).isBlank();
+    }
+
+    /** 读取 AI 提示词优化的完整服务端配置快照（仅供服务端业务层使用） */
+    public PromptOptimizeConfig promptOptimizeConfig() {
+        return new PromptOptimizeConfig(
+                getBoolean(KEY_PROMPT_OPTIMIZE_ENABLED),
+                getString(KEY_PROMPT_OPTIMIZE_PROVIDER),
+                getString(KEY_PROMPT_OPTIMIZE_PROTOCOL),
+                getString(KEY_PROMPT_OPTIMIZE_ENDPOINT),
+                getString(KEY_PROMPT_OPTIMIZE_MODEL),
+                getString(KEY_PROMPT_OPTIMIZE_API_KEY)
+        );
     }
 
     /**
@@ -130,7 +213,8 @@ public class SystemSettings {
         return new PublicSettings(
                 adminLoginCaptchaEnabled(),
                 userLoginCaptchaEnabled(),
-                feedbackEnabled()
+                feedbackEnabled(),
+                promptOptimizeEnabled()
         );
     }
 
@@ -155,11 +239,21 @@ public class SystemSettings {
         if (values.size() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "单次最多更新 100 项配置");
         }
+        Map<String, SystemSettingEntity> existing = null;
         LocalDateTime now = LocalDateTime.now();
         for (var entry : values.entrySet()) {
             SettingDefinition def = DEFINITION_BY_KEY.get(entry.getKey());
             if (def == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "未知配置项：" + entry.getKey());
+            }
+            if (def.valueType() == ValueType.SECRET && entry.getValue() != null) {
+                if (existing == null) existing = loadRowsFromDb();
+                var currentRow = existing.get(def.key());
+                String currentRaw = currentRow == null || currentRow.getSettingValue() == null
+                        ? def.defaultValue() : currentRow.getSettingValue();
+                if (!currentRaw.isEmpty() && entry.getValue().strip().equals(maskSecret(currentRaw))) {
+                    continue;
+                }
             }
             String normalized = validateValue(def, entry.getValue());
             var entity = new SystemSettingEntity();
@@ -183,7 +277,8 @@ public class SystemSettings {
         }
         for (var def : DEFINITIONS) {
             var entity = stored.get(def.key());
-            String value = entity == null || entity.getSettingValue() == null ? def.defaultValue() : entity.getSettingValue();
+            String rawValue = entity == null || entity.getSettingValue() == null ? def.defaultValue() : entity.getSettingValue();
+            String displayValue = def.valueType() == ValueType.SECRET ? maskSecret(rawValue) : rawValue;
             byGroup.computeIfAbsent(def.group(), ignored -> new ArrayList<>())
                     .add(new SettingItemView(
                             def.key(),
@@ -191,7 +286,7 @@ public class SystemSettings {
                             def.label(),
                             def.description(),
                             def.valueType().name(),
-                            value,
+                            displayValue,
                             def.defaultValue(),
                             def.publicReadable(),
                             def.min(),
@@ -236,7 +331,7 @@ public class SystemSettings {
         if (raw == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "配置项不能为空：" + def.label());
         }
-        String trimmed = raw.strip();
+        String trimmed = stripInvisibleWhitespace(raw);
         return switch (def.valueType()) {
             case BOOLEAN -> {
                 if (!"true".equalsIgnoreCase(trimmed) && !"false".equalsIgnoreCase(trimmed)) {
@@ -267,9 +362,56 @@ public class SystemSettings {
                 if (trimmed.length() > 2000 || trimmed.chars().anyMatch(Character::isISOControl)) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, def.label() + " 包含非法字符或超出长度限制");
                 }
+                if (KEY_PROMPT_OPTIMIZE_ENDPOINT.equals(def.key()) && !trimmed.isEmpty()) {
+                    validateHttpsEndpoint(def.label(), trimmed);
+                }
+                yield trimmed;
+            }
+            case SECRET -> {
+                if (trimmed.length() > 512 || trimmed.chars().anyMatch(Character::isISOControl)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, def.label() + " 包含非法字符或超出长度限制");
+                }
                 yield trimmed;
             }
         };
+    }
+
+    /** 校验自定义上游接口地址格式，必须为不带凭据、查询串与片段的 HTTPS URL */
+    private static void validateHttpsEndpoint(String label, String url) {
+        final URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException ex) {
+            log.warn("Rejected endpoint value (URI syntax error): len={} value='{}'", url.length(), url);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " 格式无效，请填写合法的 https:// 地址");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            log.warn("Rejected endpoint value (scheme={}): len={} value='{}'", uri.getScheme(), url.length(), url);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    label + " 必须以 https:// 开头（当前识别到的协议：" + (uri.getScheme() == null ? "空" : uri.getScheme()) + "）");
+        }
+        if (uri.getHost() == null || uri.getHost().isBlank()) {
+            log.warn("Rejected endpoint value (missing host): len={} value='{}'", url.length(), url);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " 缺少合法域名（请检查 https:// 后是否包含完整主机名）");
+        }
+        if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
+            log.warn("Rejected endpoint value (userinfo/query/fragment present): len={} value='{}'", url.length(), url);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " 不能包含用户名密码、查询参数（?）或锚点（#）");
+        }
+    }
+
+    /** 对敏感密钥做脱敏展示，仅保留首尾少量字符供管理员辨识 */
+    public static String maskSecret(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String trimmed = stripInvisibleWhitespace(raw);
+        if (trimmed.length() <= 8) return "••••••••";
+        return trimmed.substring(0, 4) + "••••••••" + trimmed.substring(trimmed.length() - 4);
+    }
+
+    /** 清理首尾空白及复制粘贴时可能混入的零宽/方向控制/不间断空格等不可见字符 */
+    public static String stripInvisibleWhitespace(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[\\p{Cf}\\u00A0\\u2000-\\u200F\\u2028-\\u202F\\u205F\\u3000\\uFEFF]", "").strip();
     }
 
     /**
@@ -296,7 +438,7 @@ public class SystemSettings {
 
     /** 配置值类型枚举 */
     public enum ValueType {
-        BOOLEAN, INTEGER, STRING, SELECT
+        BOOLEAN, INTEGER, STRING, SELECT, SECRET
     }
 
     /** 下拉枚举配置项选项 */
@@ -323,6 +465,24 @@ public class SystemSettings {
             return new SettingDefinition(key, group, label, description, ValueType.BOOLEAN,
                     Boolean.toString(defaultValue), publicReadable, null, null, List.of());
         }
+
+        static SettingDefinition string(String key, String group, String label, String description,
+                                        String defaultValue, boolean publicReadable) {
+            return new SettingDefinition(key, group, label, description, ValueType.STRING,
+                    defaultValue, publicReadable, null, null, List.of());
+        }
+
+        static SettingDefinition secret(String key, String group, String label, String description,
+                                        String defaultValue, boolean publicReadable) {
+            return new SettingDefinition(key, group, label, description, ValueType.SECRET,
+                    defaultValue, publicReadable, null, null, List.of());
+        }
+
+        static SettingDefinition select(String key, String group, String label, String description,
+                                        String defaultValue, boolean publicReadable, List<SettingOption> options) {
+            return new SettingDefinition(key, group, label, description, ValueType.SELECT,
+                    defaultValue, publicReadable, null, null, options);
+        }
     }
 
     /** 后台配置页单条配置视图（含元数据、当前值及审计字段） */
@@ -345,5 +505,18 @@ public class SystemSettings {
     public record SettingGroupView(String key, String label, String description, List<SettingItemView> items) {}
 
     /** 前台公开可见的配置开关集合 */
-    public record PublicSettings(boolean loginCaptchaAdmin, boolean loginCaptchaUser, boolean feedbackEnabled) {}
+    public record PublicSettings(
+            boolean loginCaptchaAdmin,
+            boolean loginCaptchaUser,
+            boolean feedbackEnabled,
+            boolean promptOptimizeEnabled) {}
+
+    /** AI 提示词优化服务端内部配置快照 */
+    public record PromptOptimizeConfig(
+            boolean enabled,
+            String provider,
+            String protocol,
+            String endpoint,
+            String model,
+            String apiKey) {}
 }

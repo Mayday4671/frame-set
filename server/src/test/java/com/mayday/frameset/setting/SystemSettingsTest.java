@@ -29,6 +29,65 @@ class SystemSettingsTest {
         assertThat(settings.userLoginCaptchaEnabled()).isFalse();
         assertThat(settings.rateLimitEnabled()).isTrue();
         assertThat(settings.feedbackEnabled()).isTrue();
+        assertThat(settings.promptOptimizeEnabled()).isFalse();
+        assertThat(settings.publicSettings().promptOptimizeEnabled()).isFalse();
+    }
+
+    @Test
+    void masksSecretsInAdminViewAndRequiresApiKeyToEnablePromptOptimize() {
+        var mapper = mock(SystemSettingMapper.class);
+        var enabled = new SystemSettingEntity();
+        enabled.setSettingKey(SystemSettings.KEY_PROMPT_OPTIMIZE_ENABLED);
+        enabled.setSettingGroup("ai");
+        enabled.setValueType("BOOLEAN");
+        enabled.setSettingValue("true");
+
+        var apiKey = new SystemSettingEntity();
+        apiKey.setSettingKey(SystemSettings.KEY_PROMPT_OPTIMIZE_API_KEY);
+        apiKey.setSettingGroup("ai");
+        apiKey.setValueType("SECRET");
+        apiKey.setSettingValue("sk-proj-1234567890abcdef");
+
+        when(mapper.selectList(null)).thenReturn(List.of(enabled, apiKey));
+        var settings = new SystemSettings(mapper);
+
+        assertThat(settings.promptOptimizeEnabled()).isTrue();
+        assertThat(settings.publicSettings().promptOptimizeEnabled()).isTrue();
+        assertThat(settings.promptOptimizeConfig().apiKey()).isEqualTo("sk-proj-1234567890abcdef");
+
+        var aiGroup = settings.listGroups().stream().filter(g -> g.key().equals("ai")).findFirst().orElseThrow();
+        var keyItem = aiGroup.items().stream()
+                .filter(i -> i.key().equals(SystemSettings.KEY_PROMPT_OPTIMIZE_API_KEY))
+                .findFirst().orElseThrow();
+        assertThat(keyItem.value()).isEqualTo("sk-p••••••••cdef");
+        assertThat(keyItem.value()).doesNotContain("1234567890");
+    }
+
+    @Test
+    void rejectsNonHttpsPromptOptimizeEndpoint() {
+        var mapper = mock(SystemSettingMapper.class);
+        var settings = new SystemSettings(mapper);
+
+        assertThatThrownBy(() -> settings.update(Map.of(
+                SystemSettings.KEY_PROMPT_OPTIMIZE_ENDPOINT, "http://127.0.0.1:8080/v1"), "admin"))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void acceptsOpenRouterEndpointAndStripsInvisibleWhitespace() {
+        var mapper = mock(SystemSettingMapper.class);
+        when(mapper.selectList(null)).thenReturn(List.of());
+        when(mapper.upsertSetting(any(SystemSettingEntity.class))).thenReturn(1);
+        var settings = new SystemSettings(mapper);
+
+        var groups = settings.update(Map.of(
+                SystemSettings.KEY_PROMPT_OPTIMIZE_PROVIDER, "openrouter",
+                SystemSettings.KEY_PROMPT_OPTIMIZE_ENDPOINT, "\u200B\u200E\u00A0 https://openrouter.ai/api/v1 \uFEFF\u2060",
+                SystemSettings.KEY_PROMPT_OPTIMIZE_MODEL, "meta/muse-ember-1.1:free",
+                SystemSettings.KEY_PROMPT_OPTIMIZE_API_KEY, "sk-or-v1-1234567890abcdef"
+        ), "admin");
+
+        assertThat(groups).isNotEmpty();
     }
 
     @Test

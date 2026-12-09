@@ -32,7 +32,7 @@ class PublicSecurity {
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/v1/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/feedback", "/api/v1/captcha/slider/verify").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/feedback", "/api/v1/captcha/slider/verify", "/api/v1/studio/optimize-prompt").permitAll()
                         .anyRequest().denyAll())
                 .build();
     }

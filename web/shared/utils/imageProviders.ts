@@ -115,8 +115,14 @@ export function allowsImageApiProxy(provider: ImageProvider, url: URL, method: '
  * 校验参考图 URL 是否属于受信任的托管参考图库图片路径，用于限制服务端中转接口的抓取范围。
  */
 export function isHostedReferenceImage(url: URL) {
-  return url.origin === 'https://ai-pose-gallery.anhao.app'
-    && /^\/(?:img|thumbs)\/[A-Za-z0-9/_\-.]+\.(?:png|jpe?g|webp)$/i.test(url.pathname)
-    && !url.pathname.includes('..')
+  const validPath = !url.pathname.includes('..')
     && !url.username && !url.password && !url.search && !url.hash
+  if (!validPath) return false
+  if (url.origin === 'https://ai-pose-gallery.anhao.app') {
+    return /^\/(?:img|thumbs)\/[A-Za-z0-9/_\-.]+\.(?:png|jpe?g|webp)$/i.test(url.pathname)
+  }
+  if (url.origin === 'https://media.genderswapai.com') {
+    return /^\/(?:downloads\/)?public-media\/v1\/[A-Za-z0-9/_\-.]+\.(?:png|jpe?g|webp)$/i.test(url.pathname)
+  }
+  return false
 }

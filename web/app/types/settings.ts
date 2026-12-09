@@ -1,5 +1,5 @@
 /** 全局系统配置项支持的值类型 */
-export type SettingValueType = 'BOOLEAN' | 'INTEGER' | 'STRING' | 'SELECT'
+export type SettingValueType = 'BOOLEAN' | 'INTEGER' | 'STRING' | 'SELECT' | 'SECRET'
 
 /** 枚举型配置项的下拉选项 */
 export interface SettingOption {
@@ -59,6 +59,8 @@ export interface PublicSystemSettings {
   loginCaptchaUser: boolean
   /** 是否允许前台匿名提交问题反馈 */
   feedbackEnabled: boolean
+  /** 后台是否已开启并配置完成 AI 提示词优化功能 */
+  promptOptimizeEnabled: boolean
 }
 
 /** 服务端下发的拼图滑块挑战数据结构（不含目标 X 坐标） */

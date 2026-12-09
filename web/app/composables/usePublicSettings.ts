@@ -4,6 +4,7 @@ const defaultPublicSettings: PublicSystemSettings = {
   loginCaptchaAdmin: false,
   loginCaptchaUser: false,
   feedbackEnabled: true,
+  promptOptimizeEnabled: false,
 }
 
 /**
@@ -25,6 +26,7 @@ export function usePublicSettings() {
         loginCaptchaAdmin: data.loginCaptchaAdmin === true,
         loginCaptchaUser: data.loginCaptchaUser === true,
         feedbackEnabled: data.feedbackEnabled !== false,
+        promptOptimizeEnabled: data.promptOptimizeEnabled === true,
       }
       loaded.value = true
     } catch {

@@ -69,6 +69,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 case "/api/account/register" -> new Rule("user-register", 8);
                 case "/api/v1/feedback" -> new Rule("feedback", 6);
                 case "/api/v1/captcha/slider/verify" -> new Rule("captcha-verify", 30);
+                case "/api/v1/studio/optimize-prompt" -> new Rule("studio-optimize-prompt", 15);
                 default -> null;
             };
         }

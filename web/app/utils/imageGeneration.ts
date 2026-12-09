@@ -1,8 +1,10 @@
 import type { ImageApiProfile, ImageTransfer } from '#shared/utils/imageProviders'
 import type { ReferenceLibrary } from '~/types/reference'
 
+/** 合成台参考图角色（支持可选主图/底图 + 人像/服装/姿势三槽） */
+export type StudioReferenceRole = 'base' | ReferenceLibrary
 /** 单张参与合成的参考图输入 */
-interface ReferenceInput { library: ReferenceLibrary; url: string }
+interface ReferenceInput { library: StudioReferenceRole; url: string }
 type GenerationConnection = ImageApiTransport & ImageApiProfile & { transfer: ImageTransfer }
 type StandardImageResponse = { data?: { url?: string; b64_json?: string }[] }
 type PixAiTask = { id: string; status: string; outputs?: { mediaUrls?: string[] } }
@@ -58,7 +60,7 @@ async function generateComfy(config: GenerationConnection, prompt: string, refer
   let graph = json(parseComfyWorkflow(config.workflow ?? ''))
   const replacements = references.map(({ library, url }) => ({ token: json('{{' + library + '_image}}'), url, library }))
   if (!graph.includes(json('{{prompt}}')) || replacements.some(ref => !graph.includes(ref.token))) {
-    throw new Error('工作流需要 {{prompt}} 和已选图对应的 {{pose_image}}、{{costume_image}} 或 {{portrait_image}} 占位符。')
+    throw new Error('工作流需要 {{prompt}} 和已选图对应的 {{base_image}}、{{pose_image}}、{{costume_image}} 或 {{portrait_image}} 占位符。')
   }
   const files = await Promise.all(replacements.map(async ref => {
     const blob = await referenceImageBlob(ref.url, config.signal)
@@ -117,7 +119,8 @@ export async function generateProviderImage(config: GenerationConnection, prompt
   const { provider, endpoint, model, transfer, signal } = config
   if (provider === 'comfy') return await generateComfy(config, prompt, references)
   if (provider === 'pixai') return await generatePixAi(config, prompt, references)
-  if (provider === 'openai' && transfer === 'file') {
+  const hasLocalImage = references.some(ref => isLocalImageDataUrl(ref.url))
+  if (provider === 'openai' && (transfer === 'file' || hasLocalImage)) {
     const body = new FormData()
     body.set('model', model)
     body.set('prompt', prompt)

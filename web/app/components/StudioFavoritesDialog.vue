@@ -57,15 +57,17 @@ const tabOptions = computed(() => [
 const neededIds = computed(() => {
   if (!open.value) return []
   const ids = new Set<number>()
-  for (const item of items.value) ids.add(item.itemId)
+  for (const item of items.value) {
+    if (item.itemId > 0) ids.add(item.itemId)
+  }
   for (const recipe of recipes.value) {
-    if (recipe.portraitItemId) ids.add(recipe.portraitItemId)
-    if (recipe.costumeItemId) ids.add(recipe.costumeItemId)
-    if (recipe.poseItemId) ids.add(recipe.poseItemId)
+    if (recipe.portraitItemId && recipe.portraitItemId > 0) ids.add(recipe.portraitItemId)
+    if (recipe.costumeItemId && recipe.costumeItemId > 0) ids.add(recipe.costumeItemId)
+    if (recipe.poseItemId && recipe.poseItemId > 0) ids.add(recipe.poseItemId)
   }
   for (const library of characterReferenceOrder) {
-    const slotId = slots.value[library]?.id
-    if (slotId) ids.add(slotId)
+    const slot = slots.value[library]
+    if (slot && !slot.local && slot.id > 0) ids.add(slot.id)
   }
   return [...ids]
 })
@@ -130,14 +132,14 @@ const filteredRecipes = computed(() => {
 const assemblySlots = computed(() => characterReferenceOrder.map(library => {
   const meta = getReferenceLibrary(library)
   const slot = slots.value[library]
-  const resolved = slot ? byId.value.get(slot.id) : undefined
+  const resolved = slot && !slot.local ? byId.value.get(slot.id) : undefined
   const thumb = slot
-    ? (resolveThumb(slot.id, slot.imageUrl) || slot.imageUrl)
+    ? (slot.local?.dataUrl || resolveThumb(slot.id, slot.imageUrl) || slot.imageUrl)
     : null
   return {
     key: library,
     short: meta.short,
-    title: resolved?.title ?? (slot ? `已选${meta.short}` : `待选${meta.short}`),
+    title: slot?.local?.name ?? resolved?.title ?? (slot ? `已选${meta.short}` : `待选${meta.short}`),
     thumb,
     filled: Boolean(slot),
   }

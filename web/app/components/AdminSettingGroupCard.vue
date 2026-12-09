@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RotateCcw, Save } from '@lucide/vue'
+import { Eye, EyeOff, KeyRound, RotateCcw, Save } from '@lucide/vue'
 import { SwitchRoot, SwitchThumb } from 'reka-ui'
 import type { SystemSettingGroup, SystemSettingItem } from '~/types/settings'
 
@@ -49,8 +49,44 @@ function formatDefault(item: SystemSettingItem) {
   if (item.valueType === 'SELECT') {
     return item.options.find(option => option.value === item.defaultValue)?.label ?? item.defaultValue
   }
+  if (item.valueType === 'SECRET') return '未配置'
   return item.defaultValue || '空'
 }
+
+/** 记录处于「正在输入新密钥」或「明文预览」态的 SECRET 配置项 */
+const editingSecrets = reactive<Record<string, boolean>>({})
+const revealedSecrets = reactive<Record<string, boolean>>({})
+
+/** 判断敏感密钥项是否处于「已保存且未改动」的脱敏锁定视图 */
+function isMaskedSecretLocked(item: SystemSettingItem) {
+  return item.valueType === 'SECRET'
+    && Boolean(item.value)
+    && currentValue(item) === item.value
+    && !editingSecrets[item.key]
+}
+
+/** 进入密钥替换模式，清空草稿以便输入全新密钥 */
+function beginReplaceSecret(item: SystemSettingItem) {
+  editingSecrets[item.key] = true
+  revealedSecrets[item.key] = false
+  emit('update:value', item.key, '')
+}
+
+/** 取消密钥替换并还原为服务端脱敏展示态 */
+function cancelReplaceSecret(item: SystemSettingItem) {
+  editingSecrets[item.key] = false
+  revealedSecrets[item.key] = false
+  emit('update:value', item.key, item.value)
+}
+
+watch(() => props.group.items.map(item => `${item.key}:${item.value}`).join('|'), () => {
+  for (const item of props.group.items) {
+    if (item.valueType === 'SECRET' && currentValue(item) === item.value) {
+      editingSecrets[item.key] = false
+      revealedSecrets[item.key] = false
+    }
+  }
+})
 
 const dirtyItems = computed(() => props.group.items.filter(isDirty))
 const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
@@ -127,6 +163,49 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
                    :min="item.min ?? undefined" :max="item.max ?? undefined" :disabled="busy"
                    :model-value="currentValue(item)" class="w-32 text-right font-mono tabular-nums"
                    @update:model-value="emit('update:value', item.key, String($event))" />
+
+          <div v-else-if="item.valueType === 'SECRET'" class="flex flex-wrap items-center gap-2">
+            <template v-if="isMaskedSecretLocked(item)">
+              <span class="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 font-mono text-xs text-muted-foreground">
+                <KeyRound class="size-3.5 text-primary" aria-hidden="true" />
+                {{ item.value }}
+              </span>
+              <UiButton type="button" variant="outline" size="sm" :disabled="busy"
+                        @click="beginReplaceSecret(item)">
+                更换密钥
+              </UiButton>
+              <UiButton type="button" variant="ghost" size="sm" :disabled="busy"
+                        class="text-muted-foreground hover:text-destructive"
+                        @click="emit('update:value', item.key, '')">
+                清空
+              </UiButton>
+            </template>
+            <template v-else>
+              <div class="relative flex items-center">
+                <UiInput :id="`setting-${item.key}`"
+                         :type="revealedSecrets[item.key] ? 'text' : 'password'"
+                         autocomplete="new-password"
+                         :disabled="busy"
+                         maxlength="512"
+                         :placeholder="item.value ? '输入新密钥（留空保存将清空）' : '输入 API Key…'"
+                         :model-value="currentValue(item)"
+                         class="w-64 pr-9 font-mono text-xs"
+                         @update:model-value="emit('update:value', item.key, String($event))" />
+                <button type="button"
+                        class="absolute right-2 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                        :aria-label="revealedSecrets[item.key] ? '隐藏密钥' : '显示密钥'"
+                        :disabled="busy"
+                        @click="revealedSecrets[item.key] = !revealedSecrets[item.key]">
+                  <EyeOff v-if="revealedSecrets[item.key]" class="size-3.5" aria-hidden="true" />
+                  <Eye v-else class="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <UiButton v-if="item.value" type="button" variant="ghost" size="sm" :disabled="busy"
+                        @click="cancelReplaceSecret(item)">
+                取消
+              </UiButton>
+            </template>
+          </div>
 
           <UiInput v-else :id="`setting-${item.key}`" :disabled="busy" maxlength="2000"
                    :model-value="currentValue(item)" class="w-64"
