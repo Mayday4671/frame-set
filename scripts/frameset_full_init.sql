@@ -1,5 +1,5 @@
 -- =============================================================================
--- FrameSet（帧集）完整数据库初始化脚本（等效 V1 ~ V23 最终状态，开箱即用）
+-- FrameSet（帧集）完整数据库初始化脚本（等效 V1 ~ V25 最终状态，开箱即用）
 -- 适用数据库：MariaDB 11.x（推荐 11.8+） / MySQL 8.0+
 -- 字符集：utf8mb4 / utf8mb4_unicode_ci
 --
@@ -7,17 +7,18 @@
 --   方式一（命令行直接导入）：
 --     mariadb -h 127.0.0.1 -P 3307 -u root -p < scripts/frameset_full_init.sql
 --   方式二（Navicat / DataGrip / DBeaver）：
---     新建查询直接运行本文件即可（自动建库 frameset、建全量 24 张表并写入基础字典与密钥）。
+--     新建查询直接运行本文件即可（自动建库 frameset、建全量 27 张表并写入基础字典与密钥）。
 --
 -- 与后端 Flyway 配合说明：
 --   1. 若你启动 Spring Boot 让 Flyway 对空库自动建表，则无需手工执行本文件；
---   2. 若你已使用本文件手工完成建库，请在启动后端时配置以下任一方式避免 Flyway 重复跑 V1~V23：
---        - 方式 A（推荐，便于后续 V24+ 增量迁移）：
+--   2. 若你已使用本文件手工完成建库，请在启动后端时配置以下任一方式避免 Flyway 重复跑 V1~V25：
+--        - 方式 A（推荐，便于后续 V26+ 增量迁移）：
 --          SPRING_FLYWAY_BASELINE_ON_MIGRATE=true
---          SPRING_FLYWAY_BASELINE_VERSION=23
+--          SPRING_FLYWAY_BASELINE_VERSION=25
 --        - 方式 B（完全关闭 Flyway 自动迁移）：
 --          SPRING_FLYWAY_ENABLED=false
 --   3. 初始管理员账号由后端环境变量 FRAMESET_ADMIN_USERNAME / FRAMESET_ADMIN_PASSWORD 启动时自动引导创建。
+--   4. 如需同时导入「AI 娘化档案库」18 位角色 / 69 张设定图 / 29 篇二创素材，可接着执行 scripts/seed_ai_niang_data.sql。
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS frameset
@@ -34,7 +35,7 @@ SET NAMES utf8mb4;
 CREATE TABLE IF NOT EXISTS tbl_sys_config (
     setting_key VARCHAR(80) CHARACTER SET ascii NOT NULL COMMENT '配置项唯一键（主键）',
     setting_group VARCHAR(40) CHARACTER SET ascii NOT NULL COMMENT '所属配置分组标识',
-    value_type VARCHAR(16) CHARACTER SET ascii NOT NULL COMMENT '值类型（BOOLEAN/INTEGER/STRING/SELECT）',
+    value_type VARCHAR(16) CHARACTER SET ascii NOT NULL COMMENT '值类型（BOOLEAN/INTEGER/STRING/SELECT/SECRET）',
     setting_value TEXT NOT NULL COMMENT '持久化配置值',
     updated_by VARCHAR(48) NULL COMMENT '最近修改该配置项的管理员用户名',
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最近修改时间',
@@ -393,7 +394,75 @@ CREATE TABLE IF NOT EXISTS SPRING_SESSION_ATTRIBUTES (
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = 'Spring Session JDBC 会话属性键值对表';
 
 -- =============================================================================
--- 七、内置初始化数据（幂等写入，可重复执行）
+-- 七、AI 娘化专题域（tbl_ai_niang_*）
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS tbl_ai_niang_character (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '角色主键 ID',
+    slug VARCHAR(64) CHARACTER SET ascii NOT NULL COMMENT '角色唯一标识（如 claude / deepseek）',
+    name VARCHAR(120) NOT NULL COMMENT '角色中文名称',
+    tagline VARCHAR(240) NOT NULL DEFAULT '' COMMENT '一句话形象标签',
+    model_name VARCHAR(160) NOT NULL DEFAULT '' COMMENT '对应 AI 模型/产品名称',
+    model_vendor VARCHAR(120) NULL COMMENT '所属厂商',
+    aliases_json TEXT NULL COMMENT '别名列表 JSON 数组',
+    intro TEXT NULL COMMENT '角色简介',
+    note TEXT NULL COMMENT '补充说明',
+    appearance_features_json TEXT NULL COMMENT '外观特征标签 JSON 数组',
+    creator VARCHAR(160) NULL COMMENT '原作/立绘画师署名',
+    creator_license VARCHAR(160) NULL COMMENT '原作授权协议',
+    profile_url VARCHAR(2048) NULL COMMENT '角色档案来源页链接',
+    origin_links_json TEXT NULL COMMENT '原作出处链接 JSON 数组',
+    ref_item_id BIGINT NULL COMMENT '关联人像颜值库 tbl_ref_item.id（用于一键送入合成台）',
+    sort_order INT NOT NULL DEFAULT 0 COMMENT '排序权重（越小越靠前）',
+    published TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否公开展示（1=公开，0=下架）',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ai_niang_char_slug (slug),
+    KEY idx_ai_niang_char_sort (published, sort_order, id),
+    KEY idx_ai_niang_char_ref (ref_item_id)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = 'AI 娘化专题角色档案表';
+
+CREATE TABLE IF NOT EXISTS tbl_ai_niang_image (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '图片主键 ID',
+    character_id BIGINT NOT NULL COMMENT '所属角色 ID（tbl_ai_niang_character.id）',
+    variant VARCHAR(64) NOT NULL COMMENT '图片类型（立绘/三视图/设定图/壁纸等）',
+    title VARCHAR(200) NOT NULL COMMENT '图片标题',
+    url VARCHAR(2048) NOT NULL COMMENT '图片外链地址',
+    alt VARCHAR(200) NULL COMMENT '图片替代文本',
+    author VARCHAR(160) NULL COMMENT '画师署名',
+    license VARCHAR(160) NULL COMMENT '授权协议',
+    source_url VARCHAR(2048) NULL COMMENT '原图出处链接',
+    width INT NULL COMMENT '图片原始宽度（像素）',
+    height INT NULL COMMENT '图片原始高度（像素）',
+    content_type VARCHAR(64) NULL COMMENT 'MIME 类型',
+    bytes BIGINT NULL COMMENT '文件体积（字节）',
+    sort_order INT NOT NULL DEFAULT 0 COMMENT '角色内图片排序',
+    PRIMARY KEY (id),
+    KEY idx_ai_niang_image_char_sort (character_id, sort_order, id),
+    CONSTRAINT fk_ai_niang_image_char FOREIGN KEY (character_id) REFERENCES tbl_ai_niang_character(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = 'AI 娘化专题角色多图素材表';
+
+CREATE TABLE IF NOT EXISTS tbl_ai_niang_fanwork (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '二创作品主键 ID',
+    title VARCHAR(240) NOT NULL COMMENT '作品标题',
+    author VARCHAR(160) NULL COMMENT '创作者署名',
+    platform VARCHAR(64) NOT NULL COMMENT '发布平台（哔哩哔哩 / X）',
+    published_date VARCHAR(24) NULL COMMENT '发布日期（YYYY-MM-DD）',
+    url VARCHAR(2048) NOT NULL COMMENT '作品原始跳转链接',
+    url_hash CHAR(64) CHARACTER SET ascii NOT NULL COMMENT '链接 SHA-256 摘要（幂等去重键）',
+    collection_name VARCHAR(120) NULL COMMENT '所属二创合集名称',
+    sort_order INT NOT NULL DEFAULT 0 COMMENT '排序权重（越小越靠前）',
+    published TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否公开展示',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ai_niang_fanwork_hash (url_hash),
+    KEY idx_ai_niang_fanwork_sort (published, sort_order, id),
+    KEY idx_ai_niang_fanwork_collection (collection_name)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = 'AI 娘化专题二创作品合集表';
+
+-- =============================================================================
+-- 八、内置初始化数据（幂等写入，可重复执行）
 -- =============================================================================
 
 -- 1. 后台 JWT 与 Refresh Token 签名密钥（服务启动必需行，已存在时不覆盖）
@@ -407,7 +476,13 @@ VALUES
     ('security.login_captcha_admin', 'security', 'BOOLEAN', 'false'),
     ('security.login_captcha_user', 'security', 'BOOLEAN', 'false'),
     ('security.rate_limit_enabled', 'security', 'BOOLEAN', 'true'),
-    ('security.feedback_enabled', 'security', 'BOOLEAN', 'true')
+    ('security.feedback_enabled', 'security', 'BOOLEAN', 'true'),
+    ('ai.prompt_optimize_enabled', 'ai', 'BOOLEAN', 'false'),
+    ('ai.prompt_optimize_provider', 'ai', 'SELECT', 'openai'),
+    ('ai.prompt_optimize_protocol', 'ai', 'SELECT', 'openai_chat'),
+    ('ai.prompt_optimize_endpoint', 'ai', 'STRING', ''),
+    ('ai.prompt_optimize_model', 'ai', 'STRING', 'gpt-4o-mini'),
+    ('ai.prompt_optimize_api_key', 'ai', 'SECRET', '')
 ON DUPLICATE KEY UPDATE setting_key = setting_key;
 
 -- 3. 基础作品分类字典
@@ -620,6 +695,7 @@ VALUES
     ('costume', 'garment', 'item-fddceda4dff6', '婚服', 128, FALSE),
     ('portrait', 'type', 'front', '正脸参考', 1, FALSE),
     ('portrait', 'type', 'styled', '造型氛围', 2, FALSE),
+    ('portrait', 'type', 'ai-niang', 'AI 娘化', 3, FALSE),
     ('portrait', 'hair-length', 'short', '短发', 1, FALSE),
     ('portrait', 'hair-length', 'medium', '中发', 2, FALSE),
     ('portrait', 'hair-length', 'medium-long', '中长发', 3, FALSE),
