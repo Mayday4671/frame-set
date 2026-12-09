@@ -13,6 +13,7 @@ import {
   Maximize2,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Shuffle,
   Sparkles,
   Square,
@@ -56,7 +57,7 @@ const {
   saveRecipe,
 } = useReferenceFavorites()
 const studioLibraries = characterReferenceOrder.map(getReferenceLibrary)
-const { provider: savedProvider, profiles, profileFor, transfer, proxy, keyFor } = useImageApiConfig()
+const { provider: savedProvider, profiles, profileFor, transfer, proxy, keyPersistence, keyFor } = useImageApiConfig()
 const providerOverride = useState<ImageProvider | null>('reference-studio-provider', () => null)
 const modelOverrides = useState<Partial<Record<ImageProvider, string>>>('reference-studio-models', () => ({}))
 const activeProvider = computed(() => providerOverride.value ?? savedProvider.value)
@@ -615,10 +616,17 @@ function downloadGenerated() {
 
         <UiCard class="studio-section">
           <div class="studio-section-header">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <h2>模型与参数</h2>
               <UiBadge v-if="!apiReady" variant="outline" class="h-5 px-1.5 text-[11px] font-normal text-muted-foreground">未配置</UiBadge>
               <UiBadge v-else-if="missingKey" variant="outline" class="h-5 border-amber-500/40 px-1.5 text-[11px] font-normal text-amber-600 dark:text-amber-400">未填密钥</UiBadge>
+              <button v-else-if="activeProvider !== 'comfy'" type="button"
+                      class="studio-security-pill"
+                      :title="proxy ? '通过官方域名无日志代理转发，密钥绝不入库（点击管理密钥）' : '浏览器直连服务商官方接口，站点服务器不接触密钥（点击管理密钥）'"
+                      @click="openApiConfig">
+                <ShieldCheck class="size-3" aria-hidden="true" />
+                {{ keyPersistence === 'memory' ? '纯内存暂存' : (proxy ? '无日志代理 · 不入库' : '直连官方 · 仅存本地') }}
+              </button>
             </div>
             <UiButton type="button" size="sm"
                       :variant="!apiReady || missingKey ? 'secondary' : 'ghost'"

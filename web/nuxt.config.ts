@@ -1,5 +1,19 @@
 import tailwindcss from '@tailwindcss/vite'
 
+const isDev = process.env.NODE_ENV !== 'production'
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*",
+  "font-src 'self' data:",
+  `connect-src 'self' https: http://127.0.0.1:* http://localhost:*${isDev ? ' ws://127.0.0.1:* ws://localhost:*' : ''}`,
+].join('; ')
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-02',
   css: ['~/assets/css/main.css', '~/assets/css/admin-workspace.css', '~/assets/css/reference-gallery.css'],
@@ -27,6 +41,7 @@ export default defineNuxtConfig({
   routeRules: {
     '/**': {
       headers: {
+        'content-security-policy': contentSecurityPolicy,
         'x-frame-options': 'DENY',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'strict-origin-when-cross-origin',
@@ -34,6 +49,8 @@ export default defineNuxtConfig({
       },
     },
     '/account': { headers: { 'cache-control': 'no-store' } },
+    '/api-settings': { headers: { 'cache-control': 'no-store' } },
+    '/references/studio': { headers: { 'cache-control': 'no-store' } },
     '/admin/**': { headers: { 'cache-control': 'no-store' } },
     '/admin': { headers: { 'cache-control': 'no-store' } },
   },

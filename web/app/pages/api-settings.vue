@@ -10,7 +10,7 @@ import { imageProviderDefault, imageProviderModelOptions, imageProviders, isImag
  */
 useSeoMeta({ title: 'API 接口配置' })
 const route = useRoute()
-const { provider, transfer, proxy, profiles, profileFor, keyFor, save: storeSettings } = useImageApiConfig()
+const { provider, transfer, proxy, keyPersistence, profiles, profileFor, keyFor, save: storeSettings } = useImageApiConfig()
 const providers = Object.keys(imageProviders) as ImageProvider[]
 type Draft = ImageApiProfile & { key: string }
 const active = ref<ImageProvider>('gemini')
@@ -43,6 +43,14 @@ onMounted(() => {
   setProvider(typeof requested === 'string' && isImageProvider(requested) ? requested : provider.value)
 })
 onBeforeUnmount(() => request?.abort())
+
+/** 响应安全面板「一键清除全部密钥」事件，同步清空表单草稿中的密钥输入 */
+function handleKeysCleared() {
+  draft.value.key = ''
+  for (const item of Object.values(drafts)) {
+    if (item) item.key = ''
+  }
+}
 
 /** 将当前服务商表单恢复为默认端点和预设模型并清空密钥 */
 function reset() {
@@ -80,7 +88,7 @@ function save() {
   }
   draft.value.endpoint = endpoint
   draft.value.model = model
-  storeSettings(active.value, { endpoint, model, workflow: draft.value.workflow }, draft.value.key.trim(), imageTransfer.value, serverProxy.value)
+  storeSettings(active.value, { endpoint, model, workflow: draft.value.workflow }, draft.value.key.trim(), imageTransfer.value, serverProxy.value, keyPersistence.value)
   notify({ status: 'success', title: '接口配置已保存' })
 }
 
@@ -180,7 +188,11 @@ async function testConnection() {
                 <EyeOff v-if="showKey" aria-hidden="true" /><Eye v-else aria-hidden="true" />
               </UiButton>
             </div>
-            <p class="text-xs text-muted-foreground">密钥只保留在当前标签页。</p>
+            <p class="text-xs text-muted-foreground">
+              {{ keyPersistence === 'memory'
+                ? '纯内存高敏模式：密钥不写入任何浏览器存储，刷新或关页即销毁。'
+                : '本标签页会话模式：密钥不入库、不写 localStorage，关闭标签页自动销毁。' }}
+            </p>
           </div>
           <div v-if="active !== 'comfy'" class="grid min-w-0 gap-1.5">
             <ShadcnLabel>默认模型 ID</ShadcnLabel>
@@ -198,6 +210,8 @@ async function testConnection() {
           </div>
         </fieldset>
       </UiCard>
+
+      <ApiKeySecurityNotice :proxy-enabled="serverProxy" @cleared="handleKeysCleared" />
 
       <UiCard class="grid gap-4 p-4 sm:p-5">
         <h2 class="font-semibold">全局请求选项</h2>

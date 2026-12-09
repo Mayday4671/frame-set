@@ -34,7 +34,7 @@ const emit = defineEmits<{
 
 type Draft = ImageApiProfile & { key: string }
 
-const { provider, transfer, proxy, profiles, profileFor, keyFor, save: storeSettings } = useImageApiConfig()
+const { provider, transfer, proxy, keyPersistence, profiles, profileFor, keyFor, save: storeSettings } = useImageApiConfig()
 const { add: notify } = useToastManager()
 const providers = Object.keys(imageProviders) as ImageProvider[]
 
@@ -99,6 +99,14 @@ watch(open, async (isOpen) => {
 
 onBeforeUnmount(() => request?.abort())
 
+/** 响应安全面板「一键清除全部密钥」事件，同步清空表单草稿中的密钥输入 */
+function handleKeysCleared() {
+  draft.value.key = ''
+  for (const item of Object.values(drafts)) {
+    if (item) item.key = ''
+  }
+}
+
 /** 将当前服务商表单恢复为默认端点和预设模型并清空密钥 */
 function reset() {
   drafts[active.value] = { ...imageProviderDefault(active.value), key: '' }
@@ -135,7 +143,7 @@ function save() {
   }
   draft.value.endpoint = endpoint
   draft.value.model = model
-  storeSettings(active.value, { endpoint, model, workflow: draft.value.workflow }, draft.value.key.trim(), imageTransfer.value, serverProxy.value)
+  storeSettings(active.value, { endpoint, model, workflow: draft.value.workflow }, draft.value.key.trim(), imageTransfer.value, serverProxy.value, keyPersistence.value)
   notify({ status: 'success', title: `${details.value.label} 配置已保存` })
   emit('saved', active.value, model)
   open.value = false
@@ -222,8 +230,10 @@ async function testConnection() {
             <h2 class="text-base font-semibold tracking-tight text-foreground sm:text-lg">生图 API 与密钥配置</h2>
           </div>
           <p class="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ShieldCheck class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span>API Key 仅保存在当前标签页会话中，关闭标签页自动清除；保存后立即生效，无需离开合成台。</span>
+            <ShieldCheck class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>{{ keyPersistence === 'memory'
+              ? '当前为纯内存高敏模式：密钥不落盘、不入库，刷新页面立即销毁。'
+              : '密钥绝不入库、默认浏览器直连官方，关闭标签页自动清除，保存后立即可生成。' }}</span>
           </p>
         </div>
       </header>
@@ -301,6 +311,9 @@ async function testConnection() {
               </div>
             </fieldset>
           </div>
+
+          <!-- 密钥安全承诺 + 暂存策略切换 + 一键清除全部密钥 -->
+          <ApiKeySecurityNotice :proxy-enabled="serverProxy" compact @cleared="handleKeysCleared" />
 
           <!-- 可折叠高级传输选项，保持弹窗主视觉聚焦 -->
           <div class="overflow-hidden rounded-xl border border-border bg-card">

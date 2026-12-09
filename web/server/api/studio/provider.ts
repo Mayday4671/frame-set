@@ -2,9 +2,31 @@ import { allowsImageApiProxy, isImageProvider } from '#shared/utils/imageProvide
 import { enforceStudioRateLimit } from '../../utils/studioRateLimit'
 
 /**
+ * 脱敏可能包含在错误日志或上游回显中的 API Key 与鉴权凭证片段，确保服务端日志绝不落盘用户密钥。
+ */
+function redactSecrets(text: string, requestKey?: string): string {
+  let sanitized = text
+  const trimmedKey = requestKey?.trim()
+  if (trimmedKey && trimmedKey.length >= 6) {
+    sanitized = sanitized.split(trimmedKey).join('[REDACTED]')
+    // 部分服务商在 401/403 错误中会回显密钥前 8 位或截断片段（如 sk-proj-xxxx...xxxx）
+    if (trimmedKey.length >= 12) {
+      sanitized = sanitized.split(trimmedKey.slice(0, 8)).join('[REDACTED]')
+      sanitized = sanitized.split(trimmedKey.slice(-6)).join('[REDACTED]')
+    }
+  }
+  return sanitized
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}\b/gi, 'Bearer [REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]')
+    .replace(/\bAIza[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
+    .replace(/(x-(?:goog|image)-api-key|api[_-]?key)(["'=:\s]+)([A-Za-z0-9._~+/=-]{8,})/gi, '$1$2[REDACTED]')
+}
+
+/**
  * AI 合成台服务商同源代理（/api/studio/provider）。
  * <p>用于绕开浏览器 CORS 限制将用户自备密钥转发到受支持生图服务商：
- * 严格校验目标主机与路径白名单、禁用重定向防 SSRF、限制请求体上限 64 MB，并且不缓存任何响应。</p>
+ * 严格校验目标主机与路径白名单、禁用重定向防 SSRF、限制请求体上限 64 MB、
+ * 错误日志严格脱敏密钥，且响应禁止任何中间缓存。</p>
  */
 export default defineEventHandler(async (event) => {
   enforceStudioRateLimit(event, 'studio-provider', 30)
@@ -46,20 +68,24 @@ export default defineEventHandler(async (event) => {
   try {
     response = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.timeout(180_000) })
   } catch (error) {
-    console.error(`[studio/provider] fetch failed (${provider} ${method} ${url.origin}${url.pathname}):`, error)
+    const reason = redactSecrets(error instanceof Error ? error.message : String(error), key)
+    console.error(`[studio/provider] fetch failed (${provider} ${method} ${url.origin}${url.pathname}):`, reason)
     throw createError({ statusCode: 502, statusMessage: 'Failed to reach image provider' })
   }
   const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
   if (!contentType.includes('json')) {
-    const snippet = (await response.text().catch(() => '')).slice(0, 300)
+    const snippet = redactSecrets((await response.text().catch(() => '')).slice(0, 300), key)
     console.error(`[studio/provider] non-JSON response (${provider} ${response.status} ${url.origin}${url.pathname}):`, snippet)
     throw createError({ statusCode: response.ok ? 502 : response.status, statusMessage: 'Unexpected image provider response' })
   }
   const payload = await response.json()
   if (!response.ok) {
-    console.error(`[studio/provider] upstream HTTP ${response.status} (${provider} ${url.origin}${url.pathname}):`, JSON.stringify(payload).slice(0, 500))
+    const snippet = redactSecrets(JSON.stringify(payload).slice(0, 500), key)
+    console.error(`[studio/provider] upstream HTTP ${response.status} (${provider} ${url.origin}${url.pathname}):`, snippet)
   }
   setResponseStatus(event, response.status)
-  setHeader(event, 'cache-control', 'no-store')
+  setHeader(event, 'cache-control', 'no-store, private')
+  setHeader(event, 'pragma', 'no-cache')
+  setHeader(event, 'vary', 'x-image-api-key')
   return payload
 })
