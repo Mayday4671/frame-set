@@ -40,10 +40,12 @@ const description = computed(() => ({
 })[props.action])
 const isDestructive = computed(() => props.action === 'delete' || props.action === 'withdraw')
 
+/** 控制弹窗显隐（执行请求期间禁止关闭） */
 function setOpen(value: boolean) {
   if (!busy.value) emit('update:open', value)
 }
 
+/** 分发单条或批量上架/下架/删除请求，完成后弹出通知并回调父列表刷新 */
 async function perform() {
   const ids = props.targets.map(item => item.id)
   if (busy.value || !ids.length) return

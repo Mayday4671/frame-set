@@ -46,6 +46,7 @@ const openGroups = reactive(new Set(groups.map(group => group.id)))
 watch(current, page => { if (page) openGroups.add(page.group.id) })
 const commandLinks = [workspaceLink, ...pages.map(page => ({ to: page.to, label: page.group.label + ' / ' + page.label }))]
 
+/** 展开或折叠后台侧边栏导航分组 */
 function toggleGroup(id: string) {
   if (openGroups.has(id)) openGroups.delete(id)
   else openGroups.add(id)
@@ -60,6 +61,7 @@ watch(isLogin, loginPage => {
 const submitting = ref(false)
 const problem = ref('')
 
+/** 退出管理员登录态并跳转至登录页 */
 async function signOut() {
   if (submitting.value) return
   submitting.value = true

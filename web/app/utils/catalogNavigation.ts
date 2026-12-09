@@ -13,10 +13,12 @@ export function galleryReturn(value: unknown) {
   return value.replace(/^\/explore(?=\?|$)/, '/')
 }
 
+/** 判断路径是否属于支持作品预览弹窗的图库页（首页或收藏页） */
 export function isGalleryPath(path: string) {
   return isFilterableGalleryPath(path) || path === '/favorites'
 }
 
+/** 判断路径是否属于可筛选的公开图库首页 */
 export function isFilterableGalleryPath(path: string): path is '/' {
   return path === '/'
 }

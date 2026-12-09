@@ -92,6 +92,7 @@ const { isSupported: canObserve } = useIntersectionObserver(sentinel, ([entry]) 
   if (entry?.isIntersecting) void loadNext()
 }, { rootMargin: '0px 0px 340px 0px' })
 
+/** 中止进行中的翻页请求并复位加载/报错状态 */
 function stopLoading() {
   request?.abort()
   request = undefined
@@ -101,14 +102,17 @@ function stopLoading() {
 watch(filterKey, stopLoading)
 onBeforeUnmount(stopLoading)
 
+/** 清空关键词、分类、模型和标签筛选条件 */
 function clearFilters() {
   update({ q: '', category: '', models: [], tags: [] }, route.query)
 }
 
+/** 在切换筛选结果的离场动画期间禁用旧列表交互，防止误触 */
 function hideLeavingResults(element: Element) {
   element.setAttribute('inert', '')
 }
 
+/** 基于当前末页游标向后端拉取下一页公开案例并追加到缓存 */
 async function loadNext() {
   const next = cursor.value
   if (!next || loadingMore.value || status.value !== 'success' || previewSlug.value) return
@@ -139,6 +143,7 @@ async function loadNext() {
   }
 }
 
+/** 丢弃分页缓存并重新请求筛选项与第一页案例 */
 async function reload() {
   stopLoading()
   oldPages.value = { key: '', pages: [] }

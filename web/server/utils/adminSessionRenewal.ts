@@ -31,10 +31,12 @@ function accessExpiresSoon(access: string | undefined) {
   }
 }
 
+/** 提取 Cookie 键值对中的名称部分 */
 function cookieName(cookie: string) {
   return cookie.split('=', 1)[0]!.trim()
 }
 
+/** 用新签发的认证 Cookie 覆盖原始请求 Cookie 串中的同名项 */
 function mergeAdminCookies(incoming: string, issued: string[]) {
   const replacements = new Map(issued.map(cookie => [cookieName(cookie), cookie.split(';', 1)[0]!]))
   const retained = incoming.split(';').map(cookie => cookie.trim())
@@ -42,10 +44,12 @@ function mergeAdminCookies(incoming: string, issued: string[]) {
   return [...retained, ...replacements.values()].join('; ')
 }
 
+/** 从上游响应的 Set-Cookie 列表中仅筛选后台认证相关的 Cookie */
 function responseAuthCookies(response: Response) {
   return response.headers.getSetCookie().filter(cookie => authCookies.has(cookieName(cookie)))
 }
 
+/** 执行单次 CSRF + Refresh 请求，换取新的后台双令牌 Set-Cookie 列表 */
 async function refreshOnce(base: string, cookie: string, signal: AbortSignal) {
   const csrfResponse = await fetch(new URL('/api/admin/auth/csrf', base), {
     headers: { cookie }, redirect: 'manual', signal,

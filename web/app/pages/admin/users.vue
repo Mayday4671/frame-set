@@ -4,14 +4,23 @@ import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 
+/** 后台用户管理列表项结构 */
 interface SiteUser {
+  /** 用户主键 ID */
   id: number
+  /** 绑定邮箱 */
   email: string
+  /** 显示昵称 */
   displayName?: string | null
+  /** 账号是否处于正常启用状态 */
   enabled: boolean
+  /** 是否支持邮箱密码登录 */
   passwordLogin: boolean
+  /** 是否绑定了 Google 登录 */
   googleLogin: boolean
+  /** 收藏的案例总数 */
   favoriteCount: number
+  /** 注册时间（ISO-8601） */
   createdAt: string
 }
 
@@ -44,6 +53,7 @@ const updateSearch = useDebounceFn((value: string) => {
 }, 180)
 watch(search, updateSearch)
 
+/** 重置全部筛选条件并回到第 1 页 */
 function clearFilters() {
   search.value = ''
   query.value = { ...query.value, page: 1, q: '', enabled: undefined, login: undefined }
@@ -57,10 +67,12 @@ const drawerOpen = ref(false)
 const busy = ref(false)
 const problem = ref('')
 
+/** 提取用户昵称或邮箱的首字符作为文字头像 */
 function userInitial(user: SiteUser) {
   return Array.from(user.displayName?.trim() || user.email)[0]?.toUpperCase()
 }
 
+/** 选中用户并打开右侧详情抽屉 */
 function select(item: SiteUser) {
   if (busy.value) return
   selection.value = item
@@ -68,6 +80,7 @@ function select(item: SiteUser) {
   drawerOpen.value = true
 }
 
+/** 切换所选用户账号的启用/停用状态并刷新列表 */
 async function changeStatus() {
   const target = selection.value
   if (busy.value || !target) return

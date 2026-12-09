@@ -9,18 +9,31 @@ type Batch = AdminImportBatch & { complete: boolean }
  * 实现“上传清单与图片 → 服务端校验与重复预检 → 确认幂等入库”三步向导，并联动下方导入历史列表。
  */
 interface Preview {
+  /** 本批导入清单声明的来源名称 */
   sourceName: string
+  /** 服务端校验通过并解析出的待入库案例预览列表 */
   cases: {
+    /** 来源平台内的外部唯一标识 */
     externalId: string
+    /** 案例标题 */
     title: string
+    /** 来源页面链接 */
     sourceUrl: string
+    /** 版权许可声明 */
     license: string | null
+    /** 授权证明链接 */
     evidenceUrl: string | null
+    /** 提示词预览文本 */
     prompt: string
+    /** 本地上传图片中的封面文件名 */
     cover: string | null
+    /** 远程封面图 URL */
     coverUrl: string | null
+    /** 案例包含的图片数量 */
     imageCount: number
+    /** 预计入库后的初始审核状态 */
     status: CaseStatus
+    /** 是否与库中既有记录重复（重复项将在入库时跳过） */
     duplicate: boolean
   }[]
 }
@@ -43,11 +56,13 @@ const step = computed(() => completed.value ? 3 : result.value ? 2 : 1)
 const stepHeading = ref<HTMLElement>()
 const duplicateCount = computed(() => result.value?.cases.filter(item => item.duplicate).length ?? 0)
 
+/** 释放本地图片预览产生的 Blob Object URL，避免内存泄漏 */
 function discardThumbnails() {
   for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
   previews.value = {}
 }
 
+/** 返回第一步重新调整上传文件并清除上次预检/完成态 */
 function editFiles() {
   discardThumbnails()
   result.value = undefined
@@ -55,16 +70,19 @@ function editFiles() {
   problem.value = ''
 }
 
+/** 更新待上传的 manifest.json 清单文件列表 */
 function setManifest(files: File[]) {
   manifests.value = files
   editFiles()
 }
 
+/** 更新待上传的本地配套图片文件列表 */
 function setImages(files: File[]) {
   images.value = files
   editFiles()
 }
 
+/** 清空所有已选文件与导入状态以开启新批次 */
 function reset() {
   setManifest([])
   setImages([])
@@ -74,6 +92,7 @@ watch(step, () => stepHeading.value?.focus(), { flush: 'post' })
 
 onBeforeUnmount(discardThumbnails)
 
+/** 提交 manifest 与本地图片到后端执行预检（commit=false）或正式入库（commit=true） */
 async function upload(commit: boolean) {
   if (!manifest.value || busy.value || (commit && !result.value)) return
   busy.value = true

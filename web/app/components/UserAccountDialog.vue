@@ -26,6 +26,7 @@ const googleProblem = computed(() => {
   return code && Object.hasOwn(googleErrors, code) ? googleErrors[code] : ''
 })
 
+/** 重置密码输入与错误提示 */
 function resetForm() {
   password.value = ''
   confirmation.value = ''
@@ -43,6 +44,7 @@ watch(open, (isOpen) => {
   }
 })
 
+/** 在跳转 Google OAuth 前记录当前路径，便于回调后返回原页面 */
 function rememberGoogleReturn() {
   try {
     sessionStorage.setItem('frameset:google-return', route.fullPath)
@@ -51,6 +53,7 @@ function rememberGoogleReturn() {
   }
 }
 
+/** 提交邮箱密码登录或注册，成功后关闭弹窗并触发收藏云端同步 */
 async function submit() {
   if (submitting.value || syncing.value) return
   problem.value = ''
@@ -78,6 +81,7 @@ async function submit() {
   }
 }
 
+/** 退出当前登录会话并回切本地访客收藏视图 */
 async function signOut() {
   if (submitting.value || syncing.value) return
   submitting.value = true

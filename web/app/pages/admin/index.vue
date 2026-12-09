@@ -4,7 +4,7 @@ import type { AdminCaseSummary, AdminImportBatch, AdminPage } from '~/types/admi
 
 /**
  * 管理后台运营工作台首页（/admin）。
- * 聚合展示案例与纯提示词计数指标、7/14/30 天导入趋势图、待审核队列、最新作品与最近导入批次。
+ * 聚合展示案例与纯提示词计数指标、7/14/30 天导入趋势图、待上架草稿队列、最新作品与最近导入批次。
  */
 interface Overview {
   totalCases: number
@@ -76,6 +76,7 @@ const publishShare = computed(() => illustratedCounts.value?.totalCases
   ? (illustratedCounts.value.publishedCases * 100 / illustratedCounts.value.totalCases).toFixed(1) : '0.0')
 const hasDraftPrompts = computed(() => (overview.data.value?.draftCases ?? 0) > (illustratedCounts.value?.draftCases ?? 0))
 
+/** 按案例类型返回对应的后台详情页路径 */
 function casePath(item: AdminCaseSummary) {
   return `${item.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.id}`
 }

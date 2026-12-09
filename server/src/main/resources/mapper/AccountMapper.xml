@@ -94,7 +94,7 @@
 
   <insert id="saveReferenceFavorite">
     INSERT INTO site_user_reference_favorite (user_id, reference_item_id, image_url)
-    SELECT #{id}, r.id, #{imageUrl}
+    SELECT #{id}, r.id, #{imageUrl,jdbcType=VARCHAR}
     FROM reference_item r
     WHERE r.id = #{itemId} AND r.published = TRUE
     ON DUPLICATE KEY UPDATE

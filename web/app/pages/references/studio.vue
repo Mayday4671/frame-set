@@ -10,10 +10,15 @@ import type { CharacterStyle } from '~/utils/characterPrompt'
  * AI 角色合成台页面（/references/studio）。
  * 桌面端采用「左配方控制栏 + 右首屏成图主舞台」双栏工作台布局，支持 6 家生图服务商多参考图合成、会话历史对比与高清缩放预览。
  */
+/** 合成台单次生成结果的历史记录条目 */
 type GeneratedEntry = NonNullable<ReturnType<typeof imageEditResult>> & {
+  /** 生成记录唯一时间戳 ID */
   id: number
+  /** 生成完成时间（HH:mm:ss） */
   createdAt: string
+  /** 本次使用的服务商与模型展示名 */
   providerLabel: string
+  /** 本次使用的画风预设名称 */
   styleLabel: string
 }
 
@@ -61,12 +66,14 @@ const previewOpen = ref(false)
 const lightboxRatio = ref(0.75)
 const stageRef = useTemplateRef<HTMLElement>('stageRef')
 
+/** 按成图自然宽高比更新灯箱容器比例（钳制在 0.4–2.4 之间避免极端长图撑爆视口） */
 function setLightboxRatio(width: number, height: number) {
   if (width > 0 && height > 0) {
     lightboxRatio.value = Math.min(2.4, Math.max(0.4, width / height))
   }
 }
 
+/** 舞台成图加载完成后同步自然宽高比 */
 function handleStageImageLoad(event: Event) {
   const img = event.currentTarget as HTMLImageElement
   setLightboxRatio(img.naturalWidth, img.naturalHeight)
@@ -75,6 +82,7 @@ const elapsedSeconds = ref(0)
 let elapsedTimer: ReturnType<typeof setInterval> | undefined
 let generationRequest: AbortController | undefined
 
+/** 停止生成耗时秒表 */
 function stopElapsedTimer() {
   if (elapsedTimer) clearInterval(elapsedTimer)
   elapsedTimer = undefined
@@ -129,11 +137,13 @@ const recipeName = ref('')
 const savedCount = computed(() => savedRecipes.value.length + refFavorites.value.length)
 const favCountFor = (library: ReferenceLibrary) => itemsByLibrary(library).length
 
+/** 打开「我的收藏」弹窗并切到指定标签页 */
 function openFavorites(tab: StudioFavoritesTab) {
   favoritesTab.value = tab
   favoritesOpen.value = true
 }
 
+/** 按当前已选参考图标题自动拼出默认组合名称（最多 60 字符） */
 function defaultRecipeName() {
   const parts = sections.value
     .map(section => section.item?.title.split(/[·・]/)[0]?.trim())
@@ -141,12 +151,14 @@ function defaultRecipeName() {
   return (parts.join(' · ') || '我的角色组合').slice(0, 60)
 }
 
+/** 打开「保存当前组合」弹窗并预填建议名称 */
 function openSaveRecipe() {
   if (!selected.value.length) return
   recipeName.value = defaultRecipeName()
   saveRecipeOpen.value = true
 }
 
+/** 提交保存当前三槽配方、画风与手动提示词为角色组合 */
 async function confirmSaveRecipe() {
   const name = recipeName.value.trim()
   if (!name || !selected.value.length) return
@@ -172,17 +184,20 @@ async function confirmSaveRecipe() {
   }
 }
 
+/** 收藏或取消收藏当前槽位中的参考素材 */
 async function toggleSlotFavorite(item: ReferenceItem, imageUrl: string) {
   const result = await toggleReference(item, imageUrl)
   if (result === 'added') notify({ status: 'success', title: '已收藏该素材' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
 }
 
+/** 从收藏弹窗选中单条参考素材并填入对应槽位 */
 function handlePickFromFavorites(item: ReferenceItem, imageUrl: string) {
   pickSlot(item, imageUrl)
   notify({ status: 'success', title: `已选用收藏${getReferenceLibrary(item.library).short}` })
 }
 
+/** 从收藏弹窗一键套用已保存的角色组合 */
 function handleApplyRecipe(recipe: SavedCharacterRecipe) {
   custom.value = undefined
   applySavedRecipe(recipe)
@@ -201,10 +216,12 @@ const missingKey = computed(() => apiReady.value && apiSettings.value.provider !
 const canCopyPrompt = computed(() => !!prompt.value.trim() && status.value !== 'pending' && !randomizing.value)
 const generationBusy = computed(() => generating.value || status.value === 'pending' || randomizing.value)
 
+/** 弹出统一格式的生图失败 Toast 提示 */
 function notifyGenerationError(description: string, title = '生成失败') {
   notify({ status: 'error', title, description, duration: 6000 })
 }
 
+/** 切换合成台临时选用的生图服务商，并在未配置或缺少密钥时给出即时提醒 */
 function selectProvider(value: string) {
   if (generating.value || !isImageProvider(value)) return
   providerOverride.value = value
@@ -225,6 +242,7 @@ function selectProvider(value: string) {
   }
 }
 
+/** 切换当前服务商下临时选用的模型 ID */
 function selectModel(value: string) {
   if (!generating.value && modelOptions.value.some(option => option.value === value)) {
     modelOverrides.value[activeProvider.value] = value
@@ -241,11 +259,13 @@ function selectStyle(value: string) {
   styleKey.value = next.value
 }
 
+/** 为单个参考槽位随机抽取替换一张新素材 */
 async function replaceReference(library: ReferenceLibrary) {
   if (randomizing.value || generating.value) return
   if (!await randomize(library)) notify({ status: 'error', title: '暂时没有可选参考素材' })
 }
 
+/** 复制指定文本到剪贴板并给出反馈 */
 async function copy(value: string) {
   try {
     await navigator.clipboard.writeText(value)
@@ -255,12 +275,14 @@ async function copy(value: string) {
   }
 }
 
+/** 一键复制当前配方提示词及按顺序排列的参考图 URL 列表 */
 function copyRecipe() {
   const references = selected.value.map(({ item, image }, index) =>
     `参考图 ${index + 1} · ${getReferenceLibrary(item.library).short} · ${item.title}\n${image.url}`)
   return copy([prompt.value.trim(), '按以下顺序添加参考图', ...references].join('\n\n'))
 }
 
+/** 手动中止正在进行的生图请求并复位计时器 */
 function cancelGeneration() {
   if (!generationRequest) return
   generationRequest.abort()
@@ -270,6 +292,7 @@ function cancelGeneration() {
   notify({ status: 'default', title: '已取消本次生成' })
 }
 
+/** 在本次会话生成历史中向前/向后切换查看成图 */
 function stepHistory(direction: -1 | 1) {
   const next = history.value[activeHistoryIndex.value + direction]
   if (next) activeHistoryId.value = next.id
@@ -368,6 +391,7 @@ async function generate() {
   }
 }
 
+/** 触发浏览器下载当前预览的生成结果图 */
 function downloadGenerated() {
   if (!generated.value?.download) return
   const link = document.createElement('a')

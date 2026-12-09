@@ -198,10 +198,12 @@ function parseDocuments(source: string): unknown[] {
   return documents
 }
 
+/** 将驼峰/下划线/短横线字段名拆分为空格分隔的自然词组 */
 function fieldName(key: string) {
   return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim()
 }
 
+/** 根据目标语种查表映射字段展示标题，未命中词典时首字母大写回退 */
 function fieldLabel(key: string, chinese: boolean) {
   const words = fieldName(key)
   const name = words.toLowerCase()
@@ -209,14 +211,17 @@ function fieldLabel(key: string, chinese: boolean) {
   return Object.hasOwn(labels, name) ? labels[name]! : words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+/** 补齐句末标点（已有终止符时保持原样） */
 function sentence(text: string, chinese: boolean) {
   return /[。！？.!?…]$/.test(text) ? text : text + (chinese ? '。' : '.')
 }
 
+/** 判断值是否为非数组普通对象节点 */
 function isGroup(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** 将单个字段及其文本值拼装为自然语言短句 */
 function fieldSentence(key: string, body: string, chinese: boolean) {
   const name = fieldName(key).toLowerCase()
   const label = fieldLabel(key, chinese)
@@ -227,6 +232,7 @@ function fieldSentence(key: string, body: string, chinese: boolean) {
   return sentence(phrase + body, chinese)
 }
 
+/** 递归将 JSON 任意节点序列化为可读文本（数组、嵌套对象、空值与布尔值按语种格式化） */
 function describe(value: unknown, chinese: boolean): string {
   if (Array.isArray(value)) {
     const parts = value.map(item => describe(item, chinese)).filter(Boolean)
@@ -248,6 +254,7 @@ function describe(value: unknown, chinese: boolean): string {
   return String(value).trim()
 }
 
+/** 将解析后的 JSON 树拍平为带可选小标题的展示段落列表 */
 function paragraphsFrom(value: unknown, chinese: boolean): PromptParagraph[] {
   if (Array.isArray(value)) return value.flatMap(item => paragraphsFrom(item, chinese))
   if (!isGroup(value)) {

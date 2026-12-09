@@ -19,10 +19,11 @@ export default defineEventHandler(async (event) => {
     console.error(`[studio/reference-image] fetch failed (${url.href}):`, error)
     throw createError({ statusCode: 502 })
   }
-  const type = response.headers.get('content-type') ?? ''
+  const rawType = response.headers.get('content-type') ?? ''
+  const mediaType = rawType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
   const limit = 15 * 1024 * 1024
-  if (!response.ok || !response.body || !/^image\/(png|webp|jpeg)$/.test(type)) {
-    console.error(`[studio/reference-image] invalid response (${url.href}): status=${response.status} content-type=${type}`)
+  if (!response.ok || !response.body || !/^image\/(png|webp|jpeg)$/.test(mediaType)) {
+    console.error(`[studio/reference-image] invalid response (${url.href}): status=${response.status} content-type=${rawType}`)
     throw createError({ statusCode: 502 })
   }
   if (Number(response.headers.get('content-length')) > limit) throw createError({ statusCode: 413 })
@@ -45,5 +46,5 @@ export default defineEventHandler(async (event) => {
     bytes.set(chunk, offset)
     offset += chunk.byteLength
   }
-  return new Response(bytes, { headers: { 'content-type': type, 'x-content-type-options': 'nosniff' } })
+  return new Response(bytes, { headers: { 'content-type': mediaType, 'x-content-type-options': 'nosniff' } })
 })

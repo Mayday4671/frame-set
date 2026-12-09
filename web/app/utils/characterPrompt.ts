@@ -42,6 +42,7 @@ function sentence(text: string) {
   return /[。！？.!?]$/.test(text) ? text : text + '。'
 }
 
+/** 为单张参考图按所属图库（姿势 / 服装 / 人像）生成对应的合成约束说明 */
 function referenceDirection({ item, image }: CharacterReference, index: number) {
   const reference = `参考图 ${index + 1}`
   const title = item.title.trim()
@@ -81,10 +82,12 @@ function referenceDirection({ item, image }: CharacterReference, index: number) 
   }
 }
 
+/** 生成风格开篇语 */
 function styleOpening(style: CharacterStyle) {
   return `生成一张完整的${style.output}。`
 }
 
+/** 生成“成图风格”段落及去水印约束 */
 function styleSection(style: CharacterStyle) {
   return `成图风格\n${style.direction}输出单幅角色图，避免文字、标识、水印和拼贴边框。`
 }

@@ -14,11 +14,13 @@ export function useReferenceRecipe() {
   const randomizing = useState('reference-recipe-randomizing', () => false)
   const pendingCustomPrompt = useState<string | null>('reference-recipe-pending-prompt', () => null)
 
+  /** 将指定参考素材及当前选中视角图放入对应图库槽位（安全模式下忽略敏感素材） */
   function add(item: ReferenceItem, imageUrl: string) {
     if (safe.value && item.sensitive) return
     slots.value = { ...slots.value, [item.library]: { id: item.id, imageUrl, sensitive: item.sensitive } }
   }
 
+  /** 从当前角色配方中移除指定图库的槽位 */
   function remove(library: ReferenceLibrary) {
     const next = { ...slots.value }
     delete next[library]
@@ -39,6 +41,7 @@ export function useReferenceRecipe() {
     pendingCustomPrompt.value = recipe.customPrompt?.trim() || null
   }
 
+  /** 切换安全模式开关；切回安全模式时自动清理槽位中的敏感素材 */
   function setSafe(value: boolean) {
     safe.value = value
     if (value) {
@@ -48,6 +51,10 @@ export function useReferenceRecipe() {
     }
   }
 
+  /**
+   * 为指定图库（或全部三大图库）随机抽取公开素材并填入配方槽位。
+   * 若抽取期间用户切换了安全模式则丢弃过期结果。
+   */
   async function randomize(library?: ReferenceLibrary) {
     if (randomizing.value) return 0
     randomizing.value = true

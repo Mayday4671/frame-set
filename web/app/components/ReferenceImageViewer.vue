@@ -2,6 +2,10 @@
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from '@lucide/vue'
 import { useElementSize } from '@vueuse/core'
 
+/**
+ * 参考图高清预览与交互缩放组件。
+ * 支持滚轮/双指捏合缩放、按舞台边界限幅拖拽平移，以及铺满/原图自适应布局。
+ */
 const props = defineProps<{ src: string; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean; fill?: boolean }>()
 const emit = defineEmits<{ step: [direction: -1 | 1]; size: [width: number, height: number] }>()
 const stage = useTemplateRef<HTMLElement>('stage')
@@ -35,11 +39,13 @@ const panLimits = computed(() => ({
 }))
 const canPan = computed(() => panLimits.value.x > 1 || panLimits.value.y > 1)
 
+/** 在可平移边界范围内更新画面偏移坐标 */
 function moveTo(x: number, y: number) {
   const limits = panLimits.value
   pan.value = { x: Math.max(-limits.x, Math.min(limits.x, x)), y: Math.max(-limits.y, Math.min(limits.y, y)) }
 }
 
+/** 按指定锚点缩放画面（钳制在 1x ~ maxZoom 之间）并保持锚点相对位置稳定 */
 function scaleTo(value: number, anchor?: { x: number; y: number }) {
   const next = Math.min(maxZoom.value, Math.max(1, Math.round(value * 100) / 100))
   const ratio = next / zoom.value
@@ -50,6 +56,7 @@ function scaleTo(value: number, anchor?: { x: number; y: number }) {
   moveTo(x + (pan.value.x - x) * ratio, y + (pan.value.y - y) * ratio)
 }
 
+/** 复位缩放比例和平移偏移量到适应窗口状态 */
 function resetView() {
   zoom.value = 1
   pan.value = { x: 0, y: 0 }
@@ -66,12 +73,14 @@ watch([stageWidth, stageHeight, fittedScale], () => {
   else moveTo(pan.value.x, pan.value.y)
 })
 
+/** 图片加载完成时记录原始像素宽高并上报给父组件 */
 function readSize(event: Event) {
   const image = event.currentTarget as HTMLImageElement
   imageSize.value = { width: image.naturalWidth, height: image.naturalHeight }
   emit('size', image.naturalWidth, image.naturalHeight)
 }
 
+/** 兜底同步已从浏览器缓存加载完毕的图片尺寸（避免缓存命中时错过 load 事件） */
 function syncLoadedImage() {
   const image = imageEl.value
   if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && !imageSize.value.width) {
@@ -83,11 +92,13 @@ function syncLoadedImage() {
 onMounted(syncLoadedImage)
 watch(() => props.src, () => { nextTick(syncLoadedImage) })
 
+/** 响应鼠标滚轮以光标位置为锚点缩放图片 */
 function wheel(event: WheelEvent) {
   if (!event.deltaY || failed.value) return
   scaleTo(zoom.value * (event.deltaY < 0 ? 1.12 : 1 / 1.12), { x: event.clientX, y: event.clientY })
 }
 
+/** 计算当前触控/指针集合的中心点与双指间距 */
 function gesture() {
   const [first, second] = pointers.values()
   if (!first) return
@@ -98,6 +109,7 @@ function gesture() {
   } : { ...first, distance: 0 }
 }
 
+/** 开始单指/鼠标拖拽或双指缩放手势并捕获指针事件 */
 function pointerDown(event: PointerEvent) {
   if (event.button !== 0 || failed.value || pointers.size === 2 || (event.pointerType === 'mouse' && !canPan.value)) return
   stage.value?.setPointerCapture(event.pointerId)
@@ -105,6 +117,7 @@ function pointerDown(event: PointerEvent) {
   dragging.value = true
 }
 
+/** 根据指针位移和双指距离变化实时更新平移与缩放状态 */
 function pointerMove(event: PointerEvent) {
   if (!pointers.has(event.pointerId)) return
   const before = gesture()!
@@ -114,6 +127,7 @@ function pointerMove(event: PointerEvent) {
   if (before.distance && after.distance) scaleTo(zoom.value * after.distance / before.distance, after)
 }
 
+/** 释放结束或被取消的指针状态 */
 function pointerEnd(event: PointerEvent) {
   pointers.delete(event.pointerId)
   dragging.value = pointers.size > 0

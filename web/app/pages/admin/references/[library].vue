@@ -49,6 +49,7 @@ const manifest = ref<{ version: number; publish?: boolean; items: unknown[] }>()
 const publishOnImport = ref(false)
 const importError = ref('')
 
+/** 清空筛选条件并重置回第 1 页 */
 function clearFilters() {
   search.value = ''
   q.value = ''
@@ -56,31 +57,37 @@ function clearFilters() {
   page.value = 1
 }
 
+/** 切换单条参考素材的勾选状态 */
 function checkRow(id: number, value: boolean | 'indeterminate') {
   if (value === true) checked.add(id)
   else checked.delete(id)
 }
 
+/** 切换当前页全选/取消全选状态 */
 function checkPage(value: boolean | 'indeterminate') {
   checked.clear()
   if (value === true) for (const item of rows.value) checked.add(item.id)
 }
 
+/** 打开批量或单条删除确认弹窗 */
 function confirmDelete(items: ReferenceItem[]) {
   problem.value = ''
   deleteTargets.value = [...items]
 }
 
+/** 刷新参考素材列表，并在页码超出范围时对齐服务端返回的页码 */
 async function refreshList() {
   await refresh()
   if (data.value && data.value.page !== page.value) page.value = data.value.page
 }
 
+/** 导出当前筛选结果或勾选的参考素材 ZIP 包 */
 function exportReferences(items?: ReferenceItem[]) {
   return download(endpoint + '/export', `frameset-references-${library}${items ? '-selection' : ''}.zip`,
     { ...filters.value, ids: items?.map(item => item.id).join(',') })
 }
 
+/** 初始化新增参考素材草稿并打开编辑抽屉 */
 function create() {
   editingId.value = undefined
   editError.value = ''
@@ -91,6 +98,7 @@ function create() {
   }
 }
 
+/** 深拷贝待编辑参考素材并打开编辑抽屉 */
 function edit(item: ReferenceItem) {
   editingId.value = item.id
   editError.value = ''
@@ -98,6 +106,7 @@ function edit(item: ReferenceItem) {
   draft.value = input
 }
 
+/** 提交新建或更新参考素材的请求 */
 async function save() {
   if (!draft.value || busy.value) return
   editError.value = ''
@@ -114,6 +123,7 @@ async function save() {
   }
 }
 
+/** 批量发布或下架指定参考素材 */
 async function setPublication(items: ReferenceItem[], published: boolean) {
   if (listBusy.value || !items.length) return
   busy.value = true
@@ -131,6 +141,7 @@ async function setPublication(items: ReferenceItem[], published: boolean) {
   }
 }
 
+/** 执行确认后的批量删除参考素材操作 */
 async function remove() {
   if (!deleteTargets.value.length || busy.value) return
   busy.value = true
@@ -149,6 +160,7 @@ async function remove() {
   }
 }
 
+/** 重置导入表单状态并打开 JSON 导入弹窗 */
 function showImport() {
   fileName.value = ''
   manifest.value = undefined
@@ -157,6 +169,7 @@ function showImport() {
   importOpen.value = true
 }
 
+/** 读取并校验用户选择的 v1 参考素材 JSON 文件（单批限 24 MiB、1–200 条） */
 async function readFile(event: Event) {
   const control = event.target as HTMLInputElement
   const file = control.files?.[0]
@@ -178,6 +191,7 @@ async function readFile(event: Event) {
   }
 }
 
+/** 将校验通过的参考素材 JSON 清单提交至后端入库 */
 async function ingest() {
   if (!manifest.value || busy.value) return
   const payload = { ...manifest.value, publish: publishOnImport.value }

@@ -5,6 +5,7 @@ export function useAdminExport() {
   const { add: notify } = useToastManager()
   const exporting = ref(false)
 
+  /** 请求后端流式导出接口并触发浏览器附件下载 */
   async function download(path: string, filename: string, query?: Record<string, string | undefined>) {
     if (exporting.value) return
     exporting.value = true

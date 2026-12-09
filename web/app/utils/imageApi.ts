@@ -60,14 +60,22 @@ export async function referenceImageInput(value: string, signal: AbortSignal, us
   })
 }
 
-export interface GeneratedRoleImage { src: string; download?: string }
+/** 合成台生成的单张角色图展示与下载数据 */
+export interface GeneratedRoleImage {
+  /** 图片展示地址（Data URL 或远程 URL） */
+  src: string
+  /** 支持直接触发浏览器下载时的默认文件名 */
+  download?: string
+}
 
+/** 将服务商返回的 Base64 图片载荷封装为带默认文件名的 Data URL 结果 */
 export function imageFromBase64(data: string, mime = 'image/png'): GeneratedRoleImage {
   const type = ['image/png', 'image/jpeg', 'image/webp'].includes(mime) ? mime : 'image/png'
   const extension = type === 'image/jpeg' ? 'jpg' : type.slice(6)
   return { src: 'data:' + type + ';base64,' + data, download: '帧集-角色图.' + extension }
 }
 
+/** 解析标准 OpenAI/兼容格式的生图响应（优先取 b64_json，其次取 url） */
 export function imageEditResult(value: { data?: { b64_json?: unknown; url?: unknown }[] } | null): GeneratedRoleImage {
   const image = Array.isArray(value?.data) ? value.data[0] : undefined
   if (typeof image?.b64_json === 'string' && image.b64_json) {
@@ -76,10 +84,16 @@ export function imageEditResult(value: { data?: { b64_json?: unknown; url?: unkn
   if (typeof image?.url === 'string' && image.url) return { src: imageUrl(image.url).href }
   throw new Error('接口没有返回可显示的角色图')
 }
+
+/** 生图请求传输配置（服务商、密钥、代理开关及中止信号） */
 export interface ImageApiTransport {
+  /** 目标生图服务商标识 */
   provider: ImageProvider
+  /** 当前会话密钥 */
   key: string
+  /** 是否优先经由 Nuxt 同源代理转发 */
   proxy: boolean
+  /** 请求中止/超时信号 */
   signal: AbortSignal
 }
 

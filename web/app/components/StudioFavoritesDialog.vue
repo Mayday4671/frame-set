@@ -71,6 +71,7 @@ const currentLibraryItems = computed(() => {
     .filter((entry): entry is { item: ReferenceItem; image: ReferenceItem['images'][number] } => Boolean(entry))
 })
 
+/** 按素材 ID 与首选 URL 解析列表卡片缩略图地址 */
 function resolveThumb(itemId: number | null, preferredUrl: string | null) {
   if (!itemId) return null
   const item = byId.value.get(itemId)
@@ -79,33 +80,40 @@ function resolveThumb(itemId: number | null, preferredUrl: string | null) {
   return image?.thumbnailUrl || image?.url || preferredUrl
 }
 
+/** 将画风预设编码转换为中文展示名称 */
 function styleLabel(styleKey: string) {
   return characterStylePresets.find(preset => preset.value === styleKey)?.label ?? '写实人像'
 }
 
+/** 格式化组合创建时间为 `MM-DD HH:mm` */
 function formatDate(iso: string) {
   return iso ? iso.replace('T', ' ').slice(5, 16) : ''
 }
 
+/** 判断某条收藏参考图是否正被当前合成台对应槽位选中 */
 function isPicked(item: ReferenceItem, imageUrl: string) {
   return slots.value[item.library]?.id === item.id && slots.value[item.library]?.imageUrl === imageUrl
 }
 
+/** 选中单条收藏参考图并关闭弹窗 */
 function chooseReference(item: ReferenceItem, imageUrl: string) {
   emit('pickReference', item, imageUrl)
   open.value = false
 }
 
+/** 套用已保存的角色组合并关闭弹窗 */
 function chooseRecipe(recipe: SavedCharacterRecipe) {
   emit('applyRecipe', recipe)
   open.value = false
 }
 
+/** 取消收藏单条参考素材 */
 async function removeFavorite(item: ReferenceItem) {
   const result = await toggleReference(item)
   if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
 }
 
+/** 删除单条已保存的角色组合 */
 async function removeRecipe(recipe: SavedCharacterRecipe) {
   if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
 }

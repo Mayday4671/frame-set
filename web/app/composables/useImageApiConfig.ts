@@ -17,6 +17,7 @@ interface ImageApiSettings {
 const SESSION_KEYS_STORAGE = 'frameset-image-api-keys'
 type StoredKeys = Partial<Record<ImageProvider, { endpoint: string; key: string }>>
 
+/** 从当前标签页 sessionStorage 恢复各服务商已保存的 API 密钥 */
 function readSessionKeys(): StoredKeys {
   if (!import.meta.client) return {}
   try {
@@ -29,6 +30,7 @@ function readSessionKeys(): StoredKeys {
   }
 }
 
+/** 将各服务商 API 密钥同步写入当前标签页 sessionStorage（空表时自动移除键） */
 function writeSessionKeys(keys: StoredKeys) {
   if (!import.meta.client) return
   try {
@@ -55,15 +57,18 @@ export function useImageApiConfig() {
   const transfer = computed(() => stored.value.transfer ?? 'url')
   const proxy = computed(() => stored.value.proxy ?? false)
 
+  /** 按服务商与接口地址匹配读取当前会话内的 API 密钥（切换地址后不会误用旧密钥） */
   function keyFor(type: ImageProvider, endpoint: string) {
     const config = keys.value[type]
     return config?.endpoint === endpoint ? config.key : ''
   }
 
+  /** 读取指定服务商的合并配置（用户自定义值覆盖内置默认值） */
   function profileFor(type: ImageProvider) {
     return { ...imageProviderDefault(type), ...profiles.value[type] }
   }
 
+  /** 保存当前服务商配置到 localStorage，并将密钥单独写入 sessionStorage */
   function save(type: ImageProvider, profile: ImageApiProfile, key: string, imageTransfer: ImageTransfer, useProxy: boolean) {
     stored.value = { provider: type, profiles: { ...profiles.value, [type]: profile }, transfer: imageTransfer, proxy: useProxy }
     const nextKeys: StoredKeys = { ...keys.value }

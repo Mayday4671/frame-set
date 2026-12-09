@@ -8,8 +8,11 @@ import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/typ
  * 负责 URL 查询参数双向同步、状态/分类/来源/关键词筛选、表格与画廊视图切换、多选批量操作及分页导出。
  */
 interface CaseFilters {
+  /** 可选分类列表 */
   categories: AdminOption[]
+  /** 各发布状态对应的数量统计 */
   statuses: { status: CaseStatus; count: number }[]
+  /** 各来源渠道对应的数量统计 */
   sources: { key: string; name: string; count: number }[]
 }
 
@@ -25,6 +28,7 @@ const statusOptions = [
   ...statusOrder.map(value => ({ value, label: caseStatusLabels[value] })),
 ]
 
+/** 安全读取并截断指定名称的 URL 查询参数 */
 function queryText(key: string, maxLength: number) {
   const value = route.query[key]
   return typeof value === 'string' ? value.slice(0, maxLength) : ''
@@ -45,23 +49,28 @@ const fittedPageSize = ref(10)
 const pageSize = computed(() => explicitPageSize.value ?? (view.value === 'table' ? fittedPageSize.value : 10))
 const search = ref(q.value)
 
+/** 局部更新 URL 查询参数（使用 replace 避免堆积无意义历史记录） */
 function changeQuery(patch: Record<string, string | undefined>) {
   return router.replace({ query: { ...route.query, ...patch } })
 }
 
+/** 提交关键词搜索并重置到第 1 页 */
 function applySearch() {
   const value = search.value.trim()
   if (q.value !== value) return changeQuery({ q: value || undefined, page: undefined })
 }
 
+/** 切换状态或分类筛选条件 */
 function chooseFilter(key: 'status' | 'category', value: string) {
   return changeQuery({ [key]: value || undefined, q: search.value.trim() || undefined, page: undefined })
 }
 
+/** 切换来源筛选条件（优先使用稳定的 sourceKey） */
 function chooseSource(value: string) {
   return changeQuery({ source: undefined, sourceKey: value || undefined, q: search.value.trim() || undefined, page: undefined })
 }
 
+/** 重置全部筛选条件和关键词 */
 function clearFilters() {
   search.value = ''
   return changeQuery({ status: undefined, category: undefined, source: undefined, sourceKey: undefined, q: undefined, page: undefined })
@@ -82,6 +91,7 @@ const { data: filters, error: filterError, refresh: refreshFilters } = useAdminR
 const { prefetch } = useAdminReadCache()
 const { download, exporting } = useAdminExport()
 
+/** 并行刷新列表与筛选项统计，并在页码越界时自动修正到服务端返回页 */
 async function refreshList() {
   await Promise.all([refresh(), refreshFilters()])
   if (data.value && data.value.page !== page.value) await changePage(data.value.page)
@@ -101,6 +111,7 @@ const statusTotals = computed(() => Object.fromEntries(filters.value?.statuses.m
 const totalCases = computed(() => filters.value?.statuses.reduce((sum, entry) => sum + entry.count, 0))
 const hasFilters = computed(() => Boolean(status.value || category.value || source.value || sourceKey.value || q.value))
 
+/** 生成保留当前筛选上下文的案例详情/编辑跳转路由 */
 function caseLink(id: number, edit = false) {
   const currentPage = data.value?.page ?? page.value
   return {
@@ -109,6 +120,7 @@ function caseLink(id: number, edit = false) {
   }
 }
 
+/** 鼠标悬停或聚焦时预取案例详情接口以降低打开抽屉/弹窗的延迟 */
 function preloadCase(id: number) {
   prefetch(`/api/admin/cases/${id}`)
 }
@@ -129,6 +141,7 @@ const selectedReviewActions = computed(() => caseReviewOrder.map(action => ({
   targets: selectedRows.value.filter(row => actionsFor(row.status).includes(action)),
 })).filter(item => item.targets.length))
 
+/** 返回审核操作按钮样式（删除与下架使用高警示描边样式） */
 function actionVariant(action: CaseListAction) {
   return action === 'delete' || action === 'withdraw' ? 'destructive-outline' : 'outline'
 }
@@ -136,17 +149,20 @@ function actionVariant(action: CaseListAction) {
 // 筛选条件或分页变化时清空当前勾选，避免误操作上一页遗留的 ID。
 watch([status, category, source, sourceKey, q, page, pageSize], () => { checkedIds.value = new Set() })
 
+/** 切换单条案例的勾选状态 */
 function checkRow(id: number, checked: boolean | 'indeterminate') {
   if (actionBusy.value || loadStatus.value === 'pending') return
   if (checked === true) checkedIds.value.add(id)
   else checkedIds.value.delete(id)
 }
 
+/** 切换当前页全选/取消全选状态 */
 function checkPage(checked: boolean | 'indeterminate') {
   if (actionBusy.value || loadStatus.value === 'pending') return
   checkedIds.value = new Set(checked === true ? rows.value.map(row => row.id) : [])
 }
 
+/** 打开批量或单条审核/删除确认弹窗 */
 function confirmAction(action: CaseListAction, targets: AdminCaseSummary[]) {
   if (actionBusy.value || !targets.length || loadStatus.value === 'pending') return
   pendingAction.value = action
@@ -154,23 +170,28 @@ function confirmAction(action: CaseListAction, targets: AdminCaseSummary[]) {
   actionOpen.value = true
 }
 
+/** 审核/删除操作完成后移除已处理勾选并刷新列表与侧栏角标计数 */
 async function handleActionCompleted(ids: number[]) {
   for (const id of ids) checkedIds.value.delete(id)
   await Promise.all([refreshList(), refreshNuxtData('admin-shell-counts')])
 }
 
+/** 拼接后台案例封面图代理地址 */
 function coverUrl(item: AdminCaseSummary) {
   return '/api/admin/cases/' + item.id + '/media/' + (item.mediaPosition ?? 1)
 }
 
+/** 切换当前页码 */
 function changePage(value: number) {
   return changeQuery({ page: value === 1 ? undefined : String(value) })
 }
 
+/** 手动切换每页条数并回到第 1 页 */
 function changePageSize(value: number) {
   return changeQuery({ pageSize: String(value), page: undefined })
 }
 
+/** 表格自适应高度计算出建议条数时，尽量保持当前首行所在位置并同步页码 */
 function useFittedPageSize(value: number) {
   const firstIndex = ((data.value?.page ?? page.value) - 1) * (data.value?.pageSize ?? pageSize.value)
   const nextPage = Math.floor(firstIndex / value) + 1
@@ -180,6 +201,7 @@ function useFittedPageSize(value: number) {
   }
 }
 
+/** 导出当前筛选结果或已勾选案例为 CSV 文件 */
 function exportCases(selected?: AdminCaseSummary[]) {
   const filename = promptOnly.value ? 'frameset-prompts' : 'frameset-cases'
   return download('/api/admin/cases/export', `${filename}${selected ? '-selection' : ''}.csv`, {

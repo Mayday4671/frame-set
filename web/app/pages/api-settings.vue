@@ -27,6 +27,7 @@ const details = computed(() => imageProviders[active.value])
 const modelOptions = computed(() => imageProviderModelOptions(active.value))
 const modelChoice = computed(() => modelOptions.value.find(option => option.value === draft.value.model.trim())?.value ?? '')
 
+/** 切换当前编辑的生图服务商并加载对应的已保存配置或临时草稿 */
 function setProvider(next: ImageProvider) {
   const saved = profileFor(next)
   draft.value = drafts[next] ?? { ...saved, key: keyFor(next, saved.endpoint) }
@@ -43,24 +44,28 @@ onMounted(() => {
 })
 onBeforeUnmount(() => request?.abort())
 
+/** 将当前服务商表单恢复为默认端点和预设模型并清空密钥 */
 function reset() {
   drafts[active.value] = { ...imageProviderDefault(active.value), key: '' }
   setProvider(active.value)
   if (active.value === 'comfy') testedComfy.value = false
 }
 
+/** 更新接口地址；当规范化后的端点变化时自动清空旧密钥以防错发到其他主机 */
 function updateEndpoint(value: string) {
   if (normalizeImageApiEndpoint(value) !== normalizeImageApiEndpoint(draft.value.endpoint)) draft.value.key = ''
   draft.value.endpoint = value
   if (active.value === 'comfy') testedComfy.value = false
 }
 
+/** 校验并规范化当前输入的接口地址，无效时弹出错误提示 */
 function resolveEndpoint() {
   const address = normalizeImageApiEndpoint(draft.value.endpoint)
   if (!address) notify({ status: 'error', title: '请输入 HTTPS 接口地址或本机 HTTP 地址（无需查询参数）' })
   return address
 }
 
+/** 校验表单并保存当前服务商配置、密钥及传输策略 */
 function save() {
   const endpoint = resolveEndpoint()
   if (!endpoint) return
@@ -79,6 +84,7 @@ function save() {
   notify({ status: 'success', title: '接口配置已保存' })
 }
 
+/** 读取并校验用户导入的 ComfyUI API 格式工作流 JSON（限 256 KB） */
 async function loadWorkflow(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -96,6 +102,7 @@ async function loadWorkflow(event: Event) {
   }
 }
 
+/** 按服务商类型请求轻量的探活/模型列表接口以验证连通性与鉴权状态 */
 async function testConnection() {
   if (testing.value) return
   const endpoint = resolveEndpoint()

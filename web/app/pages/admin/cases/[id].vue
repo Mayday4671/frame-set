@@ -9,13 +9,18 @@ import type { AdminCaseDeletion, AdminCaseDetail, AdminCaseFields, AdminOption, 
  * 支持查看/编辑双模式切换、图片顺序调整与替换、审核记录追踪及状态流转。
  */
 interface ImageEdit extends AdminCaseImageSource {
+  /** 图片在案例中的原始序号（从 1 开始） */
   position: number
+  /** 图片替代文本 */
   alt: string
+  /** 图片独立提示词（为空时继承案例主提示词） */
   prompt: AdminPrompt | null
 }
 
 interface Editor extends AdminCaseFields {
+  /** 来源渠道字典编码 */
   sourceKey: string
+  /** 可拖拽排序与修改链接的图片草稿列表 */
   images: ImageEdit[]
 }
 
@@ -75,6 +80,7 @@ const prompt = computed<AdminPrompt | undefined>(() => {
   }
 })
 
+/** 将当前查看的案例数据深拷贝为编辑草稿并进入编辑模式 */
 function edit() {
   if (!data.value) return
   const { entry, tags, images } = data.value
@@ -99,6 +105,7 @@ function edit() {
   activeImageTab.value = String(images[0]?.position ?? 1)
 }
 
+/** 计算编辑中图片的预览地址（未改动远程链接时直接复用后端代理地址） */
 function previewUrl(image: ImageEdit) {
   const saved = savedImages.value.get(image.position)
   const url = image.url.trim()
@@ -106,6 +113,7 @@ function previewUrl(image: ImageEdit) {
   return image.width && image.height ? url : undefined
 }
 
+/** 修改图片外链时重置已读取的宽高缓存，若改回原链接则恢复既有尺寸 */
 function updateImageLink(image: ImageEdit, value: string) {
   if (value.trim() !== image.url.trim()) {
     resetImageLink(image)
@@ -129,6 +137,7 @@ watch(data, (loaded) => {
   }
 }, { immediate: true })
 
+/** 按偏移量（-1 / +1）前后移动案例图片顺序 */
 function moveImage(index: number, offset: number) {
   const images = draft.value?.images
   const image = images?.[index]
@@ -137,6 +146,7 @@ function moveImage(index: number, offset: number) {
   images.splice(index + offset, 0, image)
 }
 
+/** 统一包装保存/审核请求，成功后刷新案例详情、通知列表页并更新侧栏计数 */
 async function updateCase(save: () => Promise<unknown>, message: string, failTitle = '操作失败') {
   if (busy.value) return
   busy.value = true
@@ -159,6 +169,7 @@ async function updateCase(save: () => Promise<unknown>, message: string, failTit
   }
 }
 
+/** 校验全部图片链接与尺寸后提交案例修改 */
 function save() {
   const values = draft.value
   if (!values) return
@@ -191,6 +202,7 @@ function save() {
   }, '已保存案例', '保存失败')
 }
 
+/** 执行案例发布/下架/重新发布等审核流转动作 */
 function decide(action: CaseReviewAction) {
   const label = caseActionLabel(action)
   return updateCase(() => mutate(`${endpoint}/review`, 'POST', {
@@ -198,11 +210,13 @@ function decide(action: CaseReviewAction) {
   }), `已${label}`, `${label}失败`)
 }
 
+/** 切换删除二次确认视图 */
 function askDelete(open: boolean) {
   if (busy.value) return
   confirmingDelete.value = open
 }
 
+/** 永久删除当前案例并跳转回列表页 */
 async function deleteCase() {
   if (busy.value) return
   busy.value = true
@@ -224,6 +238,7 @@ async function deleteCase() {
   }
 }
 
+/** 关闭案例详情弹窗并返回原筛选条件的列表路由 */
 function closeDialog(open: boolean) {
   if (open || busy.value) return
   if (confirmingDelete.value) return askDelete(false)

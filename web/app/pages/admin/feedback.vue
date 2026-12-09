@@ -4,20 +4,33 @@ import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 
+/** 后台问题反馈列表项结构 */
 interface Feedback {
+  /** 反馈主键 ID */
   id: number
+  /** 关联案例 ID */
   caseId: number
+  /** 关联案例标题 */
   title: string
+  /** 反馈问题类型编码 */
   kind: keyof typeof feedbackKinds
+  /** 用户填写的反馈详情 */
   message: string
+  /** 处理状态（OPEN 待处理 / RESOLVED 已解决） */
   status: 'OPEN' | 'RESOLVED'
+  /** 提交时间（ISO-8601） */
   createdAt: string
+  /** 处理该反馈的管理员名称 */
   resolvedBy: string | null
+  /** 标记为已解决的时间（ISO-8601） */
   resolvedAt?: string | null
 }
 
+/** 含待处理与已解决总数的反馈分页结构 */
 interface FeedbackPage extends AdminPage<Feedback> {
+  /** 待处理反馈总数 */
   openCount?: number
+  /** 已解决反馈总数 */
   resolvedCount?: number
 }
 
@@ -40,6 +53,7 @@ const updateSearch = useDebounceFn((value: string) => {
 }, 180)
 watch(search, updateSearch)
 
+/** 重置反馈状态与搜索关键词筛选 */
 function clearFilters() {
   search.value = ''
   query.value = { ...query.value, page: 1, q: '', status: 'ALL' }
@@ -62,6 +76,7 @@ const drawerOpen = ref(false)
 const busy = ref(false)
 const problem = ref('')
 
+/** 打开反馈详情抽屉以查看内容或执行处理 */
 function viewFeedback(item: Feedback) {
   if (busy.value) return
   selected.value = item
@@ -69,6 +84,7 @@ function viewFeedback(item: Feedback) {
   drawerOpen.value = true
 }
 
+/** 将当前待处理反馈标记为已解决，并同步刷新列表和侧栏未处理角标 */
 async function resolve() {
   const item = selected.value
   if (busy.value || item?.status !== 'OPEN') return

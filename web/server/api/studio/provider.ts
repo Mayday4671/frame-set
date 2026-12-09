@@ -29,9 +29,10 @@ export default defineEventHandler(async (event) => {
     if (!Number.isSafeInteger(length) || length <= 0) throw createError({ statusCode: 411 })
     if (length > 64 * 1024 * 1024) throw createError({ statusCode: 413 })
     const type = getHeader(event, 'content-type') ?? ''
-    const allowedType = type === 'application/json'
-      || (provider === 'openai' && type.startsWith('multipart/form-data; boundary='))
-      || (provider === 'pixai' && url.pathname === '/v1/media/upload' && /^image\/(png|webp|jpeg)$/.test(type))
+    const mediaType = type.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+    const allowedType = mediaType === 'application/json'
+      || (provider === 'openai' && mediaType === 'multipart/form-data' && /;\s*boundary=/i.test(type))
+      || (provider === 'pixai' && url.pathname === '/v1/media/upload' && /^image\/(png|webp|jpeg)$/.test(mediaType))
     if (!allowedType) throw createError({ statusCode: 415 })
     headers.set('Content-Type', type)
     const raw = await readRawBody(event, false)
@@ -46,7 +47,7 @@ export default defineEventHandler(async (event) => {
     console.error(`[studio/provider] fetch failed (${provider} ${method} ${url.origin}${url.pathname}):`, error)
     throw createError({ statusCode: 502, statusMessage: 'Failed to reach image provider' })
   }
-  const contentType = response.headers.get('content-type') ?? ''
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
   if (!contentType.includes('json')) {
     const snippet = (await response.text().catch(() => '')).slice(0, 300)
     console.error(`[studio/provider] non-JSON response (${provider} ${response.status} ${url.origin}${url.pathname}):`, snippet)

@@ -5,6 +5,10 @@ import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceFacetOption, ReferenceFacets, ReferenceImage, ReferenceItem, ReferenceLibrary } from '~/types/reference'
 
+/**
+ * 前台三大参考图库浏览页（/references/:library）。
+ * 支持多维筛选、安全模式/18+ 切换、组图/单图展示模式、无限滚动翻页、弹窗左右切换预览及加入合成台配方。
+ */
 definePageMeta({
   key: route => route.path,
   validate: route => ['pose', 'costume', 'portrait'].includes(String(route.params.library)),
@@ -74,30 +78,36 @@ watch(query, () => {
 watch(safe, () => { source.value = '_all'; filters.value = [] })
 onBeforeUnmount(stopLoadMore)
 
+/** 筛选指定维度分组下的可用选项（动作库安全模式下过滤敏感标签） */
 function optionsFor(group: string) {
   return (facets.value?.values ?? []).filter(value => value.groupKey === group
     && (library !== 'pose' || !safe.value || !value.contentSensitive))
 }
 
+/** 构造带「全部」兜底项的下拉筛选选项数组 */
 function selectOptions(values: ReferenceFacetOption[], all: string) {
   return [{ value: '_all', label: all }, ...values.filter(value => !safe.value || !value.contentSensitive)
     .map(value => ({ value: value.groupKey + ':' + value.valueKey, label: value.label }))]
 }
 
+/** 读取指定筛选组当前已选值（未选时返回 `_all`） */
 function selected(group: string) {
   return filters.value.find(value => value.startsWith(group + ':')) ?? '_all'
 }
 
+/** 替换指定筛选组集合的选中值 */
 function setFacet(groups: string[], value: string) {
   const rest = filters.value.filter(item => !groups.some(group => item.startsWith(group + ':')))
   filters.value = value === '_all' ? rest : [...rest, value]
 }
 
+/** 切换一级标签胶囊的选中/取消状态 */
 function togglePrimary(option: ReferenceFacetOption) {
   const value = option.groupKey + ':' + option.valueKey
   setFacet([option.groupKey], selected(option.groupKey) === value ? '_all' : value)
 }
 
+/** 重置全部搜索词、来源、变体、视角与标签筛选条件 */
 function reset() {
   search.value = ''
   term.value = ''
@@ -122,10 +132,12 @@ const previewCardIndex = computed(() => cards.value.findIndex(card => card.item.
 const hasNextPreview = computed(() => previewCardIndex.value >= 0
   && (previewCardIndex.value < cards.value.length - 1 || (hasMore.value && !loading.value)))
 
+/** 打开参考素材详情弹窗并定位到指定图片索引 */
 function openItem(item: ReferenceItem, image: ReferenceImage) {
   preview.value = { item, start: item.images.indexOf(image) }
 }
 
+/** 在详情弹窗内切换上一条/下一条参考素材；翻到已加载末尾时自动触发下一页加载 */
 async function stepPreview(direction: -1 | 1) {
   const current = preview.value
   const nextIndex = previewCardIndex.value + direction
@@ -139,11 +151,13 @@ async function stepPreview(direction: -1 | 1) {
   if (next) openItem(next.item, next.image)
 }
 
+/** 将当前参考素材及视角图加入 AI 合成台对应槽位 */
 function pick(item: ReferenceItem, image: ReferenceImage) {
   add(item, image.url)
   notify({ status: 'success', title: '已加入合成台' })
 }
 
+/** 中止在途的「加载更多」请求并重置加载态 */
 function stopLoadMore() {
   moreRequest?.abort()
   moreRequest = undefined
@@ -151,6 +165,7 @@ function stopLoadMore() {
   moreError.value = false
 }
 
+/** 增量拉取下一页参考素材，仅当筛选条件未发生变化时追加到列表 */
 async function loadMore() {
   if (!hasMore.value || loading.value || status.value !== 'success') return
   const request = query.value

@@ -35,18 +35,25 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
 
     void removeFavorite(@Param("id") long id, @Param("slug") String slug);
 
+    /** 查询用户收藏的全部参考素材（按收藏时间倒序） */
     List<ReferenceFavoriteRow> referenceFavorites(@Param("id") long id);
 
+    /** 幂等保存或更新单条参考素材收藏（仅对已发布素材生效） */
     int saveReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId, @Param("imageUrl") String imageUrl);
 
+    /** 判断用户是否已收藏指定参考素材 */
     boolean hasReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId);
 
+    /** 取消收藏指定参考素材 */
     void removeReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId);
 
+    /** 清空用户全部或指定参考图库下的参考素材收藏 */
     void clearReferenceFavorites(@Param("id") long id, @Param("library") String library);
 
+    /** 查询指定参考素材所属图库（仅当素材已发布时返回） */
     String findPublishedReferenceLibrary(@Param("itemId") long itemId);
 
+    /** 查询用户收藏的角色合成组合列表（按更新时间倒序，上限 100 条） */
     List<RecipeRow> listRecipes(@Param("id") long id);
 
     long countUsers(@Param("enabled") Boolean enabled, @Param("login") String login, @Param("q") String q);

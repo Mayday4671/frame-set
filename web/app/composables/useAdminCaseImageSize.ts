@@ -1,11 +1,18 @@
+/** 后台表单远程图片输入源及尺寸探测状态 */
 export interface AdminCaseImageSource {
+  /** 远程图片 HTTPS 直链 */
   url: string
+  /** 探测或填写的图片宽度字符串 */
   width: string
+  /** 探测或填写的图片高度字符串 */
   height: string
+  /** 是否正在通过浏览器加载探测尺寸 */
   reading: boolean
+  /** 探测失败时的错误提示 */
   error: string
 }
 
+/** 通过离屏 Image 对象探测远程 HTTPS 图片的自然宽高，校验 8 秒超时与 2400 万像素上限 */
 function readDimensions(url: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
     if (!URL.canParse(url) || new URL(url).protocol !== 'https:') {
@@ -45,6 +52,7 @@ function readDimensions(url: string): Promise<{ width: number; height: number }>
 export function useAdminCaseImageSize() {
   const pending = new WeakMap<AdminCaseImageSource, Promise<boolean>>()
 
+  /** 重置指定图片条目的尺寸、错误与进行中的探测关联 */
   function reset(image: AdminCaseImageSource) {
     pending.delete(image)
     image.width = ''
@@ -53,6 +61,7 @@ export function useAdminCaseImageSize() {
     image.error = ''
   }
 
+  /** 探测并回填远程图片宽高（同条目在途请求自动去重，重置后自动丢弃过期回调） */
   function read(image: AdminCaseImageSource) {
     if (image.width && image.height) return Promise.resolve(true)
     const existing = pending.get(image)

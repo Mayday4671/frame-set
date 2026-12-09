@@ -22,6 +22,7 @@ const tagOptions = computed(() => [{ value: '_none', label: '选择字典选项'
 const tabItems = [{ value: 'basic', label: '基本资料' }, { value: 'facets', label: '筛选标签' }, { value: 'images', label: '参考图片' }]
 watch(dictionaryPath, () => { tagKey.value = '_none' })
 
+/** 从当前字典组追加筛选标签（上限 24 个；若选中敏感标签则自动勾选敏感标记） */
 function addTag() {
   if (dictionaryStatus.value !== 'success' || input.value.facets.length >= 24) return
   const option = availableTags.value.find(item => item.key === tagKey.value)
@@ -31,21 +32,25 @@ function addTag() {
   tagKey.value = '_none'
 }
 
+/** 追加一条空白参考图片配置项（单素材最多 20 张图）并切换到该标签 */
 function addImage() {
   if (input.value.images.length >= 20) return
   input.value.images.push({ url: '', variant: input.value.library === 'pose' ? 'mannequin' : 'reference' })
   activeImage.value = String(input.value.images.length - 1)
 }
 
+/** 移除指定下标的参考图并调整当前激活标签下标 */
 function removeImage(index: number) {
   input.value.images.splice(index, 1)
   activeImage.value = String(Math.min(index, input.value.images.length - 1))
 }
 
+/** 将宽高输入框文本转换为数值或 null */
 function dimension(image: ReferenceImage, key: 'width' | 'height', value: string) {
   image[key] = value === '' ? null : Number(value)
 }
 
+/** 执行全表单 HTML5 约束校验，若隐藏标签页内有非法项则自动切回对应分区并聚焦提示 */
 async function submit(event: Event) {
   const form = event.currentTarget as HTMLFormElement
   const invalid = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:invalid, textarea:invalid')

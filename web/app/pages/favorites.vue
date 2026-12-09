@@ -4,6 +4,10 @@ import { useToastManager } from 'reka-ui'
 import type { CatalogCard } from '~/types/catalog'
 import type { ReferenceImage, ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
 
+/**
+ * 前台「我的收藏」总览页（/favorites）。
+ * 统一承载作品案例收藏、角色合成组合收藏以及三大参考图库（人像/服装/姿势）收藏，支持与 URL `?tab=` 同步及分类清空。
+ */
 type FavoriteTab = 'cases' | 'recipes' | ReferenceLibrary
 
 useSeoMeta({ title: '我的收藏', robots: 'noindex' })
@@ -127,6 +131,7 @@ const clearDescription = computed(() => {
   return `将移除${scope}收藏的全部${getReferenceLibrary(activeTab.value).short}素材。`
 })
 
+/** 解析角色组合槽位缩略图（优先用后端返回的参考素材缩略图） */
 function resolveRecipeThumb(itemId: number | null, preferredUrl: string | null) {
   if (!itemId) return null
   const item = refsById.value.get(itemId)
@@ -135,42 +140,51 @@ function resolveRecipeThumb(itemId: number | null, preferredUrl: string | null) 
   return image?.thumbnailUrl || image?.url || preferredUrl
 }
 
+/** 将画风预设编码映射为中文展示文案 */
 function styleLabel(styleKey: string) {
   return characterStylePresets.find(preset => preset.value === styleKey)?.label ?? '写实人像'
 }
 
+/** 格式化组合创建时间为 `MM-DD HH:mm` */
 function formatDate(iso: string) {
   return iso ? iso.replace('T', ' ').slice(5, 16) : ''
 }
 
+/** 将收藏的角色组合加载到合成台并跳转 */
 function useRecipeInStudio(recipe: SavedCharacterRecipe) {
   applySavedRecipe(recipe)
   notify({ status: 'success', title: `已载入组合「${recipe.name}」` })
   return navigateTo(referenceStudioLink.to)
 }
 
+/** 删除单条已收藏的角色组合 */
 async function removeRecipe(recipe: SavedCharacterRecipe) {
   if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
 }
 
+/** 将单条收藏的参考素材加入合成台对应槽位 */
 function pickReference(item: ReferenceItem, image: ReferenceImage) {
   pickSlot(item, image.url)
   notify({ status: 'success', title: '已加入合成台' })
 }
 
+/** 打开指定收藏参考素材的灯箱预览 */
 function openRefPreview(item: ReferenceItem, image: ReferenceImage) {
   previewRef.value = { item, start: Math.max(0, item.images.indexOf(image)) }
 }
 
+/** 当前预览参考素材在列表中的下标，用于左右切换 */
 const previewRefIndex = computed(() => previewRef.value
   ? currentRefCards.value.findIndex(card => card.item.id === previewRef.value?.item.id)
   : -1)
 
+/** 在参考素材灯箱中切换到上一条或下一条收藏素材 */
 function stepRefPreview(direction: -1 | 1) {
   const next = currentRefCards.value[previewRefIndex.value + direction]
   if (next) openRefPreview(next.item, next.image)
 }
 
+/** 清空当前选中分类标签下的全部收藏记录 */
 async function clearCurrent() {
   let ok = false
   if (activeTab.value === 'cases') ok = await clear()

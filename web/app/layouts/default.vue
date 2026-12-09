@@ -71,6 +71,7 @@ const currentPage = computed(() => {
   return navigation.flatMap(group => group.links).find(entry => entry.to === route.path)?.label ?? '帧集'
 })
 
+/** 为角色合成台随机抽取一套三槽位参考素材搭配 */
 async function pickRandom() {
   if (randomizing.value || generating.value) return
   if (!await randomize()) notify({ status: 'error', title: '暂时没有可选参考素材' })

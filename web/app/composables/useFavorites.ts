@@ -15,6 +15,7 @@ export function useFavorites() {
   const problem = useState('favorites-problem', () => '')
   const { user, sessionKnown, check, mutate } = useUserAuth()
 
+  /** 从 localStorage 读取访客本地作品收藏（兼容历史 key 并校验 slug 格式） */
   function readGuest() {
     try {
       const stored = localStorage.getItem(storageKey) ?? localStorage.getItem(legacyKey)
@@ -31,6 +32,7 @@ export function useFavorites() {
     return guestSlugs.value
   }
 
+  /** 将访客本地作品收藏写回 localStorage */
   function writeGuest(next: string[]) {
     guestSlugs.value = next
     try {

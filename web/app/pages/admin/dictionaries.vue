@@ -4,10 +4,15 @@ import { useToastManager } from 'reka-ui'
 import type { AdminOption } from '~/types/admin'
 import type { ReferenceDictionaryOption, ReferenceLibrary } from '~/types/reference'
 
+/** 后台字典管理表项结构（涵盖分类/模型/标签/来源与参考图库筛选项） */
 interface DictionaryOption extends AdminOption {
+  /** 排序权重（越小越靠前） */
   sortOrder: number
+  /** 当前关联作品或参考素材数量 */
   caseCount: number
+  /** 是否处于启用状态 */
   enabled: boolean
+  /** 参考图库标签是否标记为敏感内容 */
   contentSensitive?: boolean
 }
 
@@ -56,6 +61,7 @@ watch([section, referencePath], () => {
   if (referenceSection.value) void referenceDictionary.refresh()
 })
 
+/** 切换参考图库维度并默认选中该图库的第一个筛选组 */
 function changeLibrary(value: string) {
   library.value = value as ReferenceLibrary
   facetGroup.value = referenceFacetGroups[library.value][0].key
@@ -68,6 +74,7 @@ const editingKey = ref('')
 const editorId = useId()
 const draft = reactive({ key: '', name: '', sortOrder: '0', contentSensitive: false })
 
+/** 打开新增或编辑字典项弹窗（新增时默认排在末位之后） */
 function edit(option?: DictionaryOption) {
   const lastOrder = options.value.at(-1)?.sortOrder ?? 0
   editingKey.value = option?.key ?? ''
@@ -79,6 +86,7 @@ function edit(option?: DictionaryOption) {
   open.value = true
 }
 
+/** 提交新建或更新字典项请求并刷新列表 */
 async function save() {
   if (busy.value) return
   const path = dictionaryPath.value
@@ -103,6 +111,7 @@ async function save() {
   }
 }
 
+/** 切换单条字典项的启用/停用状态并刷新列表 */
 async function changeStatus(item: DictionaryOption) {
   if (busy.value) return
   const enabled = !item.enabled

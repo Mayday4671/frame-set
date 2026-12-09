@@ -19,21 +19,35 @@ definePageMeta({
 })
 const emit = defineEmits<{ caseUpdated: [] }>()
 
+/** 新增案例时的单张图片输入项状态 */
 interface ImageInput extends AdminCaseImageSource {
+  /** 前端临时序号（用于标签页 key） */
   id: number
+  /** 选择的本地图片文件（与远程 URL 二选一） */
   file: File | null
+  /** 本地图片的 Blob 预览地址 */
   thumbnail: string | null
+  /** 图片替代文本 */
   alt: string
+  /** 图片独立提示词（为空时继承主提示词） */
   prompt: AdminPrompt | null
 }
 
+/** 后端解析 X/Twitter 帖子链接返回的预填数据结构 */
 interface XPostPreview {
+  /** 建议标题 */
   title: string
+  /** 作者名称或句柄 */
   author: string
+  /** 规范化后的原始帖子链接 */
   sourceUrl: string
+  /** 提取出的提示词正文 */
   prompt: string
+  /** 识别出的正文语言代码 */
   language: string
+  /** 是否命中了显式提示词标记 */
   promptMarked: boolean
+  /** 帖子附带的远程图片直链列表 */
   images: string[]
 }
 
@@ -74,6 +88,7 @@ const values = reactive<AdminCaseFields>({
 let nextImageId = 1
 let requestId: string | undefined
 let suggestedTitle: string | undefined
+/** 创建一条空白图片表单项 */
 function blankImage(): ImageInput {
   return { id: nextImageId++, file: null, thumbnail: null, url: '', width: '', height: '', alt: '', prompt: null, reading: false, error: '' }
 }
@@ -82,6 +97,7 @@ const activeImageTab = ref('1')
 const imageTabs = computed(() => images.map(image => ({ key: String(image.id), src: previewUrl(image) })))
 const readingImage = computed(() => !promptOnly.value && images.some(image => image.reading))
 
+/** 调用后端解析 X/Twitter 帖子链接，并将标题、作者、提示词、默认标签与图片预填到当前表单 */
 async function prefillFromPost() {
   const link = postLink.value.trim()
   if (!link || readingPost.value || busy.value) return
@@ -157,6 +173,7 @@ async function prefillFromPost() {
   }
 }
 
+/** 将抓取到的帖子图片直链填充到空闲图片槽位（最多 8 张）并异步探测宽高 */
 function fillPostImages(urls: string[]) {
   let added = 0
   for (const url of urls) {
@@ -174,27 +191,32 @@ function fillPostImages(urls: string[]) {
   return added
 }
 
+/** 计算图片标签缩略图预览地址（优先本地 Blob，其次已验宽高的远程直链） */
 function previewUrl(image: ImageInput) {
   return image.thumbnail ?? (image.width && image.height ? image.url.trim() : null)
 }
 
+/** 修改远程图片链接时重置已解析尺寸，避免沿用旧图宽高 */
 function updateImageLink(image: ImageInput, value: string) {
   if (value.trim() !== image.url.trim()) resetImageLink(image)
   image.url = value
 }
 
+/** 追加一张空白图片项并切换焦点至新标签 */
 function addImage() {
   const image = blankImage()
   images.push(image)
   activeImageTab.value = String(image.id)
 }
 
+/** 移除指定位置的图片项，同时释放其本地 Blob 预览地址 */
 function removeImage(index: number) {
   const [removed] = images.splice(index, 1)
   if (removed) releaseThumbnail(removed)
   activeImageTab.value = String(images[Math.min(index, images.length - 1)]?.id ?? 1)
 }
 
+/** 释放单张图片持有的 Blob Object URL */
 function releaseThumbnail(image: ImageInput) {
   if (image.thumbnail) URL.revokeObjectURL(image.thumbnail)
   image.thumbnail = null
@@ -202,11 +224,13 @@ function releaseThumbnail(image: ImageInput) {
 
 onBeforeUnmount(() => images.forEach(releaseThumbnail))
 
+/** 触发对应隐藏文件选择框以选取本地图片 */
 function chooseLocalImage(id: number) {
   const input = document.getElementById(`${formId}-image-${id}`)
   if (input instanceof HTMLInputElement) input.click()
 }
 
+/** 读取并校验本地选择的 JPG/PNG 图片（限 6 MiB、单边 <= 8192px、总像素 <= 2400 万） */
 async function selectFile(image: ImageInput, event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -238,6 +262,7 @@ async function selectFile(image: ImageInput, event: Event) {
   }
 }
 
+/** 清除已选本地文件，如仍填有远程链接则回退探测远程图片尺寸 */
 function clearFile(image: ImageInput) {
   releaseThumbnail(image)
   image.file = null
@@ -245,12 +270,14 @@ function clearFile(image: ImageInput) {
   if (image.url.trim()) void readImageLink(image)
 }
 
+/** 关闭新增弹窗并返回对应列表页 */
 function close(value: boolean) {
   if (value || busy.value) return
   open.value = false
   return navigateTo({ path: promptModule.value ? '/admin/prompts' : '/admin/cases', query: listQuery.value }, { replace: true })
 }
 
+/** 校验必填项与图片尺寸，打包 manifest.json 与本地文件并提交新建草稿 */
 async function save() {
   if (busy.value || readingPost.value || readingImage.value) return
   if (!values.category) {

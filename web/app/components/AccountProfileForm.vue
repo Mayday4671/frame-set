@@ -26,6 +26,7 @@ watch(avatarFile, (file, _, onCleanup) => {
   if (url) onCleanup(() => URL.revokeObjectURL(url))
 })
 
+/** 校验并暂存新选择的头像图片（限 5 MB 以内 JPG / PNG） */
 function selectAvatar(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -40,12 +41,14 @@ function selectAvatar(event: Event) {
   avatarFile.value = file
 }
 
+/** 清除待上传头像或标记移除既有自定义头像 */
 function clearAvatar() {
   avatarFile.value = undefined
   removeAvatar.value = Boolean(props.user.avatarUrl)
   problem.value = ''
 }
 
+/** 以 multipart 形式提交昵称、简介及头像变更 */
 async function save() {
   if (locked.value || !changed.value) return
   const name = displayName.value.trim()

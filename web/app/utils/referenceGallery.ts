@@ -27,10 +27,12 @@ export const referenceLibraryOptions = referenceLibraries.map(item => ({ value: 
 export const referenceVariantOptions = Object.entries(referenceVariantNames).map(([value, label]) => ({ value, label }))
 export const referenceViewOptions = Object.entries(referenceViewNames).map(([value, label]) => ({ value, label }))
 
+/** 按图库标识查找对应的元信息配置 */
 export function getReferenceLibrary(key: ReferenceLibrary) {
   return referenceLibraries.find(item => item.key === key)!
 }
 
+/** 拼接单张参考图的“变体 · 机位视角”展示标签 */
 export function referenceImageLabel(image: ReferenceImage) {
   return [referenceVariantNames[image.variant], image.view && referenceViewNames[image.view]].filter(Boolean).join(' · ')
 }

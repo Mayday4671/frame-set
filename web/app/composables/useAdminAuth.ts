@@ -67,12 +67,14 @@ export function useAdminAuth() {
     return result
   }
 
+  /** 提交管理员账号密码登录并在内存中缓存当前用户名 */
   async function login(username: string, password: string) {
     await mutate('/api/admin/auth/login', 'POST', new URLSearchParams({ username, password }))
     checkedAt.value = Date.now()
     identity.value = { username: username.trim() }
   }
 
+  /** 退出后台登录并清空当前身份与只读缓存 */
   async function logout() {
     await mutate('/api/admin/auth/logout', 'POST')
     identity.value = null

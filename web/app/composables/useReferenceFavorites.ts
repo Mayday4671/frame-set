@@ -3,9 +3,24 @@ import type { ReferenceFavorite, ReferenceItem, ReferenceLibrary, SaveCharacterR
 const referenceStorageKey = 'frameset:reference-favorites'
 const recipeStorageKey = 'frameset:character-recipes'
 const validLibraries = new Set<ReferenceLibrary>(['pose', 'costume', 'portrait'])
+const validStyleKeys = new Set(['realistic', 'cinematic', 'anime', 'render-3d', 'watercolor'])
 
+/** 运行时类型守卫：校验值是否为合法的参考图库标识 */
 function isValidLibrary(value: unknown): value is ReferenceLibrary {
   return typeof value === 'string' && validLibraries.has(value as ReferenceLibrary)
+}
+
+/** 将未知槽位 ID 规范化为正整数或 null */
+function sanitizeSlotId(value: unknown): number | null {
+  const id = Number(value)
+  return Number.isInteger(id) && id >= 1 ? id : null
+}
+
+/** 清洗并截断可选字符串字段，空串返回 null */
+function sanitizeOptionalText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed ? trimmed.slice(0, maxLength) : null
 }
 
 /**
@@ -23,6 +38,7 @@ export function useReferenceFavorites() {
   const problem = useState('reference-favorites-problem', () => '')
   const { user, sessionKnown, check, mutate } = useUserAuth()
 
+  /** 从 localStorage 读取并清洗访客本地收藏的参考素材列表（按 itemId 去重） */
   function readGuestItems(): ReferenceFavorite[] {
     if (!import.meta.client) return guestItems.value
     try {
@@ -53,6 +69,7 @@ export function useReferenceFavorites() {
     return guestItems.value
   }
 
+  /** 将访客本地参考素材收藏写回 localStorage */
   function writeGuestItems(next: ReferenceFavorite[]) {
     guestItems.value = next
     if (!import.meta.client) return
@@ -63,6 +80,7 @@ export function useReferenceFavorites() {
     }
   }
 
+  /** 从 localStorage 读取并清洗访客本地保存的角色合成组合（剔除空名称、无效槽位与非法画风，防止合并触发 400） */
   function readGuestRecipes(): SavedCharacterRecipe[] {
     if (!import.meta.client) return guestRecipes.value
     try {
@@ -70,13 +88,38 @@ export function useReferenceFavorites() {
       if (!raw) return guestRecipes.value
       const parsed: unknown = JSON.parse(raw)
       if (Array.isArray(parsed)) {
-        guestRecipes.value = parsed.filter((entry): entry is SavedCharacterRecipe =>
-          Boolean(entry && typeof entry === 'object'
-            && typeof (entry as SavedCharacterRecipe).id === 'number'
-            && typeof (entry as SavedCharacterRecipe).name === 'string'
-            && ((entry as SavedCharacterRecipe).portraitItemId
-              || (entry as SavedCharacterRecipe).costumeItemId
-              || (entry as SavedCharacterRecipe).poseItemId)))
+        const next: SavedCharacterRecipe[] = []
+        const seenIds = new Set<number>()
+        for (const entry of parsed) {
+          if (!entry || typeof entry !== 'object') continue
+          const candidate = entry as Record<string, unknown>
+          const id = sanitizeSlotId(candidate.id)
+          const name = sanitizeOptionalText(candidate.name, 120)
+          const portraitItemId = sanitizeSlotId(candidate.portraitItemId)
+          const costumeItemId = sanitizeSlotId(candidate.costumeItemId)
+          const poseItemId = sanitizeSlotId(candidate.poseItemId)
+          if (!id || seenIds.has(id) || !name || (!portraitItemId && !costumeItemId && !poseItemId)) continue
+          seenIds.add(id)
+          const styleKey = typeof candidate.styleKey === 'string' && validStyleKeys.has(candidate.styleKey)
+            ? candidate.styleKey
+            : 'realistic'
+          const now = new Date().toISOString()
+          next.push({
+            id,
+            name,
+            portraitItemId,
+            portraitImageUrl: portraitItemId ? sanitizeOptionalText(candidate.portraitImageUrl, 2048) : null,
+            costumeItemId,
+            costumeImageUrl: costumeItemId ? sanitizeOptionalText(candidate.costumeImageUrl, 2048) : null,
+            poseItemId,
+            poseImageUrl: poseItemId ? sanitizeOptionalText(candidate.poseImageUrl, 2048) : null,
+            styleKey,
+            customPrompt: sanitizeOptionalText(candidate.customPrompt, 16000),
+            createdAt: typeof candidate.createdAt === 'string' ? candidate.createdAt : now,
+            updatedAt: typeof candidate.updatedAt === 'string' ? candidate.updatedAt : now,
+          })
+        }
+        guestRecipes.value = next.slice(0, 100)
       }
     } catch {
       // 忽略读取异常。
@@ -84,6 +127,7 @@ export function useReferenceFavorites() {
     return guestRecipes.value
   }
 
+  /** 将访客本地角色合成组合写回 localStorage */
   function writeGuestRecipes(next: SavedCharacterRecipe[]) {
     guestRecipes.value = next
     if (!import.meta.client) return
@@ -94,6 +138,10 @@ export function useReferenceFavorites() {
     }
   }
 
+  /**
+   * 同步参考收藏与角色组合：未登录读取本地存储；登录后分批合并本地记录至云端并拉取最新账号数据。
+   * @param checkSession 是否在同步前先刷新一次登录态（默认 true）
+   */
   async function sync(checkSession = true) {
     if (busy.value) return
     busy.value = true
@@ -170,18 +218,25 @@ export function useReferenceFavorites() {
 
   const itemMap = computed(() => new Map(items.value.map(item => [item.itemId, item])))
 
+  /** 判断指定参考素材 ID 是否已被收藏 */
   function isFavorited(itemId: number) {
     return itemMap.value.has(itemId)
   }
 
+  /** 获取指定参考素材在收藏时记录的具体视角图片 URL */
   function favoriteImageUrl(itemId: number) {
     return itemMap.value.get(itemId)?.imageUrl ?? null
   }
 
+  /** 按图库类型筛选已收藏的参考素材列表 */
   function itemsByLibrary(library: ReferenceLibrary) {
     return items.value.filter(item => item.library === library)
   }
 
+  /**
+   * 收藏或取消收藏单条参考素材（支持记录当前预览的视角图 URL）。
+   * @returns `'added'` 表示新增收藏，`'removed'` 表示取消收藏，`false` 表示当前忙或请求失败
+   */
   async function toggleReference(item: Pick<ReferenceItem, 'id' | 'library'>, imageUrl?: string | null): Promise<'added' | 'removed' | false> {
     if (!ready.value || busy.value) return false
     const id = user.value?.id ?? null
@@ -218,6 +273,7 @@ export function useReferenceFavorites() {
     }
   }
 
+  /** 清空指定参考图库（或不传参数清空全部）的参考素材收藏 */
   async function clearReferences(library?: ReferenceLibrary) {
     if (!ready.value || busy.value) return false
     const id = user.value?.id ?? null
@@ -243,6 +299,7 @@ export function useReferenceFavorites() {
     }
   }
 
+  /** 保存当前角色合成组合（至少需包含 1 个参考槽位，上限保留最近 100 条） */
   async function saveRecipe(input: SaveCharacterRecipeInput): Promise<SavedCharacterRecipe | null> {
     if (!ready.value || busy.value) return null
     const id = user.value?.id ?? null
@@ -266,8 +323,10 @@ export function useReferenceFavorites() {
       let created: SavedCharacterRecipe
       if (id === null) {
         const now = new Date().toISOString()
-        created = { id: Date.now(), ...payload, createdAt: now, updatedAt: now }
-        const next = [created, ...readGuestRecipes()].slice(0, 100)
+        const existing = readGuestRecipes()
+        const nextId = Math.max(Date.now(), ...existing.map(entry => entry.id + 1))
+        created = { id: nextId, ...payload, createdAt: now, updatedAt: now }
+        const next = [created, ...existing].slice(0, 100)
         writeGuestRecipes(next)
         recipes.value = next
       } else {
@@ -284,6 +343,7 @@ export function useReferenceFavorites() {
     }
   }
 
+  /** 删除单条已保存的角色合成组合 */
   async function deleteRecipe(recipeId: number) {
     if (!ready.value || busy.value) return false
     const id = user.value?.id ?? null
@@ -307,6 +367,7 @@ export function useReferenceFavorites() {
     }
   }
 
+  /** 清空全部已保存的角色合成组合 */
   async function clearRecipes() {
     if (!ready.value || busy.value) return false
     const id = user.value?.id ?? null

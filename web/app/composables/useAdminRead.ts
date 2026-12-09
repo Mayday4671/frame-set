@@ -34,6 +34,7 @@ export function useAdminReadCache() {
     clientCaches.set(app, cache)
   }
 
+  /** 写入缓存条目并按 LRU 顺序淘汰超出上限的非在途条目 */
   function remember(url: string, entry: CachedRead) {
     if (!cache) return
     cache.delete(url)
@@ -46,11 +47,13 @@ export function useAdminReadCache() {
     }
   }
 
+  /** 读取尚未过期的客户端缓存数据 */
   function cached<T>(url: string) {
     const item = cache?.get(url)
     return item && item.until > Date.now() ? item.value as T : undefined
   }
 
+  /** 发起带缓存与并发去重的后台 GET 请求 */
   function read<T>(url: string, priority?: 'low', signal?: AbortSignal): Promise<T> {
     const activeCache = cache
     if (!activeCache) return request<T>(url, { retry: 0, timeout: 25_000, signal })
@@ -74,10 +77,12 @@ export function useAdminReadCache() {
     return result
   }
 
+  /** 以低优先级静默预取指定后台接口（用于鼠标悬停/聚焦列表项时提前加载详情） */
   function prefetch(path: string, query?: Query) {
     if (cache) void read(requestUrl(path, query), 'low').catch(() => {})
   }
 
+  /** 按路径前缀失效缓存并中止对应在途请求；不传参数时清空全部后台只读缓存 */
   function invalidate(...paths: string[]) {
     if (!cache) return
     for (const [url, entry] of cache) {
@@ -89,6 +94,7 @@ export function useAdminReadCache() {
     if (!paths.length) app.runWithContext(() => clearNuxtData(key => key.startsWith(keyPrefix)))
   }
 
+  /** 首屏水合阶段从 Nuxt payload 回填缓存，后续客户端切换路由则读取内存缓存 */
   function hydrate<T>(key: string) {
     const url = key.slice(keyPrefix.length)
     const data = app.isHydrating ? app.payload.data[key] as T | undefined : cached<T>(url)
@@ -109,6 +115,7 @@ export function useAdminRead<T>(path: string, query?: MaybeRefOrGetter<Query>) {
   const state = useLazyAsyncData(key, (_app, { signal }) => cache.read<T>(url.value, undefined, signal), {
     getCachedData: (key, _app, { cause }) => cause.startsWith('refresh:') ? undefined : cache.cached<T>(key),
   })
+  /** 强制失效当前 URL 缓存并重新拉取数据 */
   function refresh() {
     cache.invalidate(url.value)
     return state.refresh()

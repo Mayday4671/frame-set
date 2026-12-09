@@ -2,6 +2,10 @@
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import type { PromptDetail, PromptPage } from '~/types/catalog'
 
+/**
+ * 前台纯提示词浏览页（/prompts）。
+ * 根据视口高度与网格列数动态计算每页条数与行高，支持关键词检索、页码分页及页内详情弹窗。
+ */
 useSeoMeta({ title: '纯提示词', description: '浏览并复制创作提示词，使用自己的生图工具生成作品。' })
 const route = useRoute()
 const baseRowHeight = 200
@@ -28,6 +32,7 @@ const gridRowHeight = computed(() => {
   return count > (fittedRows.value - 1) * fittedColumns.value ? `${fittedRowHeight.value}px` : `${baseRowHeight}px`
 })
 
+/** 按当前容器可视高度与列数动态估算一屏正好容纳的行数、每页条数与自适应行高 */
 function fitPage() {
   const list = grid.value
   const main = list?.closest('main')
@@ -69,14 +74,17 @@ const { data: preview, error: previewError, refresh: refreshPreview } = useLazyA
 )
 const detail = computed(() => preview.value?.slug === activePrompt.value?.slug ? preview.value?.detail : null)
 
+/** 切换页码并同步到 URL 查询参数 */
 function goToPage(value: number) {
   return navigateTo({ path: '/prompts', query: { q: q.value || undefined, page: value > 1 ? value : undefined } })
 }
 
+/** 提交或清空搜索关键词并重置回第 1 页 */
 function applySearch(value: string) {
   return navigateTo({ path: '/prompts', query: { q: value.trim() || undefined } })
 }
 
+/** 关闭纯提示词详情弹窗 */
 function closePreview(open: boolean) {
   if (!open) activePrompt.value = null
 }

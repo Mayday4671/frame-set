@@ -76,15 +76,18 @@ export type ImageProvider = keyof typeof imageProviders
 export type ImageTransfer = 'url' | 'file'
 export interface ImageApiProfile { endpoint: string; model: string; workflow?: string }
 
+/** 返回指定服务商的默认端点与首选模型 */
 export function imageProviderDefault(provider: ImageProvider): ImageApiProfile {
   const { endpoint, models } = imageProviders[provider]
   return { endpoint, model: [...models][0] ?? '' }
 }
 
+/** 返回指定服务商内置模型列表对应的下拉选项（为 PixAI 附加可读别名） */
 export function imageProviderModelOptions(provider: ImageProvider) {
   return imageProviders[provider].models.map(value => ({ value, label: provider === 'pixai' ? `Tsubaki.3 · ${value}` : value }))
 }
 
+/** 运行时类型守卫：校验字符串是否为受支持的生图服务商标识 */
 export function isImageProvider(value: string): value is ImageProvider {
   return Object.hasOwn(imageProviders, value)
 }

@@ -187,7 +187,7 @@ class AdminCatalogController {
     }
 
     /**
-     * 对单件案例执行审核状态流转（送审、发布、驳回、下架、重新上架）。
+     * 对单件案例执行上下架状态流转（上架 publish / 下架 withdraw，兼容 republish）。
      */
     @PostMapping("/cases/{id}/review")
     @ResponseStatus(HttpStatus.NO_CONTENT)

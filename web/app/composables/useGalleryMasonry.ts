@@ -12,6 +12,7 @@ export function useGalleryMasonry(container: Readonly<Ref<HTMLElement | null>>, 
   let observer: ResizeObserver | undefined
   let frame = 0
 
+  /** 按最短列贪心算法重新计算每张卡片的绝对坐标与容器总高度，仅在布局实际变化时更新响应式引用 */
   function arrange() {
     const grid = container.value
     if (!grid?.clientWidth) return
@@ -40,6 +41,7 @@ export function useGalleryMasonry(container: Readonly<Ref<HTMLElement | null>>, 
     }
   }
 
+  /** 合并同一帧内多次 ResizeObserver 回调，延后至下一动画帧统一重排 */
   function scheduleLayout() {
     if (frame) return
     frame = requestAnimationFrame(() => {
@@ -48,6 +50,7 @@ export function useGalleryMasonry(container: Readonly<Ref<HTMLElement | null>>, 
     })
   }
 
+  /** 增量同步 ResizeObserver 监听的卡片 DOM 集合并触发一次重排 */
   function observeCards() {
     if (!observer) return
     const grid = container.value

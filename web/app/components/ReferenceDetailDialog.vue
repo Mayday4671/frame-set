@@ -4,6 +4,10 @@ import { useEventListener } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 
+/**
+ * 参考素材灯箱详情弹窗组件。
+ * 支持多视角/白模线稿切换、键盘左右翻页、收藏、一键加入角色合成台、复制链接与本地下载。
+ */
 const props = defineProps<{ item: ReferenceItem; start: number; canPrevious: boolean; canNext: boolean }>()
 const emit = defineEmits<{ close: []; step: [direction: -1 | 1] }>()
 const content = useTemplateRef<HTMLElement>('content')
@@ -55,27 +59,32 @@ const picked = computed(() => slots.value[props.item.library]?.id === props.item
   && slots.value[props.item.library]?.imageUrl === current.value.url)
 const favorited = computed(() => isFavorited(props.item.id))
 
+/** 切换当前参考素材（附带当前视角图 URL）的收藏状态 */
 async function toggleFavorite() {
   const result = await toggleReference(props.item, current.value.url)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
 }
 
+/** 切换到指定视角参考图 */
 function selectImage(image: ReferenceImage) {
   imageIndex.value = props.item.images.indexOf(image)
 }
 
+/** 接收预览器回传的自然像素尺寸，并初始化首图宽高比 */
 function setImageSize(width: number, height: number) {
   pixelSize.value = { width, height }
   if (!openingRatio.value && current.value === openingImage && width && height) openingRatio.value = width / height
 }
 
+/** 切换动作库的图像模式（如白模 / 骨架 / 线稿），优先保留当前视角角度 */
 function setVariant(variant: string) {
   const options = props.item.images.filter(image => image.variant === variant)
   const next = options.find(image => image.view === current.value.view) ?? options[0]
   if (next) selectImage(next)
 }
 
+/** 翻到上一张或下一张（动作库切同模式多视角，其余图库通知父列表切卡片） */
 function step(direction: -1 | 1) {
   if (direction < 0 ? !canPrevious.value : !canNext.value) return
   if (isPose.value) {
@@ -94,6 +103,7 @@ useEventListener('keydown', (event) => {
   step(event.key === 'ArrowLeft' ? -1 : 1)
 })
 
+/** 复制指定文本（如提示词或图片直链）到剪贴板 */
 async function copy(value: string) {
   try {
     await navigator.clipboard.writeText(value)
@@ -103,12 +113,14 @@ async function copy(value: string) {
   }
 }
 
+/** 将当前参考素材及选中视角图填入角色合成台对应槽位 */
 function pick() {
   if (picked.value) return
   add(props.item, current.value.url)
   notify({ status: 'success', title: '已加入合成台' })
 }
 
+/** 经同源代理拉取当前参考图 Blob 并触发浏览器下载（超时 20 秒） */
 async function download() {
   if (downloading.value) return
   const src = current.value.url
