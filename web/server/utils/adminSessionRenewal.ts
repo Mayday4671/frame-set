@@ -36,6 +36,16 @@ function cookieName(cookie: string) {
   return cookie.split('=', 1)[0]!.trim()
 }
 
+/** 仅保留发往后台认证端点所需的 3 个后台 Cookie，避免把前台 JSESSIONID 等无关 Cookie 透传给后台刷新接口 */
+function filterAdminCookies(incoming: string) {
+  return incoming.split(';').map(cookie => cookie.trim())
+    .filter(cookie => cookie && authCookies.has(cookieName(cookie)))
+    .join('; ')
+}
+
+/** 校验 Refresh Token Cookie 基本格式，拦截恶意畸形伪造值触发多余的上游续期请求 */
+const refreshTokenFormat = /^[A-Za-z0-9._~-]{16,512}$/
+
 /** 用新签发的认证 Cookie 覆盖原始请求 Cookie 串中的同名项 */
 function mergeAdminCookies(incoming: string, issued: string[]) {
   const replacements = new Map(issued.map(cookie => [cookieName(cookie), cookie.split(';', 1)[0]!]))
@@ -101,18 +111,19 @@ async function exchangeRefreshToken(base: string, cookie: string) {
  */
 export async function renewAdminCookies(event: H3Event, base: string) {
   const refresh = getCookie(event, refreshCookie)
-  if (!refresh || !accessExpiresSoon(getCookie(event, accessCookie))) return []
+  if (!refresh || !refreshTokenFormat.test(refresh) || !accessExpiresSoon(getCookie(event, accessCookie))) return []
 
-  const cookie = getRequestHeader(event, 'cookie') ?? ''
+  const incomingCookie = getRequestHeader(event, 'cookie') ?? ''
+  const adminOnlyCookie = filterAdminCookies(incomingCookie)
   const key = JSON.stringify([base, refresh, getCookie(event, csrfCookie)])
   let pending = pendingRenewals.get(key)
   if (!pending) {
-    if (pendingRenewals.size < 128) {
-      pending = exchangeRefreshToken(base, cookie).finally(() => pendingRenewals.delete(key))
-      pendingRenewals.set(key, pending)
-    } else {
-      pending = exchangeRefreshToken(base, cookie)
+    if (pendingRenewals.size >= 128) {
+      // 并发续期请求已达硬上限，跳过前置静默续期防止未鉴权伪造 Cookie 放大上游压力。
+      return []
     }
+    pending = exchangeRefreshToken(base, adminOnlyCookie).finally(() => pendingRenewals.delete(key))
+    pendingRenewals.set(key, pending)
   }
 
   const issued = await pending
@@ -120,7 +131,7 @@ export async function renewAdminCookies(event: H3Event, base: string) {
     event.context.adminRenewal = 'rejected'
     return issued
   }
-  const updated = mergeAdminCookies(cookie, issued)
+  const updated = mergeAdminCookies(incomingCookie, issued)
   // 同步更新 Node 原始请求头（供 proxyRequest 转发）与标准 Headers（供 Nuxt SSR $fetch 使用）。
   event.node.req.headers.cookie = updated
   event.headers.set('cookie', updated)

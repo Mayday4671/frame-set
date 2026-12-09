@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,6 +25,8 @@ import com.mayday.frameset.media.MediaStorage;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import static com.mayday.frameset.admin.ImportFiles.invalid;
@@ -99,7 +102,7 @@ class AdminImports {
 
         int imported = 0;
         for (var item : manifest.cases().stream().sorted(Comparator.comparing(ImportManifest.Item::externalId)).toList()) {
-            if (saveCase(input, batch.id(), item, categoryIds.get(item.category()))) imported++;
+            if (saveCase(input, batch.id(), item, categoryIds.get(item.category()), sourceName)) imported++;
         }
 
         importBatchMapper.update(null, Wrappers.<ImportBatchEntity>lambdaUpdate()
@@ -153,13 +156,13 @@ class AdminImports {
     /**
      * 保存单条导入案例：通过 {@code (source_key, external_id)} 唯一键防重，若为新入库则继续写入标签与图片。
      */
-    private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId) {
+    private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId, String sourceName) {
         var source = input.manifest().source();
         Long model = item.model() == null ? null : modelId(item.model());
         var prefix = HexFormat.of().formatHex(ImportFiles.digest()
                 .digest(item.externalId().getBytes(StandardCharsets.UTF_8))).substring(0, 24);
         adminCaseMapper.insertImportedCaseIgnore(source.key() + "-" + prefix, item.title(), categoryId, model,
-                source.name(), item.sourceUrl(), source.key(), item.externalId(), item.author(),
+                sourceName, item.sourceUrl(), source.key(), item.externalId(), item.author(),
                 item.prompt().original(), item.prompt().language(), item.prompt().chinese(), status(item),
                 item.rights().license(), item.rights().evidenceUrl(), batch);
         var row = adminCaseMapper.lockImportedCase(source.key(), item.externalId());
@@ -172,14 +175,30 @@ class AdminImports {
 
     /**
      * 落盘本地上传图片（如有）并按顺序写入 {@code tbl_case_media} 记录。
+     * 若当前数据库事务回滚，自动清理本次新落盘的文件避免产生孤儿文件。
      */
     void saveImages(long caseId, ImportFiles.Batch input, List<ImportManifest.Image> images) {
+        var createdKeys = new ArrayList<String>();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        for (String key : createdKeys) {
+                            media.deleteImportQuietly(key);
+                        }
+                    }
+                }
+            });
+        }
         int position = 0;
         for (var image : images) {
             var asset = image.file() == null ? null : input.assets().get(image.file());
             if (asset != null) {
                 try (var stream = asset.file().getInputStream()) {
-                    media.saveImport(asset.storageKey(), stream);
+                    if (media.saveImport(asset.storageKey(), stream)) {
+                        createdKeys.add(asset.storageKey());
+                    }
                 } catch (IOException error) {
                     throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "保存图片失败", error);
                 }

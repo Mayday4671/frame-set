@@ -49,8 +49,9 @@ public class MediaStorage {
      *
      * @param key     形如 {@code imports/<64位SHA-256>.(jpg|png)} 的存储键
      * @param content 图片二进制输入流
+     * @return {@code true} 表示本次新落盘了文件；{@code false} 表示同哈希文件已存在（内容去重跳过）
      */
-    public void saveImport(String key, InputStream content) throws IOException {
+    public boolean saveImport(String key, InputStream content) throws IOException {
         if (!key.matches("imports/[a-f0-9]{64}\\.(?:jpg|png)")) {
             throw new IllegalArgumentException("Invalid import storage key");
         }
@@ -60,7 +61,7 @@ public class MediaStorage {
             throw new IOException("Invalid import directory");
         }
         var destination = directory.resolve(Path.of(key).getFileName());
-        if (Files.isRegularFile(destination, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        if (Files.isRegularFile(destination, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
 
         var staging = Files.createTempFile(directory, ".upload-", ".tmp");
         try {
@@ -71,8 +72,25 @@ public class MediaStorage {
                 // 部分文件系统不支持原子跨分区移动时退化为普通覆盖移动。
                 Files.move(staging, destination, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } finally {
             Files.deleteIfExists(staging);
+        }
+    }
+
+    /**
+     * 事务回滚时静默清理本次新落盘的导入图片文件，避免磁盘遗留孤儿文件。
+     */
+    public void deleteImportQuietly(String key) {
+        if (key == null || !key.matches("imports/[a-f0-9]{64}\\.(?:jpg|png)")) return;
+        try {
+            var actualRoot = root.toRealPath();
+            var target = actualRoot.resolve(key).normalize();
+            if (target.startsWith(actualRoot)) {
+                Files.deleteIfExists(target);
+            }
+        } catch (IOException | InvalidPathException ignored) {
+            // 回滚清理失败不覆盖主异常。
         }
     }
 
@@ -92,8 +110,17 @@ public class MediaStorage {
 
     private ResponseEntity<Resource> respond(String remoteUrl, String key, String mimeType, boolean demo, boolean cacheable) {
         if (remoteUrl != null) {
+            URI location;
+            try {
+                location = URI.create(remoteUrl);
+            } catch (IllegalArgumentException ignored) {
+                throw missing();
+            }
+            if (!"https".equalsIgnoreCase(location.getScheme()) || location.getHost() == null || location.getUserInfo() != null) {
+                throw missing();
+            }
             return ResponseEntity.status(HttpStatus.TEMPORARY_REDIRECT)
-                    .location(URI.create(remoteUrl))
+                    .location(location)
                     .cacheControl(CacheControl.noStore())
                     .header("Referrer-Policy", "no-referrer")
                     .build();
@@ -114,6 +141,9 @@ public class MediaStorage {
      * 解析并打开本地图片资源（演示图片从 classpath 读取，正式图片校验真实路径在媒体根目录下）。
      */
     private StoredContent open(String key, String mimeType, boolean demo) {
+        if (key == null || key.isBlank() || mimeType == null || mimeType.isBlank()) {
+            throw missing();
+        }
         try {
             var relative = Path.of(key).normalize();
             if (relative.isAbsolute() || relative.startsWith("..") || relative.toString().isEmpty()) {

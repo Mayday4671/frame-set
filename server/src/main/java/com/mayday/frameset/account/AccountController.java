@@ -201,16 +201,13 @@ class AccountController {
     }
 
     /**
-     * 批量合并访客本地的参考素材收藏到当前账号。
+     * 批量合并访客本地的参考素材收藏到当前账号（单事务批量 Upsert，自动按 itemId 去重）。
      */
     @PostMapping("/{userId}/reference-favorites/merge")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void mergeReferenceFavorites(Authentication authentication, @PathVariable long userId,
                                  @Valid @RequestBody ReferenceFavoriteBatch batch) {
-        long id = requireOwner(authentication, userId);
-        for (var item : batch.items()) {
-            mapper.saveReferenceFavorite(id, item.itemId(), sanitizeImageUrl(item.imageUrl()));
-        }
+        accountRecipes.mergeReferenceFavorites(requireOwner(authentication, userId), batch.items());
     }
 
     /**

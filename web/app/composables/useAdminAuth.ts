@@ -23,16 +23,17 @@ export function useAdminAuth() {
   async function check(background = false) {
     const previousIdentity = identity.value
     if (background && Date.now() - checkedAt.value < 30_000) return
-    checkedAt.value = Date.now()
     try {
       const verified = await request<AdminIdentity>('/api/admin/auth/me', { retry: 0 })
       if (background && identity.value !== previousIdentity) return
       if (identity.value && identity.value.username !== verified.username) cache.invalidate()
       identity.value = verified
+      checkedAt.value = Date.now()
     } catch (error) {
       if (background && identity.value !== previousIdentity) return
       if (adminRequestStatus(error) === 401 || !background) {
         identity.value = null
+        checkedAt.value = 0
         cache.invalidate()
       }
       throw error
@@ -63,7 +64,7 @@ export function useAdminAuth() {
       cache.invalidate('/api/admin/dictionaries', '/api/admin/cases', '/api/admin/categories', '/api/admin/case-sources',
         '/api/admin/case-models', '/api/admin/case-tags', '/api/admin/imports')
     } else {
-      const section = path.split('/')[3]
+      const section = path.split(/[/?#]/)[3]
       if (section === 'cases') cache.invalidate('/api/admin/cases', '/api/admin/dictionaries', '/api/admin/case-sources',
         '/api/admin/case-models', '/api/admin/case-tags',
         '/api/admin/overview', '/api/admin/feedback')
@@ -83,10 +84,17 @@ export function useAdminAuth() {
     identity.value = { username: username.trim() }
   }
 
-  /** 退出后台登录并清空当前身份与只读缓存 */
+  /** 退出后台登录并清空当前身份与只读缓存（若后端已过期返回 401 同样清理本地态） */
   async function logout() {
-    await mutate('/api/admin/auth/logout', 'POST')
-    identity.value = null
+    try {
+      await mutate('/api/admin/auth/logout', 'POST')
+    } catch (error) {
+      if (adminRequestStatus(error) !== 401) throw error
+    } finally {
+      identity.value = null
+      checkedAt.value = 0
+      cache.invalidate()
+    }
   }
 
   return { identity: readonly(identity), check, login, logout, mutate }

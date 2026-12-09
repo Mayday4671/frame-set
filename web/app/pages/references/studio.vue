@@ -114,6 +114,8 @@ function stopElapsedTimer() {
 
 onBeforeUnmount(() => {
   generationRequest?.abort()
+  generationRequest = undefined
+  generating.value = false
   stopElapsedTimer()
 })
 const { data: picked, status } = useLazyAsyncData('reference-studio-selection', async (_app, { signal }) => {

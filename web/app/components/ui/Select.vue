@@ -3,6 +3,7 @@ import { cn } from '~/lib/utils'
 
 const model = defineModel<string>({ default: '' })
 const props = defineProps<{
+  id?: string
   options: { value: string; label: string }[]
   label: string
   placeholder?: string
@@ -15,7 +16,7 @@ const props = defineProps<{
 
 <template>
   <ShadcnSelect v-model="model">
-    <ShadcnSelectTrigger :aria-label="label" :size="size"
+    <ShadcnSelectTrigger :id="id" :aria-label="label" :size="size"
                          :class="cn('min-w-0 bg-background font-medium dark:bg-background', appearance === 'filter' && 'ui-filter-select', props.class)">
       <ShadcnSelectValue :placeholder="placeholder" />
     </ShadcnSelectTrigger>

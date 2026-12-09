@@ -19,12 +19,18 @@ const { add, slots } = useReferenceRecipe()
 const { isFavorited, ready: favReady, busy: favBusy, problem: favProblem, toggleReference } = useReferenceFavorites()
 const { add: notify } = useToastManager()
 const pixelSize = ref({ width: 0, height: 0 })
-const openingImage = current.value
-const openingRatio = ref(openingImage.width && openingImage.height ? openingImage.width / openingImage.height : undefined)
+const openingImage = ref(current.value)
+const openingRatio = ref(openingImage.value.width && openingImage.value.height ? openingImage.value.width / openingImage.value.height : undefined)
 const downloading = ref(false)
 let downloadRequest: AbortController | undefined
 
-watch(() => [props.item.id, props.start], () => { imageIndex.value = props.start })
+watch(() => [props.item.id, props.start], () => {
+  imageIndex.value = props.start
+  const next = props.item.images[props.start] ?? props.item.images[0]!
+  openingImage.value = next
+  pixelSize.value = { width: 0, height: 0 }
+  openingRatio.value = next.width && next.height ? next.width / next.height : undefined
+})
 onBeforeUnmount(() => downloadRequest?.abort())
 
 const facet = (group: string) => props.item.facets.find(value => value.group === group)?.label
@@ -75,7 +81,7 @@ function selectImage(image: ReferenceImage) {
 /** 接收预览器回传的自然像素尺寸，并初始化首图宽高比 */
 function setImageSize(width: number, height: number) {
   pixelSize.value = { width, height }
-  if (!openingRatio.value && current.value === openingImage && width && height) openingRatio.value = width / height
+  if (!openingRatio.value && current.value === openingImage.value && width && height) openingRatio.value = width / height
 }
 
 /** 切换动作库的图像模式（如白模 / 骨架 / 线稿），优先保留当前视角角度 */

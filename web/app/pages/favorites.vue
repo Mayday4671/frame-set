@@ -33,6 +33,17 @@ const { safe, add: pickSlot, applySavedRecipe } = useReferenceRecipe()
 const { add: notify } = useToastManager()
 const clearOpen = ref(false)
 const previewRef = ref<{ item: ReferenceItem; start: number }>()
+const deletingRecipeId = ref<number | null>(null)
+let deleteResetTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 重置角色组合删除二次确认态 */
+function resetDeleteConfirm() {
+  deletingRecipeId.value = null
+  if (deleteResetTimer) clearTimeout(deleteResetTimer)
+  deleteResetTimer = undefined
+}
+
+onBeforeUnmount(resetDeleteConfirm)
 
 const validTabs: FavoriteTab[] = ['cases', 'recipes', 'portrait', 'costume', 'pose']
 const activeTab = computed<FavoriteTab>({
@@ -157,9 +168,17 @@ function useRecipeInStudio(recipe: SavedCharacterRecipe) {
   return navigateTo(referenceStudioLink.to)
 }
 
-/** 删除单条已收藏的角色组合 */
+/** 二次点击确认删除单条已收藏的角色组合，防止误点直接丢失提示词 */
 async function removeRecipe(recipe: SavedCharacterRecipe) {
+  if (deletingRecipeId.value !== recipe.id) {
+    resetDeleteConfirm()
+    deletingRecipeId.value = recipe.id
+    deleteResetTimer = setTimeout(resetDeleteConfirm, 3500)
+    return
+  }
+  resetDeleteConfirm()
   if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
+  else notify({ status: 'error', title: refProblem.value || '删除角色组合失败，请重试' })
 }
 
 /** 将单条收藏的参考素材加入合成台对应槽位 */
@@ -253,9 +272,16 @@ async function clearCurrent() {
               <span class="tabular-nums">{{ formatDate(recipe.updatedAt) }}</span>
             </div>
           </div>
-          <UiButton type="button" variant="ghost" size="icon" class="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                    :disabled="refBusy" :aria-label="'删除组合 ' + recipe.name" title="删除组合" @click="removeRecipe(recipe)">
+          <UiButton type="button"
+                    :variant="deletingRecipeId === recipe.id ? 'destructive' : 'ghost'"
+                    :size="deletingRecipeId === recipe.id ? 'sm' : 'icon'"
+                    :class="deletingRecipeId === recipe.id ? 'h-8 shrink-0 px-2.5 text-xs' : 'size-8 shrink-0 text-muted-foreground hover:text-destructive'"
+                    :disabled="refBusy"
+                    :aria-label="deletingRecipeId === recipe.id ? `再次点击确认删除组合 ${recipe.name}` : `删除组合 ${recipe.name}`"
+                    :title="deletingRecipeId === recipe.id ? '再次点击确认删除' : '删除组合'"
+                    @click="removeRecipe(recipe)">
             <Trash2 class="size-4" aria-hidden="true" />
+            <span v-if="deletingRecipeId === recipe.id">确认删除</span>
           </UiButton>
         </div>
         <UiButton type="button" size="sm" class="mt-auto w-full" @click="useRecipeInStudio(recipe)">

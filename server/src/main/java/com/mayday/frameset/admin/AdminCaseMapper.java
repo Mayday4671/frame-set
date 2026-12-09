@@ -42,14 +42,14 @@ interface AdminCaseMapper {
 
     List<AdminCases.StoredImage> findStoredImages(@Param("id") long id);
 
-    void insertManualCaseIgnore(@Param("slug") String slug, @Param("title") String title,
-                                @Param("categoryId") long categoryId, @Param("modelId") Long modelId,
-                                @Param("sourceName") String sourceName, @Param("sourceUrl") String sourceUrl,
-                                @Param("sourceKey") String sourceKey, @Param("externalId") String externalId,
-                                @Param("authorName") String authorName, @Param("originalPrompt") String originalPrompt,
-                                @Param("originalLanguage") String originalLanguage, @Param("chinesePrompt") String chinesePrompt,
-                                @Param("rightsLicense") String rightsLicense, @Param("rightsEvidenceUrl") String rightsEvidenceUrl,
-                                @Param("promptOnly") boolean promptOnly);
+    int insertManualCaseIgnore(@Param("slug") String slug, @Param("title") String title,
+                               @Param("categoryId") long categoryId, @Param("modelId") Long modelId,
+                               @Param("sourceName") String sourceName, @Param("sourceUrl") String sourceUrl,
+                               @Param("sourceKey") String sourceKey, @Param("externalId") String externalId,
+                               @Param("authorName") String authorName, @Param("originalPrompt") String originalPrompt,
+                               @Param("originalLanguage") String originalLanguage, @Param("chinesePrompt") String chinesePrompt,
+                               @Param("rightsLicense") String rightsLicense, @Param("rightsEvidenceUrl") String rightsEvidenceUrl,
+                               @Param("promptOnly") boolean promptOnly);
 
     AdminCases.Created lockManualCase(@Param("slug") String slug, @Param("sourceKey") String sourceKey,
                                       @Param("externalId") String externalId, @Param("promptOnly") boolean promptOnly);

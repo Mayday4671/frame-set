@@ -1,6 +1,7 @@
 package com.mayday.frameset;
 
 import java.io.IOException;
+import java.io.ObjectInputFilter;
 import java.io.ObjectStreamClass;
 
 import org.springframework.context.annotation.Bean;
@@ -15,11 +16,22 @@ import org.springframework.util.ClassUtils;
 
 /**
  * Spring Session JDBC 与定时任务配置。
- * <p>为 MariaDB 适配会话持久化仓储，并兼容历史上由旧包名 {@code studio.frameset} 序列化的用户会话主体。</p>
+ * <p>为 MariaDB 适配会话持久化仓储，通过白名单 {@link ObjectInputFilter} 加固会话反序列化，
+ * 并兼容历史上由旧包名 {@code studio.frameset} 序列化的用户会话主体。</p>
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 class SessionConfiguration {
+    /** Spring Session 属性反序列化允许的类白名单，阻断潜在反序列化 gadget 链 */
+    private static final ObjectInputFilter SESSION_FILTER = ObjectInputFilter.Config.createFilter(
+            "maxdepth=16;maxarray=1024;maxrefs=1024;"
+                    + "com.mayday.frameset.account.Accounts$SessionUser;"
+                    + "studio.frameset.account.Accounts$SessionUser;"
+                    + "org.springframework.security.**;"
+                    + "org.springframework.session.**;"
+                    + "java.lang.**;java.util.**;java.time.**;java.net.URI;java.net.URL;!*"
+    );
+
     /**
      * 使用 MySQL/MariaDB 专用会话仓储自定义器，适配 MariaDB SQL 语法。
      */
@@ -29,7 +41,7 @@ class SessionConfiguration {
     }
 
     /**
-     * 自定义会话属性反序列化器，将历史包名映射到当前 {@code com.mayday.frameset} 包下的会话用户类。
+     * 自定义会话属性反序列化器：启用严格类白名单过滤，并将历史包名映射到当前包下的会话用户类。
      */
     @Bean
     GenericConversionService springSessionConversionService() {
@@ -47,6 +59,7 @@ class SessionConfiguration {
                     return super.resolveClass(descriptor);
                 }
             }) {
+                stream.setObjectInputFilter(SESSION_FILTER);
                 return stream.readObject();
             } catch (ClassNotFoundException error) {
                 throw new IOException("Unable to resolve a persisted session attribute", error);

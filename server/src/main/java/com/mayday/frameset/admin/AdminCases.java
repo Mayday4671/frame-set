@@ -156,14 +156,13 @@ class AdminCases {
         Long modelId = item.model() == null ? null : imports.modelId(item.model());
         String slug = "manual-" + item.externalId();
         String externalId = "manual:" + item.externalId();
-        adminCaseMapper.insertManualCaseIgnore(slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(),
+        int inserted = adminCaseMapper.insertManualCaseIgnore(slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(),
                 source.key(), externalId, item.author(), item.prompt().original(), item.prompt().language(),
                 item.prompt().chinese(), item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
         var created = adminCaseMapper.lockManualCase(slug, source.key(), externalId, item.promptOnly());
         if (created == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "案例编号已被使用");
-        long mediaCount = promptMediaMapper.selectCount(Wrappers.<PromptMediaEntity>lambdaQuery()
-                .eq(PromptMediaEntity::getCaseId, created.id()));
-        if (mediaCount == 0) {
+        // 仅在首次真正插入记录时初始化标签与图片，避免纯提示词幂等重试意外覆写后续编辑的标签。
+        if (inserted > 0) {
             imports.replaceTags(created.id(), item.tags());
             imports.saveImages(created.id(), input, item.images());
         }

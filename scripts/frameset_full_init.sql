@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS tbl_case_import (
     created_by VARCHAR(48) NOT NULL COMMENT '执行导入的管理员用户名',
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '批次创建时间',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_case_import_fingerprint (fingerprint)
+    UNIQUE KEY uk_case_import_fingerprint (fingerprint),
+    KEY idx_case_import_complete_created (complete, created_at)
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = '后台素材批量导入批次记录表';
 
 CREATE TABLE IF NOT EXISTS tbl_case_item (
@@ -167,6 +168,7 @@ CREATE TABLE IF NOT EXISTS tbl_case_item (
     KEY idx_case_category (category_id, status, published_at, id),
     KEY idx_case_model (model_id, status, published_at, id),
     KEY idx_case_prompt_browse (prompt_only, status, published_at, id),
+    KEY idx_case_item_source_dict_key (source_dict_key),
     CONSTRAINT fk_case_category FOREIGN KEY (category_id) REFERENCES tbl_dict_category(id),
     CONSTRAINT fk_case_model FOREIGN KEY (model_id) REFERENCES tbl_dict_model(id),
     CONSTRAINT fk_case_batch FOREIGN KEY (import_batch_id) REFERENCES tbl_case_import(id),

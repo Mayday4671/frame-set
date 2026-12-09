@@ -41,6 +41,9 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
     /** 幂等保存或更新单条参考素材收藏（仅对已发布素材生效） */
     int saveReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId, @Param("imageUrl") String imageUrl);
 
+    /** 批量幂等合并参考素材收藏（单条 SQL 消除 N+1，仅对已发布素材生效） */
+    int saveReferenceFavoritesBatch(@Param("id") long id, @Param("items") List<ReferenceFavoriteInput> items);
+
     /** 判断用户是否已收藏指定参考素材 */
     boolean hasReferenceFavorite(@Param("id") long id, @Param("itemId") long itemId);
 
@@ -52,6 +55,9 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
 
     /** 查询指定参考素材所属图库（仅当素材已发布时返回） */
     String findPublishedReferenceLibrary(@Param("itemId") long itemId);
+
+    /** 批量查询多个参考素材 ID 的已发布图库归属（消除合并角色组合时的 N+1 查询） */
+    List<PublishedReferenceLibrary> findPublishedReferenceLibraries(@Param("ids") List<Long> ids);
 
     /** 查询用户收藏的角色合成组合列表（按更新时间倒序，上限 100 条） */
     List<RecipeRow> listRecipes(@Param("id") long id);
@@ -74,6 +80,10 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
                    LocalDateTime createdAt, long favoriteCount) {}
 
     record ReferenceFavoriteRow(long itemId, String library, String imageUrl, LocalDateTime savedAt) {}
+
+    record ReferenceFavoriteInput(long itemId, String imageUrl) {}
+
+    record PublishedReferenceLibrary(long id, String library) {}
 
     record RecipeRow(long id, String name, Long portraitItemId, String portraitImageUrl,
                      Long costumeItemId, String costumeImageUrl, Long poseItemId, String poseImageUrl,

@@ -75,13 +75,19 @@ export function imageFromBase64(data: string, mime = 'image/png'): GeneratedRole
   return { src: 'data:' + type + ';base64,' + data, download: '帧集-角色图.' + extension }
 }
 
-/** 解析标准 OpenAI/兼容格式的生图响应（优先取 b64_json，其次取 url） */
+/** 解析标准 OpenAI/兼容格式的生图响应（优先取 b64_json，其次取公网 HTTPS 或本机 ComfyUI 回环 URL） */
 export function imageEditResult(value: { data?: { b64_json?: unknown; url?: unknown }[] } | null): GeneratedRoleImage {
   const image = Array.isArray(value?.data) ? value.data[0] : undefined
   if (typeof image?.b64_json === 'string' && image.b64_json) {
     return imageFromBase64(image.b64_json)
   }
-  if (typeof image?.url === 'string' && image.url) return { src: imageUrl(image.url).href }
+  if (typeof image?.url === 'string' && image.url) {
+    const parsed = new URL(image.url)
+    const allowed = (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopback(parsed)))
+      && !parsed.username && !parsed.password
+    if (!allowed) throw new Error('接口返回的图片地址协议不受支持')
+    return { src: parsed.href }
+  }
   throw new Error('接口没有返回可显示的角色图')
 }
 

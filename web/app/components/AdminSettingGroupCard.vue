@@ -119,7 +119,7 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
             </SwitchRoot>
           </template>
 
-          <UiSelect v-else-if="item.valueType === 'SELECT'" :model-value="currentValue(item)"
+          <UiSelect v-else-if="item.valueType === 'SELECT'" :id="`setting-${item.key}`" :model-value="currentValue(item)"
                     :options="item.options" :label="item.label" :disabled="busy" class="w-48"
                     @update:model-value="emit('update:value', item.key, String($event))" />
 

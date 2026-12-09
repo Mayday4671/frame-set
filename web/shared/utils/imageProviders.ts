@@ -116,6 +116,7 @@ export function allowsImageApiProxy(provider: ImageProvider, url: URL, method: '
  */
 export function isHostedReferenceImage(url: URL) {
   return url.origin === 'https://ai-pose-gallery.anhao.app'
-    && /^\/(?:img|thumbs)\/.+\.(?:png|jpe?g|webp)$/i.test(url.pathname)
+    && /^\/(?:img|thumbs)\/[A-Za-z0-9/_\-.]+\.(?:png|jpe?g|webp)$/i.test(url.pathname)
+    && !url.pathname.includes('..')
     && !url.username && !url.password && !url.search && !url.hash
 }

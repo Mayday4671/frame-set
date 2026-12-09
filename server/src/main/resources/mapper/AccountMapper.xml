@@ -59,7 +59,7 @@
     SELECT c.slug
     FROM tbl_user_case_fav f
     JOIN tbl_case_item c ON c.id = f.case_id
-    WHERE f.user_id = #{id}
+    WHERE f.user_id = #{id} AND c.status = 'PUBLISHED'
     ORDER BY f.saved_at DESC, f.case_id DESC
   </select>
 
@@ -78,7 +78,7 @@
       SELECT 1
       FROM tbl_user_case_fav f
       JOIN tbl_case_item c ON c.id = f.case_id
-      WHERE f.user_id = #{id} AND c.slug = #{slug}
+      WHERE f.user_id = #{id} AND c.slug = #{slug} AND c.status = 'PUBLISHED'
     )
   </select>
 
@@ -101,6 +101,19 @@
     SELECT #{id}, r.id, #{imageUrl,jdbcType=VARCHAR}
     FROM tbl_ref_item r
     WHERE r.id = #{itemId} AND r.published = TRUE
+    ON DUPLICATE KEY UPDATE
+      image_url = COALESCE(VALUES(image_url), tbl_user_ref_fav.image_url)
+  </insert>
+
+  <insert id="saveReferenceFavoritesBatch">
+    INSERT INTO tbl_user_ref_fav (user_id, reference_item_id, image_url)
+    SELECT #{id}, r.id, v.image_url
+    FROM (
+      <foreach collection="items" item="entry" separator=" UNION ALL ">
+        SELECT #{entry.itemId} AS item_id, #{entry.imageUrl,jdbcType=VARCHAR} AS image_url
+      </foreach>
+    ) v
+    JOIN tbl_ref_item r ON r.id = v.item_id AND r.published = TRUE
     ON DUPLICATE KEY UPDATE
       image_url = COALESCE(VALUES(image_url), tbl_user_ref_fav.image_url)
   </insert>
@@ -132,6 +145,13 @@
 
   <select id="findPublishedReferenceLibrary" resultType="string">
     SELECT library FROM tbl_ref_item WHERE id = #{itemId} AND published = TRUE
+  </select>
+
+  <select id="findPublishedReferenceLibraries" resultType="com.mayday.frameset.account.AccountMapper$PublishedReferenceLibrary">
+    SELECT id, library
+    FROM tbl_ref_item
+    WHERE published = TRUE AND id IN
+    <foreach collection="ids" item="itemId" open="(" separator="," close=")">#{itemId}</foreach>
   </select>
 
   <select id="listRecipes" resultType="com.mayday.frameset.account.AccountMapper$RecipeRow">
