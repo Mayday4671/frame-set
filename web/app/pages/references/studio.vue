@@ -1,5 +1,23 @@
 <script setup lang="ts">
-import { Bookmark, BookmarkPlus, BookMarked, Check, Copy, Download, ExternalLink, LoaderCircle, Maximize2, Plus, RefreshCw, Sparkles, Square, X } from '@lucide/vue'
+import {
+  AlertCircle,
+  Bookmark,
+  BookmarkPlus,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Layers3,
+  LoaderCircle,
+  Maximize2,
+  Plus,
+  RefreshCw,
+  Shuffle,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import { imageProviderModelOptions, imageProviders, isImageProvider, type ImageProvider } from '#shared/utils/imageProviders'
 import type { StudioFavoritesTab } from '~/components/StudioFavoritesDialog.vue'
@@ -8,7 +26,9 @@ import type { CharacterStyle } from '~/utils/characterPrompt'
 
 /**
  * AI 角色合成台页面（/references/studio）。
- * 桌面端采用「左配方控制栏 + 右首屏成图主舞台」双栏工作台布局，支持 6 家生图服务商多参考图合成、会话历史对比与高清缩放预览。
+ * 桌面端采用「50:50 左配方控制栏 + 右首屏成图主舞台」双栏工作台布局：
+ * - 左侧集成三槽参考配方（支持统一悬浮操作浮层、连续收藏挑选、随机搭配与清空）、模型参数配置、配方提示词与吸底生成按钮；
+ * - 右侧为成图主舞台，支持流光生成态、交互式空态引导、会话历史对比与高清缩放预览。
  */
 /** 合成台单次生成结果的历史记录条目 */
 type GeneratedEntry = NonNullable<ReturnType<typeof imageEditResult>> & {
@@ -23,7 +43,7 @@ type GeneratedEntry = NonNullable<ReturnType<typeof imageEditResult>> & {
 }
 
 useSeoMeta({ title: referenceStudioLink.label })
-const { slots, safe, pendingCustomPrompt, add: pickSlot, remove, applySavedRecipe, randomizing, randomize } = useReferenceRecipe()
+const { slots, safe, pendingCustomPrompt, add: pickSlot, remove, clear: clearSlots, applySavedRecipe, randomizing, randomize } = useReferenceRecipe()
 const {
   items: refFavorites,
   recipes: savedRecipes,
@@ -118,7 +138,7 @@ watch(customNeedsReview, (needs, previous) => {
     notify({
       status: 'default',
       title: '参考图已变更',
-      description: '当前使用手动提示词，可核对内容或点击「恢复默认」。',
+      description: '当前使用手动提示词，可核对内容或点击「同步新配方」。',
       duration: 4500,
     })
   }
@@ -137,10 +157,26 @@ const recipeName = ref('')
 const savedCount = computed(() => savedRecipes.value.length + refFavorites.value.length)
 const favCountFor = (library: ReferenceLibrary) => itemsByLibrary(library).length
 
+/** 智能推导打开「我的收藏」弹窗时的默认标签页（有组合优先进组合，否则进首个有收藏的图库） */
+function defaultFavoritesTab(): StudioFavoritesTab {
+  if (savedRecipes.value.length) return 'recipes'
+  const firstLibraryWithFav = characterReferenceOrder.find(lib => favCountFor(lib) > 0)
+  return firstLibraryWithFav ?? 'recipes'
+}
+
 /** 打开「我的收藏」弹窗并切到指定标签页 */
-function openFavorites(tab: StudioFavoritesTab) {
-  favoritesTab.value = tab
+function openFavorites(tab?: StudioFavoritesTab) {
+  favoritesTab.value = tab ?? defaultFavoritesTab()
   favoritesOpen.value = true
+}
+
+/** 点击右侧空舞台槽位胶囊时，有收藏则直达收藏挑选，否则跳转对应参考图库 */
+function handleStageSlotClick(library: ReferenceLibrary) {
+  if (favCountFor(library) > 0) {
+    openFavorites(library)
+  } else {
+    void navigateTo('/references/' + library)
+  }
 }
 
 /** 按当前已选参考图标题自动拼出默认组合名称（最多 60 字符） */
@@ -187,7 +223,7 @@ async function confirmSaveRecipe() {
 /** 收藏或取消收藏当前槽位中的参考素材 */
 async function toggleSlotFavorite(item: ReferenceItem, imageUrl: string) {
   const result = await toggleReference(item, imageUrl)
-  if (result === 'added') notify({ status: 'success', title: '已收藏该素材' })
+  if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
 }
 
@@ -203,6 +239,22 @@ function handleApplyRecipe(recipe: SavedCharacterRecipe) {
   applySavedRecipe(recipe)
   notify({ status: 'success', title: `已载入组合「${recipe.name}」` })
 }
+
+/** 为全部三个参考槽位一键随机搭配素材 */
+async function randomizeAll() {
+  if (randomizing.value || generating.value) return
+  const count = await randomize()
+  if (count > 0) notify({ status: 'success', title: '已随机搭配一套角色参考' })
+  else notify({ status: 'error', title: '暂时没有可选参考素材' })
+}
+
+/** 一键清空当前全部已选参考槽位 */
+function handleClearAll() {
+  if (generating.value || !selected.value.length) return
+  clearSlots()
+  notify({ status: 'default', title: '已清空当前配方槽位' })
+}
+
 const prompt = computed({
   get: () => custom.value?.text ?? suggested.value,
   set: text => { custom.value = { text, selection: selectionKey.value } },
@@ -307,7 +359,7 @@ async function generate() {
     notify({
       status: 'default',
       title: '请先选择参考素材',
-      description: '至少选择人像、服装或姿势中的一项，或点击顶部「随机搭配」。',
+      description: '至少选择人像、服装或姿势中的一项，或点击「随机搭配」一键组合。',
       duration: 4500,
     })
     return
@@ -409,74 +461,137 @@ function downloadGenerated() {
     </UiCard>
 
     <div class="studio-shell">
-      <!-- 左栏：配方控制区（参考图 + 参数 + 提示词 + 生成按钮） -->
+      <!-- 左栏：配方控制区（参考图 + 参数 + 提示词 + 吸底生成操作栏） -->
       <div class="studio-controls">
         <UiCard class="studio-section">
-          <div class="studio-section-header">
+          <div class="studio-section-header flex-wrap">
             <div class="flex items-center gap-2">
               <h2>参考配方</h2>
-              <span class="text-xs tabular-nums text-muted-foreground">{{ selected.length }} / 3</span>
+              <UiBadge variant="secondary" class="h-5 px-2 text-[11px] font-semibold tabular-nums text-primary">
+                {{ selected.length }} / 3
+              </UiBadge>
             </div>
-            <div class="flex items-center gap-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UiButton type="button" size="sm" variant="ghost" class="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        :disabled="randomizing || generating" title="一键随机搭配人像、服装与姿势" @click="randomizeAll">
+                <Shuffle class="size-3.5" :class="{ 'animate-spin': randomizing }" aria-hidden="true" /> 随机搭配
+              </UiButton>
+              <UiButton type="button" size="sm" variant="secondary"
+                        class="h-7 gap-1 bg-accent px-2.5 text-xs font-medium text-primary hover:bg-accent/80"
+                        @click="openFavorites()">
+                <Bookmark class="size-3.5" :fill="savedCount > 0 ? 'currentColor' : 'none'" aria-hidden="true" />
+                我的收藏
+                <span v-if="savedCount" class="tabular-nums opacity-80">({{ savedCount }})</span>
+              </UiButton>
               <UiButton type="button" size="sm" variant="outline" class="h-7 gap-1 px-2 text-xs"
                         :disabled="!selected.length || !favReady || favBusy" @click="openSaveRecipe">
                 <BookmarkPlus class="size-3.5" aria-hidden="true" /> 收藏组合
               </UiButton>
-              <UiButton type="button" size="sm" variant="ghost" class="h-7 gap-1 px-2 text-xs"
-                        @click="openFavorites('recipes')">
-                <BookMarked class="size-3.5" aria-hidden="true" /> 我的收藏
-                <span v-if="savedCount" class="tabular-nums text-muted-foreground">({{ savedCount }})</span>
+              <UiButton v-if="selected.length" type="button" size="sm" variant="ghost"
+                        class="h-7 gap-1 px-1.5 text-xs text-muted-foreground hover:text-destructive"
+                        :disabled="generating" title="清空当前全部参考槽位" @click="handleClearAll">
+                <Trash2 class="size-3.5" aria-hidden="true" />
+                <span class="hidden sm:inline">清空</span>
               </UiButton>
             </div>
           </div>
+
           <div class="studio-slots-grid" :aria-busy="status === 'pending'">
-            <div v-for="section in sections" :key="section.key" class="studio-slot-card">
+            <div v-for="section in sections" :key="section.key" class="studio-slot-card"
+                 :data-filled="Boolean(section.image)">
+              <InspiraGlowBorder v-if="section.image" class="studio-slot-glow" :border-radius="10" :border-width="1.5"
+                                 :duration="3.2" randomize />
+
+              <!-- 槽位顶栏：状态点 + 槽位名 + 唯一收藏书签按钮（与全站收藏图标完全一致） -->
               <div class="studio-slot-head">
-                <span class="studio-slot-name">{{ section.short }}</span>
-                <div class="flex items-center gap-0.5">
-                  <UiButton v-if="section.item && section.image" type="button" variant="ghost" size="icon"
-                            class="size-6" :class="{ 'text-primary': isFavorited(section.item.id) }"
-                            :disabled="!favReady || favBusy" :aria-pressed="isFavorited(section.item.id)"
-                            :aria-label="(isFavorited(section.item.id) ? '取消收藏' : '收藏') + section.short"
-                            :title="isFavorited(section.item.id) ? '取消收藏' : '收藏素材'"
-                            @click="toggleSlotFavorite(section.item, section.image.url)">
-                    <Bookmark class="size-3" :fill="isFavorited(section.item.id) ? 'currentColor' : 'none'" aria-hidden="true" />
-                  </UiButton>
-                  <UiButton v-if="slots[section.key]" type="button" variant="ghost" size="icon" class="size-6"
-                            :disabled="generating" :aria-label="'移除' + section.short" @click="remove(section.key)">
-                    <X class="size-3.5" aria-hidden="true" />
-                  </UiButton>
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span class="studio-slot-dot" :data-filled="Boolean(section.image)" aria-hidden="true" />
+                  <span class="studio-slot-name">{{ section.short }}</span>
                 </div>
+                <UiButton v-if="section.item && section.image" type="button" variant="ghost" size="icon"
+                          class="size-6 rounded-full [&_svg]:size-3.5"
+                          :class="isFavorited(section.item.id) ? 'text-primary hover:bg-accent hover:text-primary' : 'text-muted-foreground hover:text-primary'"
+                          :disabled="!favReady || favBusy" :aria-pressed="isFavorited(section.item.id)"
+                          :aria-label="(isFavorited(section.item.id) ? '取消收藏' : '收藏') + section.short"
+                          :title="isFavorited(section.item.id) ? '已收藏（点击取消）' : '加入收藏'"
+                          @click="toggleSlotFavorite(section.item, section.image.url)">
+                  <Bookmark :fill="isFavorited(section.item.id) ? 'currentColor' : 'none'" aria-hidden="true" />
+                </UiButton>
               </div>
-              <div class="studio-slot-media">
-                <img v-if="section.image" :src="section.image.thumbnailUrl || section.image.url"
-                     :alt="section.image.alt || section.item?.title || section.short"
-                     class="object-contain p-1"
-                     referrerpolicy="no-referrer">
+
+              <!-- 槽位主体预览区 + 统一悬浮操作浮层 -->
+              <div class="studio-slot-media" :data-kind="section.key" :data-filled="Boolean(section.image)">
+                <template v-if="section.image && section.item">
+                  <img :src="section.image.thumbnailUrl || section.image.url"
+                       :alt="section.image.alt || section.item.title || section.short"
+                       :class="section.key === 'portrait' ? 'object-cover object-top' : 'object-contain p-1.5'"
+                       referrerpolicy="no-referrer">
+
+                  <!-- 桌面端悬浮 / 聚焦统一操作浮层：收藏选 / 随机换 / 逛图库 / 移除 -->
+                  <div class="studio-slot-overlay" role="group" :aria-label="`${section.short}槽位快捷操作`">
+                    <button type="button" class="studio-slot-action" :disabled="generating"
+                            @click="openFavorites(section.key)">
+                      <Bookmark class="size-3" :fill="favCountFor(section.key) > 0 ? 'currentColor' : 'none'" aria-hidden="true" />
+                      从收藏选
+                    </button>
+                    <button type="button" class="studio-slot-action" :disabled="randomizing || generating"
+                            @click="replaceReference(section.key)">
+                      <RefreshCw class="size-3" :class="{ 'animate-spin': randomizing }" aria-hidden="true" />
+                      随机换
+                    </button>
+                    <NuxtLink :to="'/references/' + section.key" class="studio-slot-action">
+                      <Layers3 class="size-3" aria-hidden="true" />
+                      逛图库
+                    </NuxtLink>
+                    <button type="button" class="studio-slot-action studio-slot-action-danger" :disabled="generating"
+                            @click="remove(section.key)">
+                      <X class="size-3" aria-hidden="true" />
+                      移除
+                    </button>
+                  </div>
+                </template>
+
+                <!-- 空槽位引导状态 -->
                 <div v-else class="studio-slot-empty">
-                  <div class="grid justify-items-center gap-1.5">
-                    <UiButton :to="'/references/' + section.key" variant="outline" size="sm" class="h-7 gap-1 px-2 text-xs">
-                      <Plus class="size-3.5" aria-hidden="true" /> 选{{ section.short }}
+                  <div class="grid w-full justify-items-center gap-1.5 px-1.5">
+                    <UiButton v-if="favCountFor(section.key)" type="button" variant="secondary" size="sm"
+                              class="h-7 w-full max-w-[132px] gap-1 bg-accent px-2 text-xs font-medium text-primary hover:bg-accent/80 [&_svg]:size-3"
+                              @click="openFavorites(section.key)">
+                      <Bookmark fill="currentColor" aria-hidden="true" />
+                      收藏选 ({{ favCountFor(section.key) }})
                     </UiButton>
-                    <UiButton v-if="favCountFor(section.key)" type="button" variant="ghost" size="sm"
-                              class="h-6 px-2 text-[11px] text-muted-foreground" @click="openFavorites(section.key)">
-                      从收藏选 ({{ favCountFor(section.key) }})
+                    <UiButton :to="'/references/' + section.key" variant="outline" size="sm"
+                              class="h-7 w-full max-w-[132px] gap-1 px-2 text-xs [&_svg]:size-3">
+                      <Plus aria-hidden="true" /> 逛{{ section.short }}库
+                    </UiButton>
+                    <UiButton type="button" variant="ghost" size="sm"
+                              class="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground [&_svg]:size-3"
+                              :disabled="randomizing || generating" @click="replaceReference(section.key)">
+                      <Shuffle aria-hidden="true" /> 随机一张
                     </UiButton>
                   </div>
                 </div>
               </div>
+
+              <!-- 槽位底栏：清爽完整标题（触屏设备自动显示紧凑操作行） -->
               <div v-if="section.item" class="studio-slot-foot">
                 <span class="studio-slot-title" :title="section.item.title">{{ section.item.title }}</span>
-                <div class="flex shrink-0 items-center gap-0.5">
-                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground"
-                            :disabled="generating" :aria-label="`从收藏选择${section.short}`"
-                            :title="`从收藏选择${section.short}`" @click="openFavorites(section.key)">
-                    <BookMarked class="size-3" aria-hidden="true" />
+                <div class="studio-slot-touch-actions" role="group" :aria-label="`${section.short}快捷操作`">
+                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground [&_svg]:size-3"
+                            :disabled="generating" :aria-label="`从收藏选${section.short}`" @click="openFavorites(section.key)">
+                    <Bookmark :fill="favCountFor(section.key) > 0 ? 'currentColor' : 'none'" aria-hidden="true" />
                   </UiButton>
-                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground"
-                            :disabled="randomizing || generating" :aria-label="'换一张' + section.short" title="随机换一张"
-                            @click="replaceReference(section.key)">
-                    <RefreshCw class="size-3" :class="{ 'animate-spin': randomizing }" aria-hidden="true" />
+                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground [&_svg]:size-3"
+                            :disabled="randomizing || generating" :aria-label="`随机换${section.short}`" @click="replaceReference(section.key)">
+                    <RefreshCw :class="{ 'animate-spin': randomizing }" aria-hidden="true" />
+                  </UiButton>
+                  <UiButton :to="'/references/' + section.key" variant="ghost" size="icon"
+                            class="size-6 text-muted-foreground [&_svg]:size-3" :aria-label="`逛${section.short}图库`">
+                    <Layers3 aria-hidden="true" />
+                  </UiButton>
+                  <UiButton type="button" variant="ghost" size="icon" class="size-6 text-muted-foreground hover:text-destructive [&_svg]:size-3"
+                            :disabled="generating" :aria-label="`移除${section.short}`" @click="remove(section.key)">
+                    <X aria-hidden="true" />
                   </UiButton>
                 </div>
               </div>
@@ -518,11 +633,24 @@ function downloadGenerated() {
                         :disabled="generating" @update:model-value="selectStyle" />
             </div>
           </div>
+
+          <NuxtLink v-if="!apiReady || missingKey"
+                    :to="{ path: '/api-settings', query: { provider: activeProvider } }"
+                    class="studio-inline-alert">
+            <AlertCircle class="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span class="min-w-0 flex-1 text-xs">
+              {{ !apiReady ? `当前「${imageProviders[activeProvider].label}」尚未完成接口配置` : `当前「${imageProviders[activeProvider].label}」尚未填写 API Key` }}
+            </span>
+            <span class="shrink-0 text-xs font-semibold text-primary">前往配置 →</span>
+          </NuxtLink>
         </UiCard>
 
         <UiCard class="studio-section studio-prompt-card">
           <div class="studio-section-header">
-            <h2>配方提示词</h2>
+            <div class="flex items-center gap-2">
+              <h2>配方提示词</h2>
+              <UiBadge v-if="custom && !customNeedsReview" variant="secondary" class="h-5 px-1.5 text-[10px] font-normal">已手动微调</UiBadge>
+            </div>
             <div class="flex items-center gap-1">
               <UiButton v-if="custom" type="button" size="sm" variant="ghost"
                         class="h-7 px-2 text-xs" :class="{ 'text-primary': customNeedsReview }"
@@ -535,28 +663,54 @@ function downloadGenerated() {
                         :disabled="!canCopyPrompt || !selected.length" @click="copyRecipe">复制配方</UiButton>
             </div>
           </div>
-          <UiTextarea v-model="prompt" rows="7" class="studio-prompt-editor" aria-label="配方提示词" :disabled="generating"
-                      placeholder="选择素材后自动整理提示词，也可以直接编辑。" />
-          <div class="flex items-center gap-2 pt-0.5" :aria-busy="generating">
-            <UiButton type="button" class="flex-1" :disabled="generationBusy" @click="generate">
-              <LoaderCircle v-if="generating" class="animate-spin" aria-hidden="true" />
-              <Sparkles v-else aria-hidden="true" />
-              {{ generating ? `生成中 (${elapsedSeconds}s)` : '生成角色图' }}
-            </UiButton>
-            <UiButton v-if="generating" type="button" variant="outline" @click="cancelGeneration">
-              <Square class="size-3" aria-hidden="true" /> 取消
+
+          <!-- 手动提示词与最新参考图不同步时的明确内联提醒 -->
+          <div v-if="customNeedsReview" class="studio-prompt-sync-banner" role="status">
+            <AlertCircle class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span class="min-w-0 flex-1 text-xs">参考图已更新，当前仍保留你的手动提示词。</span>
+            <UiButton type="button" size="sm" variant="outline" class="h-6 px-2 text-[11px]"
+                      :disabled="generating" @click="custom = undefined">
+              一键同步新配方
             </UiButton>
           </div>
+
+          <UiTextarea v-model="prompt" rows="6" class="studio-prompt-editor" aria-label="配方提示词" :disabled="generating"
+                      placeholder="选择素材后自动整理提示词，也可以直接编辑。" />
         </UiCard>
+
+        <!-- 吸底主生成 CTA 栏（结合 InspiraShimmerButton 流光按钮效果） -->
+        <div class="studio-sticky-cta" :aria-busy="generating">
+          <InspiraShimmerButton type="button"
+                                border-radius="10px"
+                                background="var(--primary)"
+                                shimmer-color="rgba(255, 255, 255, 0.85)"
+                                shimmer-size="0.08em"
+                                shimmer-duration="2.8s"
+                                class="studio-generate-btn flex-1 gap-2 px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-65"
+                                :disabled="generationBusy"
+                                @click="generate">
+            <LoaderCircle v-if="generating" class="size-4 animate-spin" aria-hidden="true" />
+            <Sparkles v-else class="size-4" aria-hidden="true" />
+            <span>{{ generating ? `正在生成角色图 (${elapsedSeconds}s)` : '生成角色图' }}</span>
+            <span v-if="!generating && selected.length" class="rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-medium tabular-nums">
+              {{ selected.length }}/3
+            </span>
+          </InspiraShimmerButton>
+          <UiButton v-if="generating" type="button" variant="outline" class="h-10 shrink-0 px-3.5" @click="cancelGeneration">
+            <Square class="size-3" aria-hidden="true" /> 取消
+          </UiButton>
+        </div>
       </div>
 
       <!-- 右栏：首屏成图主舞台 -->
       <UiCard ref="stageRef" class="studio-stage" :aria-busy="generating">
+        <InspiraBorderBeam v-if="generating" :size="300" :duration="4.5" :border-width="2"
+                           color-from="#5551b7" color-to="#a855f7" />
         <header class="studio-stage-header">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             <h2>成图舞台</h2>
             <template v-if="generated">
-              <UiBadge variant="secondary" class="max-w-[155px] justify-start font-normal" :title="generated.providerLabel">
+              <UiBadge variant="secondary" class="max-w-[165px] justify-start font-normal" :title="generated.providerLabel">
                 <span class="truncate">{{ generated.providerLabel }}</span>
               </UiBadge>
               <UiBadge variant="outline" class="font-normal">{{ generated.styleLabel }}</UiBadge>
@@ -589,12 +743,27 @@ function downloadGenerated() {
           <div v-else-if="!generating" class="studio-stage-empty">
             <span class="studio-stage-empty-icon" aria-hidden="true"><Sparkles class="size-6" /></span>
             <h3>准备合成你的专属角色</h3>
-            <p>在左侧挑选人像、服装与姿势，或点击顶部「随机搭配」一键组合，生成结果将在此实时展示。</p>
-            <div class="studio-stage-checklist" aria-label="参考图准备状态">
-              <span v-for="section in sections" :key="section.key" class="studio-stage-check" :data-ready="Boolean(section.image)">
+            <p>在左侧挑选人像、服装与姿势，或点击下方状态胶囊直达收藏与图库，生成结果将在此实时展示。</p>
+            <div class="studio-stage-checklist" role="group" aria-label="参考图准备状态">
+              <button v-for="section in sections" :key="section.key" type="button"
+                      class="studio-stage-check" :data-ready="Boolean(section.image)"
+                      :title="favCountFor(section.key) > 0 ? `从收藏选择${section.short}` : `前往${section.navLabel}挑选`"
+                      @click="handleStageSlotClick(section.key)">
                 <Check v-if="section.image" class="size-3" aria-hidden="true" />
+                <Plus v-else class="size-3" aria-hidden="true" />
                 {{ section.short }}{{ section.image ? '已选' : '未选' }}
-              </span>
+              </button>
+            </div>
+            <div v-if="!selected.length" class="mt-2 flex flex-wrap items-center justify-center gap-2">
+              <UiButton v-if="savedCount" type="button" size="sm" variant="secondary"
+                        class="h-8 gap-1.5 bg-accent px-3 text-xs text-primary hover:bg-accent/80"
+                        @click="openFavorites()">
+                <Bookmark class="size-3.5" fill="currentColor" aria-hidden="true" /> 从收藏快速搭配
+              </UiButton>
+              <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1.5 px-3 text-xs"
+                        :disabled="randomizing" @click="randomizeAll">
+                <Shuffle class="size-3.5" :class="{ 'animate-spin': randomizing }" aria-hidden="true" /> 随机搭配试试
+              </UiButton>
             </div>
           </div>
 

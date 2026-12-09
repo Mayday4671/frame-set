@@ -209,9 +209,10 @@
 .studio-slots-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 .studio-slot-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -219,15 +220,48 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--background);
+  transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+.studio-slot-card[data-filled="true"]:hover,
+.studio-slot-card[data-filled="true"]:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  box-shadow: 0 8px 20px rgb(28 25 45 / .09);
+}
+.studio-slot-card[data-filled="false"] {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--muted) 38%, var(--card));
+}
+.studio-slot-glow {
+  z-index: 2;
+  opacity: 0;
+  --glow-play-state: paused;
+  transition: opacity .22s ease;
+}
+.studio-slot-card:hover .studio-slot-glow,
+.studio-slot-card:focus-within .studio-slot-glow {
+  opacity: 1;
+  --glow-play-state: running;
 }
 .studio-slot-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 30px;
+  min-height: 32px;
   padding: 3px 6px 3px 9px;
   border-bottom: 1px solid var(--border);
   background: var(--card);
+}
+.studio-slot-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
+  transition: background-color .2s ease, box-shadow .2s ease;
+}
+.studio-slot-dot[data-filled="true"] {
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent);
 }
 .studio-slot-name {
   font-size: 12px;
@@ -238,29 +272,94 @@
   position: relative;
   width: 100%;
   aspect-ratio: 3 / 4;
-  max-height: clamp(160px, 26dvh, 250px);
+  max-height: clamp(168px, 26dvh, 250px);
   background: var(--muted);
   overflow: hidden;
+}
+.studio-slot-media[data-filled="true"]:is([data-kind="costume"], [data-kind="pose"]) {
+  background:
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--primary) 5%, var(--card)), color-mix(in srgb, var(--muted) 52%, var(--card)));
+}
+.studio-slot-media[data-filled="false"] {
+  background: transparent;
 }
 .studio-slot-media img {
   display: block;
   width: 100%;
   height: 100%;
+  transition: transform .25s ease;
+}
+.studio-slot-card[data-filled="true"]:hover .studio-slot-media img {
+  transform: scale(1.025);
+}
+.studio-slot-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 6px;
+  padding: 10px 8px;
+  background: rgb(16 18 32 / .64);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease;
+}
+.studio-slot-card:hover .studio-slot-overlay,
+.studio-slot-card:focus-within .studio-slot-overlay {
+  opacity: 1;
+  pointer-events: auto;
+}
+.studio-slot-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid rgb(255 255 255 / .18);
+  border-radius: 7px;
+  background: rgb(255 255 255 / .14);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+}
+.studio-slot-action:hover,
+.studio-slot-action:focus-visible {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--primary-foreground);
+  outline: none;
+}
+.studio-slot-action:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.studio-slot-action-danger:hover,
+.studio-slot-action-danger:focus-visible {
+  background: var(--destructive);
+  color: #fff;
 }
 .studio-slot-empty {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
-  padding: 6px;
+  padding: 8px 4px;
 }
 .studio-slot-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  justify-content: center;
   gap: 4px;
   min-height: 30px;
-  padding: 3px 4px 3px 8px;
+  padding: 4px 8px;
   border-top: 1px solid var(--border);
   background: var(--card);
 }
@@ -270,7 +369,42 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  font-weight: 500;
   color: var(--muted-foreground);
+}
+.studio-slot-touch-actions {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding-top: 2px;
+  border-top: 1px dashed var(--border);
+}
+.studio-inline-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, #d97706 30%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 9%, var(--background));
+  color: var(--foreground);
+  transition: border-color .18s ease, background-color .18s ease;
+}
+.studio-inline-alert:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--background));
+}
+.studio-prompt-sync-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, #d97706 34%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 10%, var(--background));
+  color: var(--foreground);
 }
 .studio-prompt-card {
   display: flex;
@@ -285,8 +419,25 @@
 .studio-param-model { order: 3; grid-column: 1 / -1; }
 .studio-prompt-editor {
   flex: 1 1 auto;
-  min-height: 132px;
+  min-height: 120px;
   line-height: 1.6;
+}
+.studio-sticky-cta {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 -6px 20px rgb(16 18 36 / .07);
+}
+.studio-generate-btn {
+  min-height: 40px;
 }
 
 .studio-stage {
@@ -348,7 +499,7 @@
   display: grid;
   justify-items: center;
   gap: 10px;
-  max-width: 360px;
+  max-width: 380px;
   text-align: center;
 }
 .studio-stage-empty-icon {
@@ -376,23 +527,32 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 4px;
 }
 .studio-stage-check {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
+  padding: 5px 11px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--card);
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease, transform .16s ease;
+}
+.studio-stage-check:hover,
+.studio-stage-check:focus-visible {
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translateY(-1px);
+  outline: none;
 }
 .studio-stage-check[data-ready="true"] {
-  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
   background: var(--selected);
   color: var(--primary);
 }
@@ -482,10 +642,292 @@
   height: 100%;
 }
 
+/* 合成台「我的收藏」三段式弹窗（固定顶栏 + 独立滚动网格 + 底部实时三槽装配条） */
+.studio-favorites-dialog.wide-dialog {
+  --wide-dialog-header-height: 0px;
+  --modal-close-top: 14px;
+  width: min(980px, calc(100% - 40px));
+  height: min(86dvh, 760px);
+  border-radius: 16px;
+}
+.studio-favorites-dialog .wide-dialog-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+.studio-fav-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.studio-fav-header {
+  flex: none;
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.studio-fav-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.studio-fav-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: min(100%, 260px);
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.studio-fav-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.studio-fav-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  background: var(--background);
+}
+.studio-fav-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.studio-fav-card:hover,
+.studio-fav-card:focus-within {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgb(24 22 44 / .1);
+}
+.studio-fav-card[data-picked="true"] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.studio-fav-card-glow {
+  z-index: 2;
+  opacity: 0;
+  --glow-play-state: paused;
+  transition: opacity .22s ease;
+}
+.studio-fav-card:hover .studio-fav-card-glow,
+.studio-fav-card:focus-within .studio-fav-card-glow,
+.studio-fav-recipe-card:hover .studio-fav-card-glow,
+.studio-fav-recipe-card:focus-within .studio-fav-card-glow {
+  opacity: 1;
+  --glow-play-state: running;
+}
+.studio-fav-card-trigger {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.studio-fav-card-trigger:focus-visible {
+  outline: none;
+}
+.studio-fav-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: var(--muted);
+}
+.studio-fav-card-media:is([data-kind="costume"], [data-kind="pose"]) {
+  background:
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--primary) 5%, var(--card)), color-mix(in srgb, var(--muted) 48%, var(--card)));
+}
+.studio-fav-card-media img {
+  display: block;
+  transition: transform .25s ease;
+}
+.studio-fav-card:hover .studio-fav-card-media img {
+  transform: scale(1.03);
+}
+.studio-fav-picked-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgb(16 18 36 / .24);
+}
+.studio-fav-pick-hint {
+  position: absolute;
+  inset: auto 8px 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 26px;
+  border-radius: 8px;
+  background: rgb(18 20 34 / .78);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+.studio-fav-card:hover .studio-fav-pick-hint,
+.studio-fav-card:focus-within .studio-fav-pick-hint {
+  opacity: 1;
+  transform: translateY(0);
+}
+.studio-fav-bookmark-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity .16s ease, transform .16s ease;
+}
+.studio-fav-card:hover .studio-fav-bookmark-btn,
+.studio-fav-card:focus-within .studio-fav-bookmark-btn {
+  opacity: 1;
+}
+.studio-fav-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px 10px;
+}
+.studio-fav-recipe-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.studio-fav-recipe-card:hover,
+.studio-fav-recipe-card:focus-within {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  box-shadow: 0 10px 24px rgb(24 22 44 / .1);
+}
+.studio-fav-recipe-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+.studio-fav-recipe-thumb[data-empty="false"]:is([data-kind="costume"], [data-kind="pose"]) {
+  background:
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--primary) 4%, var(--card)), color-mix(in srgb, var(--muted) 45%, var(--card)));
+}
+.studio-fav-recipe-thumb[data-empty="true"] {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--muted) 35%, var(--background));
+}
+.studio-fav-footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+.studio-fav-assembly {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.studio-fav-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 150px;
+  padding: 3px 9px 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+.studio-fav-slot-pill:hover,
+.studio-fav-slot-pill:focus-visible {
+  border-color: var(--primary);
+  outline: none;
+}
+.studio-fav-slot-pill[data-active="true"] {
+  border-color: var(--primary);
+  background: var(--selected);
+  color: var(--primary);
+}
+.studio-fav-slot-pill[data-filled="false"] {
+  border-style: dashed;
+}
+.studio-fav-slot-thumb {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+@media (hover: none) {
+  .studio-slot-overlay { display: none; }
+  .studio-slot-touch-actions { display: flex; }
+  .studio-fav-bookmark-btn { opacity: 1; }
+}
+
 @media (min-width: 1024px) {
   .site-content-studio { padding-block: 16px; }
   .studio-shell {
-    grid-template-columns: minmax(440px, 56fr) minmax(380px, 44fr);
+    grid-template-columns: minmax(460px, 50fr) minmax(420px, 50fr);
     align-items: stretch;
     height: calc(100dvh - var(--site-header-height) - 32px);
     min-height: 620px;
@@ -519,7 +961,7 @@
 
 @media (min-width: 1440px) {
   .studio-shell {
-    grid-template-columns: minmax(640px, 62fr) minmax(460px, 38fr);
+    grid-template-columns: minmax(540px, 50fr) minmax(520px, 50fr);
   }
   .studio-params-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .85fr);
@@ -529,7 +971,7 @@
 
 @media (min-width: 1680px) {
   .studio-shell {
-    grid-template-columns: minmax(0, 1fr) clamp(520px, 36%, 620px);
+    grid-template-columns: minmax(600px, 48fr) minmax(600px, 52fr);
   }
 }
 
@@ -570,6 +1012,20 @@
   .studio-slots-grid { gap: 6px; }
   .studio-section { padding: 10px; }
   .studio-stage-canvas { padding: 12px; }
+  .studio-slot-overlay { display: none; }
+  .studio-slot-touch-actions { display: flex; }
+  .studio-favorites-dialog.wide-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .studio-fav-header { padding: 14px 14px 12px; }
+  .studio-fav-search { width: 100%; }
+  .studio-fav-body { padding: 12px 14px; }
+  .studio-fav-footer { padding: 10px 14px max(10px, env(safe-area-inset-bottom)); }
+  .studio-fav-bookmark-btn { opacity: 1; }
 }
 
 @media (max-width: 420px) {
@@ -578,5 +1034,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reference-card, .reference-card-glow, .studio-stage-figure img, .studio-history-thumb { transition: none; }
+  .reference-card,
+  .reference-card-glow,
+  .studio-slot-card,
+  .studio-slot-glow,
+  .studio-slot-media img,
+  .studio-slot-overlay,
+  .studio-fav-card,
+  .studio-fav-card-glow,
+  .studio-fav-card-media img,
+  .studio-fav-pick-hint,
+  .studio-fav-recipe-card,
+  .studio-stage-check,
+  .studio-stage-figure img,
+  .studio-history-thumb { transition: none; }
 }

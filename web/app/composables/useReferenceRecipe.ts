@@ -27,6 +27,11 @@ export function useReferenceRecipe() {
     slots.value = next
   }
 
+  /** 清空当前角色配方的全部槽位 */
+  function clear() {
+    slots.value = {}
+  }
+
   /** 将已收藏的角色组合一键应用到当前合成台（同步恢复画风预设与自定义提示词） */
   function applySavedRecipe(recipe: SavedCharacterRecipe) {
     const next: Recipe = {}
@@ -78,5 +83,5 @@ export function useReferenceRecipe() {
     }
   }
 
-  return { safe, slots, pendingCustomPrompt, setSafe, add, remove, applySavedRecipe, randomizing, randomize }
+  return { safe, slots, pendingCustomPrompt, setSafe, add, remove, clear, applySavedRecipe, randomizing, randomize }
 }
