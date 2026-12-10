@@ -5,11 +5,16 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.Flow;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mayday.frameset.setting.SystemSettings;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,6 +31,7 @@ import static org.mockito.Mockito.when;
  */
 class PromptOptimizeServiceTest {
 
+    private static final String PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
@@ -109,13 +115,16 @@ class PromptOptimizeServiceTest {
                 .thenReturn(goodText);
 
         var service = new PromptOptimizeService(settings, objectMapper, httpClient);
-        var tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
         var result = service.optimize(new PromptOptimizeService.OptimizeRequest(
                 "原始草稿", "写实人像", "自然重绘",
-                List.of(new PromptOptimizeService.ReferenceInput("pose", "单膝跪", tinyPng))
+                List.of(new PromptOptimizeService.ReferenceInput("pose", "单膝跪", PNG, "左膝着地"))
         ));
 
-        verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        var requests = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, times(2)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+        var text = readBody(requests.getAllValues().get(1)).at("/messages/1/content");
+        assertThat(text.isTextual()).isTrue();
+        assertThat(text.asText()).contains("左膝着地", "仅有文字信息").doesNotContain("附有图片");
         assertThat(result.usedVision()).isFalse();
         assertThat(result.optimizedPrompt()).isEqualTo("纯文本降级优化结果");
     }
@@ -141,15 +150,64 @@ class PromptOptimizeServiceTest {
                 .thenReturn(goodText);
 
         var service = new PromptOptimizeService(settings, objectMapper, httpClient);
-        var tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
         var result = service.optimize(new PromptOptimizeService.OptimizeRequest(
                 "原始草稿", "写实人像", "自然重绘",
-                List.of(new PromptOptimizeService.ReferenceInput("pose", "单膝跪", tinyPng))
+                List.of(new PromptOptimizeService.ReferenceInput("pose", "单膝跪", PNG, null))
         ));
 
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         assertThat(result.usedVision()).isFalse();
         assertThat(result.optimizedPrompt()).isEqualTo("视觉空响应后降级文本优化结果");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void combinesThreeImagesIntoAStandalonePromptAndRejectsImageReferencesInOutput() throws Exception {
+        var settings = mock(SystemSettings.class);
+        when(settings.promptOptimizeConfig()).thenReturn(
+                new SystemSettings.PromptOptimizeConfig(true, "openai", "openai_chat", "https://1.1.1.1/v1", "vision-model", "sk-test"));
+        var httpClient = mock(HttpClient.class);
+        HttpResponse<String> upstream = mock(HttpResponse.class);
+        when(upstream.statusCode()).thenReturn(200);
+        when(upstream.body()).thenReturn(
+                "{\"choices\":[{\"message\":{\"content\":\"椭圆脸、栗色短发的成年角色，身着深蓝羊毛外套，胸口可见图案刺绣。左膝着地，右脚前撑，侧面平视全身构图。\"}}]}",
+                "{\"choices\":[{\"message\":{\"content\":\"保持参考图 2 的服装，并采用参考图 1 的动作。\"}}]}");
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(upstream);
+
+        var service = new PromptOptimizeService(settings, objectMapper, httpClient);
+        var input = new PromptOptimizeService.OptimizeRequest("参考图 1 定动作，参考图 2 定服装，参考图 3 定人物",
+                "写实人像", "自然重绘", List.of(
+                        new PromptOptimizeService.ReferenceInput("pose", "单膝跪", PNG, "侧面"),
+                        new PromptOptimizeService.ReferenceInput("costume", "羊毛外套", PNG, "深蓝色"),
+                        new PromptOptimizeService.ReferenceInput("portrait", "栗色短发", PNG, null)));
+
+        var result = service.optimize(input);
+        assertThat(result.usedVision()).isTrue();
+        assertThat(result.optimizedPrompt()).contains("栗色短发", "羊毛外套", "左膝着地").doesNotContain("参考图");
+        var request = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient).send(request.capture(), any(HttpResponse.BodyHandler.class));
+        var payload = readBody(request.getValue());
+        assertThat(payload.at("/messages/0/content").asText()).contains("最终生图模型只会收到这段文字", "人像与神态", "服装与配饰", "姿势与构图");
+        var parts = payload.at("/messages/1/content");
+        assertThat(parts.findValuesAsText("type")).containsExactly("text", "text", "image_url", "text", "image_url", "text", "image_url");
+        assertThat(parts.get(0).path("text").asText()).contains("附有图片", "深蓝色", "侧面");
+
+        assertThatThrownBy(() -> service.optimize(input))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+                    assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                    assertThat(error.getReason()).contains("仍引用图片");
+                });
+    }
+
+    private JsonNode readBody(HttpRequest request) throws Exception {
+        var reader = HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
+        request.bodyPublisher().orElseThrow().subscribe(new Flow.Subscriber<ByteBuffer>() {
+            public void onSubscribe(Flow.Subscription subscription) { reader.onSubscribe(subscription); }
+            public void onNext(ByteBuffer bytes) { reader.onNext(List.of(bytes)); }
+            public void onError(Throwable error) { reader.onError(error); }
+            public void onComplete() { reader.onComplete(); }
+        });
+        return objectMapper.readTree(reader.getBody().toCompletableFuture().get());
     }
 
     @Test

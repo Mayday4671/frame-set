@@ -2,6 +2,8 @@
 import { Layers3, PersonStanding, Shirt, UserRound } from '@lucide/vue'
 
 const { slots } = useReferenceRecipe()
+const route = useRoute()
+const adminStudio = computed(() => route.query.studio === 'admin')
 const entries = [
   { key: 'portrait', label: '人像', icon: UserRound },
   { key: 'costume', label: '服装', icon: Shirt },
@@ -13,7 +15,8 @@ const entries = [
   <div class="reference-dock">
     <UiCard class="reference-dock-surface" role="group" :aria-label="referenceStudioLink.label + '素材选择'">
       <div class="reference-dock-slots">
-        <UiButton v-for="entry in entries" :key="entry.key" :to="'/references/' + entry.key" size="sm"
+        <UiButton v-for="entry in entries" :key="entry.key"
+                  :to="{ path: '/references/' + entry.key, query: adminStudio ? { studio: 'admin' } : undefined }" size="sm"
                   variant="ghost" class="reference-filter-choice" :data-selected="Boolean(slots[entry.key])"
                   :aria-label="entry.label + (slots[entry.key] ? '已选' : '未选')">
           <img v-if="slots[entry.key]" :src="slots[entry.key]?.imageUrl" alt="" referrerpolicy="no-referrer">
@@ -22,7 +25,9 @@ const entries = [
         </UiButton>
       </div>
       <div class="reference-nav-actions">
-        <UiButton :to="referenceStudioLink.to" size="sm"><Layers3 aria-hidden="true" /> {{ referenceStudioLink.label }}</UiButton>
+        <UiButton :to="adminStudio ? '/admin/studio' : referenceStudioLink.to" size="sm">
+          <Layers3 aria-hidden="true" /> {{ adminStudio ? '返回后台合成台' : referenceStudioLink.label }}
+        </UiButton>
       </div>
     </UiCard>
   </div>

@@ -179,6 +179,7 @@
 }
 
 .studio-workspace { gap: 12px; }
+.studio-workspace-admin { --site-header-height: 52px; }
 .studio-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -208,6 +209,7 @@
 }
 .studio-base-drop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -217,20 +219,16 @@
   border-radius: 9px;
   background: color-mix(in srgb, var(--primary) 4%, var(--background));
   font-size: 12px;
-  cursor: pointer;
   transition: border-color .16s ease, background-color .16s ease;
 }
-.studio-base-drop:hover:not(:disabled),
+.studio-base-drop:hover,
 .studio-base-drop[data-drag-over="true"] {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 9%, var(--background));
 }
-.studio-base-drop:disabled {
-  opacity: .55;
-  cursor: not-allowed;
-}
 .studio-base-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
@@ -1393,6 +1391,7 @@
     height: calc(100dvh - var(--site-header-height) - 32px);
     min-height: 620px;
   }
+  .studio-workspace-admin .studio-shell { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .studio-controls {
     min-height: 0;
     overflow-y: auto;

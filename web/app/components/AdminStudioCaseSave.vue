@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { Save } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
+import type { AdminOption } from '~/types/admin'
+import type { StudioGeneratedImage } from '~/types/studio'
+
+const props = defineProps<{ entry: StudioGeneratedImage }>()
+const { mutate } = useAdminAuth()
+const { add: notify } = useToastManager()
+const { data: categories, refresh: refreshCategories, error: categoryError } = useAdminRead<AdminOption[]>('/api/admin/categories')
+const categoryOptions = computed(() => (categories.value ?? []).map(({ key, name }) => ({ value: key, label: name })))
+const saved = useState<Record<string, number>>('admin-studio-saved-cases', () => ({}))
+const caseId = computed(() => saved.value[props.entry.requestId])
+const open = ref(false)
+const busy = ref(false)
+const target = shallowRef<StudioGeneratedImage>()
+const title = ref('')
+const category = ref('')
+const imageFile = shallowRef<File>()
+const needsFile = ref(false)
+const errorMessage = ref('')
+const formId = useId()
+let request: AbortController | undefined
+
+function setDefaultCategory() {
+  const options = categoryOptions.value
+  if (options.some(option => option.value === category.value)) return
+  category.value = options.find(option => option.value === 'portrait')?.value ?? options[0]?.value ?? ''
+}
+
+watch(categoryOptions, () => { if (open.value) setDefaultCategory() })
+onBeforeUnmount(() => request?.abort())
+
+function start() {
+  target.value = props.entry
+  title.value = `AI 角色合成 · ${props.entry.createdAt}`
+  setDefaultCategory()
+  errorMessage.value = ''
+  needsFile.value = false
+  imageFile.value = undefined
+  open.value = true
+}
+
+function close(value: boolean) {
+  if (!busy.value) open.value = value
+}
+
+function chooseFile(event: Event) {
+  imageFile.value = (event.target as HTMLInputElement).files?.[0]
+  errorMessage.value = ''
+}
+
+async function readResult(entry: StudioGeneratedImage, signal: AbortSignal) {
+  if (imageFile.value) return imageFile.value
+  try {
+    if (isLocalImageDataUrl(entry.src)) return await referenceImageBlob(entry.src, signal)
+    const response = await fetch(entry.src, { signal, credentials: 'omit' })
+    if (!response.ok) throw new Error()
+    return await response.blob()
+  } catch {
+    signal.throwIfAborted()
+    needsFile.value = true
+    throw new Error('无法读取服务商的原图。可下载原图后在这里选择本地文件。')
+  }
+}
+
+function encodeImage(canvas: HTMLCanvasElement, mime: string, quality?: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法转换图片格式。')), mime, quality)
+  })
+}
+
+async function prepareImage(blob: Blob) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) throw new Error('请选择 PNG、JPG 或 WebP 图片。')
+  const bitmap = await createImageBitmap(blob, { imageOrientation: 'none' })
+    .catch(() => { throw new Error('无法读取图片尺寸。') })
+  try {
+    const limit = 6 * 1024 * 1024
+    const { width, height } = bitmap
+    const scale = Math.min(1, 8192 / Math.max(width, height), Math.sqrt(24_000_000 / (width * height)))
+    if (scale === 1 && blob.type !== 'image/webp' && blob.size <= limit) return { blob, width, height }
+
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('浏览器无法转换这张图片。')
+    for (const factor of [scale, scale * .75, scale * .5]) {
+      canvas.width = Math.max(1, Math.floor(width * factor))
+      canvas.height = Math.max(1, Math.floor(height * factor))
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      if (factor === scale && blob.type !== 'image/jpeg') {
+        const png = await encodeImage(canvas, 'image/png')
+        if (png.size <= limit) return { blob: png, width: canvas.width, height: canvas.height }
+      }
+      context.globalCompositeOperation = 'destination-over'
+      context.fillStyle = '#fff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      const jpeg = await encodeImage(canvas, 'image/jpeg', .9)
+      if (jpeg.size <= limit) return { blob: jpeg, width: canvas.width, height: canvas.height }
+    }
+    throw new Error('图片转换后仍超过 6 MiB，请压缩后重试。')
+  } finally {
+    bitmap.close()
+  }
+}
+
+async function save() {
+  const entry = target.value
+  const name = title.value.trim()
+  const chosenCategory = category.value
+  if (busy.value || !entry || !name || !chosenCategory) return
+  busy.value = true
+  errorMessage.value = ''
+  const controller = new AbortController()
+  request = controller
+  try {
+    if (new TextEncoder().encode(entry.prompt).length > 65_535) throw new Error('本次提示词超过案例库的存储上限。')
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])
+    const image = await prepareImage(await readResult(entry, signal))
+    signal.throwIfAborted()
+    const modelName = (entry.model || entry.providerLabel).slice(0, 100)
+    const modelKey = modelName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '') || 'ai-studio'
+    const extension = image.blob.type === 'image/png' ? 'png' : 'jpg'
+    const file = `role-image.${extension}`
+    const language = /\p{Script=Han}/u.test(entry.prompt) ? 'zh-CN' : /[a-z]/i.test(entry.prompt) ? 'en' : 'und'
+    const manifest = {
+      version: 1,
+      source: { key: 'ai-studio', name: referenceStudioLink.label },
+      cases: [{
+        externalId: entry.requestId,
+        title: name,
+        sourceUrl: new URL(referenceStudioLink.to, window.location.origin).href,
+        category: chosenCategory,
+        model: { key: modelKey, name: modelName },
+        rights: {}, tags: [],
+        prompt: { original: entry.prompt, language },
+        images: [{ file, alt: name, width: image.width, height: image.height }],
+      }],
+    }
+    const form = new FormData()
+    form.append('manifest', new Blob([JSON.stringify(manifest)], { type: 'application/json' }), 'manifest.json')
+    form.append('images', image.blob, file)
+    const created = await mutate<{ id: number }>('/api/admin/cases', 'POST', form)
+    saved.value = { ...saved.value, [entry.requestId]: created.id }
+    open.value = false
+    notify({ status: 'success', title: '已保存到案例草稿' })
+    void refreshNuxtData('admin-shell-counts')
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      const message = adminRequestStatus(error) === undefined && error instanceof Error ? error.message : '案例保存失败，请重试。'
+      errorMessage.value = adminErrorMessage(error, message)
+    }
+  } finally {
+    request = undefined
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <UiButton v-if="caseId" :to="`/admin/cases/${caseId}`" size="sm" variant="outline">查看案例</UiButton>
+  <UiButton v-else type="button" size="sm" :disabled="!entry.prompt" aria-haspopup="dialog" @click="start">
+    <Save aria-hidden="true" /> 保存到案例库
+  </UiButton>
+
+  <UiDialog :open="open" title="保存到案例库" description="把成图和本次生成用的提示词保存为案例草稿。"
+            panel-class="admin-studio-save-dialog" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
+    <form v-if="target" :id="formId" class="mt-4 grid gap-3 pb-1" @submit.prevent="save">
+      <div class="flex items-center gap-3">
+        <img :src="target.src" alt="本次生成的角色图" referrerpolicy="no-referrer"
+             class="size-14 shrink-0 rounded-md border border-border object-cover">
+        <p class="min-w-0 break-words text-sm text-muted-foreground">{{ target.providerLabel }}</p>
+      </div>
+      <ShadcnLabel class="grid gap-1.5">案例标题
+        <UiInput v-model="title" maxlength="180" required :disabled="busy" />
+      </ShadcnLabel>
+      <div class="grid gap-1.5 text-sm">分类
+        <UiSelect v-model="category" label="分类" :options="categoryOptions" placeholder="选择分类"
+                  portal-to=".admin-studio-save-dialog" class="w-full" :disabled="busy" />
+        <UiButton v-if="categoryError" type="button" size="sm" variant="outline" @click="refreshCategories()">重新加载分类</UiButton>
+      </div>
+      <ShadcnLabel v-if="needsFile" class="grid gap-1.5">选择下载的原图
+        <UiInput type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" required @change="chooseFile" />
+      </ShadcnLabel>
+      <p v-if="errorMessage" role="alert" class="text-sm text-destructive">{{ errorMessage }}</p>
+    </form>
+    <template #footer>
+      <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>
+      <UiButton type="submit" :form="formId" :disabled="busy || !title.trim() || !category || (needsFile && !imageFile)">
+        {{ busy ? '正在保存…' : '保存草稿' }}
+      </UiButton>
+    </template>
+  </UiDialog>
+</template>

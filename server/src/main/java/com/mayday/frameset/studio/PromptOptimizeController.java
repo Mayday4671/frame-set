@@ -27,14 +27,14 @@ class PromptOptimizeController {
     }
 
     /**
-     * 结合当前配方参考图顺序、画风预设与草稿提示词，调用后台配置的 AI 模型返回优化后的中文生图提示词。
+     * 结合配方参考图、素材说明、画风和草稿，返回可直接用于文生图的中文提示词。
      */
     @PostMapping("/optimize-prompt")
     ResponseEntity<PromptOptimizeService.OptimizeResult> optimizePrompt(@Valid @RequestBody OptimizePayload payload) {
         List<PromptOptimizeService.ReferenceInput> refs = payload.references() == null
                 ? List.of()
                 : payload.references().stream()
-                .map(r -> new PromptOptimizeService.ReferenceInput(r.role(), r.label(), r.dataUrl()))
+                .map(r -> new PromptOptimizeService.ReferenceInput(r.role(), r.label(), r.dataUrl(), r.notes()))
                 .toList();
         var result = service.optimize(new PromptOptimizeService.OptimizeRequest(
                 payload.prompt(),
@@ -58,5 +58,6 @@ class PromptOptimizeController {
     record ReferencePayload(
             @Size(max = 24) String role,
             @Size(max = 160) String label,
-            @Size(max = 1_800_000) String dataUrl) {}
+            @Size(max = 1_800_000) String dataUrl,
+            @Size(max = 2000) String notes) {}
 }

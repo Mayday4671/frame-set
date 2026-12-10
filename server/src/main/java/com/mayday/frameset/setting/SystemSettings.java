@@ -80,7 +80,7 @@ public class SystemSettings {
             SettingDefinition.bool(
                     KEY_PROMPT_OPTIMIZE_ENABLED, "ai",
                     "启用 AI 提示词优化",
-                    "开启并填写下方模型与 API Key 后，前台合成台可使用「AI 优化」自动润色配方提示词。",
+                    "开启并填写下方模型与 API Key 后，合成台可使用「AI 优化」将参考素材写成可直接使用的文生图提示词。",
                     false, false),
             SettingDefinition.select(
                     KEY_PROMPT_OPTIMIZE_PROVIDER, "ai",

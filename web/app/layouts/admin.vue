@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, BookOpen, ChevronDown, Files, FileText, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Settings, Shirt, SlidersHorizontal, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
+import { Aperture, BookOpen, ChevronDown, Files, FileText, Images, Layers3, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Settings, Shirt, SlidersHorizontal, Sparkles, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
@@ -21,6 +21,7 @@ const groups = [
     id: 'content', label: '内容管理', icon: Files,
     links: [
       { to: '/admin/cases', label: '案例管理', icon: Images },
+      { to: '/admin/studio', label: referenceStudioLink.label, icon: Sparkles },
       { to: '/admin/prompts', label: '纯提示词', icon: FileText },
       { to: '/admin/imports', label: '素材导入', icon: UploadCloud },
       { to: '/admin/feedback', label: '问题反馈', icon: MessageSquareText },

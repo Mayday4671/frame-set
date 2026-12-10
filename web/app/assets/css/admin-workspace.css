@@ -237,6 +237,7 @@
 .admin-workspace .ui-pagination p { font-size: 12px; }
 .admin-workspace .ui-pagination-controls { margin-inline-start: auto; }
 .admin-workspace .ui-pagination-controls button { width: 28px; min-width: 28px; height: 28px; font-size: 12px; }
+.admin-workspace .ui-pagination-controls button[data-slot="pagination-item"] { width: auto; }
 .admin-workspace .ui-pagination-sizes button { min-height: 20px; padding-inline: 5px; font-size: 11px; }
 .admin-workspace .ui-pagination-sizes button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
 

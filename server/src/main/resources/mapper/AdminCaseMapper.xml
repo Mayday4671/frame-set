@@ -128,18 +128,17 @@
     ORDER BY m.position
   </select>
 
-  <insert id="insertManualCaseIgnore">
+  <insert id="insertNewCase">
     INSERT INTO tbl_case_item
       (slug, title, category_id, model_id, source_name, source_url, source_key, external_id,
        author_name, original_prompt, original_language, chinese_prompt, rights_license, rights_evidence_url, prompt_only)
     VALUES (#{slug}, #{title}, #{categoryId}, #{modelId}, #{sourceName}, #{sourceUrl}, #{sourceKey}, #{externalId},
             #{authorName}, #{originalPrompt}, #{originalLanguage}, #{chinesePrompt}, #{rightsLicense},
             #{rightsEvidenceUrl}, #{promptOnly})
-    ON DUPLICATE KEY UPDATE id = id
   </insert>
 
-  <select id="lockManualCase" resultType="com.mayday.frameset.admin.AdminCases$Created">
-    SELECT id
+  <select id="lockManualCase" resultType="com.mayday.frameset.admin.AdminCases$SavedCase">
+    SELECT id, status
     FROM tbl_case_item
     WHERE slug = #{slug} AND source_key = #{sourceKey} AND external_id = #{externalId} AND prompt_only = #{promptOnly}
     FOR UPDATE

@@ -65,6 +65,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (HttpMethod.POST.matches(method)) {
             return switch (path) {
                 case "/api/admin/auth/login" -> new Rule("admin-login", 10);
+                case "/api/admin/studio/provider" -> new Rule("admin-studio-provider", 90);
                 case "/api/account/login" -> new Rule("user-login", 15);
                 case "/api/account/register" -> new Rule("user-register", 8);
                 case "/api/v1/feedback" -> new Rule("feedback", 6);

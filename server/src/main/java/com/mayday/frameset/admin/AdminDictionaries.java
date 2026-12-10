@@ -221,7 +221,12 @@ class AdminDictionaries {
      * 导入或新增入库时自动注册缺失来源并加共享锁校验其处于启用状态。
      */
     String registerSource(ImportManifest.Source source) {
-        if (source(source.key(), false).isEmpty()) {
+        return registerSource(source, false);
+    }
+
+    String registerSource(ImportManifest.Source source, boolean lockForUpdate) {
+        if (lockForUpdate || source(source.key(), false).isEmpty()) {
+            // The upsert takes a write lock on the source row even when it already exists.
             dictionaryMapper.insertSourceIgnore(source.key(), source.name());
         }
         var existing = source(source.key(), true).orElseThrow();

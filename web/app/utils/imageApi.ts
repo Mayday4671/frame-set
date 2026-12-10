@@ -125,6 +125,8 @@ export interface ImageApiTransport {
   key: string
   /** 是否优先经由 Nuxt 同源代理转发 */
   proxy: boolean
+  /** 当前后台生成任务共用的 CSRF 令牌，用于提交服务端生图请求 */
+  adminCsrf?: { headerName: string; token: string }
   /** 请求中止/超时信号 */
   signal: AbortSignal
 }
@@ -133,21 +135,29 @@ export interface ImageApiTransport {
  * 发起生图服务商 HTTP 请求：启用代理且命中白名单时经由 `/api/studio/provider` 转发，否则浏览器直连。
  */
 export async function requestImageApi<T>(connection: ImageApiTransport, address: string, body?: BodyInit) {
-  const { provider, key, proxy, signal } = connection
-  const headers = new Headers()
-  const method = body === undefined ? 'GET' : 'POST'
+  const { provider, key, proxy, adminCsrf, signal } = connection
+  let headers = new Headers()
+  let method: 'GET' | 'POST' = body === undefined ? 'GET' : 'POST'
   if (typeof body === 'string') headers.set('Content-Type', 'application/json')
   if (body instanceof Blob) headers.set('Content-Type', body.type)
 
   let target = address
-  if (proxy && allowsImageApiProxy(provider, new URL(address), method)) {
+  if (adminCsrf) {
+    const encoded = body === undefined ? undefined : new Request(address, { method, headers, body })
+    const originalType = encoded?.headers.get('Content-Type')
+    target = '/api/admin/studio/provider?' + new URLSearchParams({ provider, target: address, method })
+    method = 'POST'
+    headers = new Headers({ 'Content-Type': 'application/octet-stream', [adminCsrf.headerName]: adminCsrf.token })
+    if (originalType) headers.set('X-Studio-Content-Type', originalType)
+    body = encoded ? await encoded.blob() : undefined
+  } else if (proxy && allowsImageApiProxy(provider, new URL(address), method)) {
     target = '/api/studio/provider?' + new URLSearchParams({ provider, target: address })
     if (key) headers.set('x-image-api-key', key)
   } else if (key) {
     headers.set(provider === 'gemini' ? 'x-goog-api-key' : 'Authorization', provider === 'gemini' ? key : 'Bearer ' + key)
   }
 
-  const response = await fetch(target, { method, headers, body, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal })
+  const response = await fetch(target, { method, headers, body, credentials: adminCsrf ? 'same-origin' : 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal })
   if (!response.ok) {
     let detail = ''
     let code = ''

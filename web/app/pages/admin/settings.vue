@@ -15,7 +15,9 @@ const { mutate } = useAdminAuth()
 const { refresh: refreshPublicSettings } = usePublicSettings()
 const { add: notify } = useToastManager()
 
-const activeGroup = ref('all')
+const route = useRoute()
+const activeGroup = ref(route.query.group === 'studio-images' ? 'studio-images' : 'all')
+watch(() => route.query.group, group => { activeGroup.value = group === 'studio-images' ? 'studio-images' : 'all' })
 const keyword = ref('')
 const draftValues = reactive<Record<string, string>>({})
 const savingGroup = ref<string | null>(null)
@@ -25,6 +27,7 @@ const groups = computed(() => data.value ?? [])
 const groupOptions = computed(() => [
   { value: 'all', label: '全部分组' },
   ...groups.value.map(group => ({ value: group.key, label: group.label })),
+  { value: 'studio-images', label: '后台 AI 生图' },
 ])
 
 const skipNextWatchSync = ref(false)
@@ -65,6 +68,11 @@ const visibleGroups = computed(() => {
       return { ...group, items }
     })
     .filter(group => group.items.length > 0)
+})
+const showStudioSettings = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return (activeGroup.value === 'all' || activeGroup.value === 'studio-images')
+    && (!term || ['后台 ai 生图', '角色合成台', 'api key', '密钥', '服务商', '接口地址', '模型'].some(text => text.includes(term)))
 })
 
 const dirtyEntries = computed(() => {
@@ -183,7 +191,7 @@ async function saveSettings(groupKey?: string) {
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
     </AdminEmptyState>
     <AdminLoading v-else-if="!data" label="正在加载全局配置" variant="table" :columns="3" />
-    <AdminEmptyState v-else-if="!visibleGroups.length" :icon="SlidersHorizontal" title="没有匹配的配置项">
+    <AdminEmptyState v-else-if="!visibleGroups.length && !showStudioSettings" :icon="SlidersHorizontal" title="没有匹配的配置项">
       <UiButton v-if="keyword || activeGroup !== 'all'" type="button" variant="outline" size="sm"
                 @click="keyword = ''; activeGroup = 'all'">
         清空筛选
@@ -200,6 +208,7 @@ async function saveSettings(groupKey?: string) {
                                :saving="savingGroup === group.key || savingGroup === '__all__'"
                                @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
       </template>
+      <AdminStudioImageSettingsCard v-if="showStudioSettings" />
     </div>
   </div>
 </template>

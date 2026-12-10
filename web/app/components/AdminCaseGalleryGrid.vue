@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { UploadCloud } from '@lucide/vue'
+import { useResizeObserver } from '@vueuse/core'
 import type { RouteLocationRaw } from 'vue-router'
 import type { AdminCaseSummary } from '~/types/admin'
 
@@ -20,11 +21,30 @@ const emit = defineEmits<{
   toggle: [id: number, checked: boolean | 'indeterminate']
   preload: [id: number]
   coverError: [id: number]
+  fitSize: [size: number]
 }>()
+
+const gallery = useTemplateRef<HTMLElement>('gallery')
+const rowHeight = ref<number>()
+const minimumRowHeight = 180
+
+useResizeObserver(gallery, ([entry]) => {
+  if (!entry?.contentRect.width) return
+  const styles = getComputedStyle(entry.target)
+  const columns = styles.gridTemplateColumns.split(' ').length
+  const rowGap = Number.parseFloat(styles.rowGap)
+  const availableHeight = entry.contentRect.height
+  const rows = availableHeight >= 2 * minimumRowHeight + rowGap ? 2 : 1
+  const size = Math.min(10, columns * rows)
+  const visibleRows = Math.ceil(size / columns)
+  rowHeight.value = Math.floor((availableHeight - (visibleRows - 1) * rowGap) / visibleRows)
+  emit('fitSize', size)
+})
 </script>
 
 <template>
-  <ul class="case-gallery" aria-label="案例画廊">
+  <ul ref="gallery" class="case-gallery" :style="{ gridAutoRows: rowHeight === undefined ? undefined : `${rowHeight}px` }"
+      aria-label="案例画廊">
     <li v-for="item in items" :key="item.id">
       <ShadcnCheckbox class="case-gallery-check" :model-value="checkedIds.has(item.id)" :aria-label="`选择 ${item.title}`"
                       :disabled="disabled" @update:model-value="emit('toggle', item.id, $event)" />
@@ -62,11 +82,15 @@ const emit = defineEmits<{
   gap: 14px;
   padding: 14px;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .case-gallery li {
+  display: flex;
+  flex-direction: column;
   position: relative;
   min-width: 0;
+  min-height: 0;
 }
 
 .case-gallery-check {
@@ -80,7 +104,9 @@ const emit = defineEmits<{
 }
 
 .case-gallery-card {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 11px;
@@ -97,6 +123,8 @@ const emit = defineEmits<{
 .case-gallery-cover {
   position: relative;
   aspect-ratio: 4 / 3;
+  min-height: 0;
+  overflow: hidden;
   background: var(--muted);
 }
 
@@ -137,6 +165,7 @@ const emit = defineEmits<{
 
 .case-gallery-body {
   display: grid;
+  flex: none;
   gap: 5px;
   padding: 10px 12px;
 }

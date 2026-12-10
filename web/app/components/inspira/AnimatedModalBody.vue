@@ -126,14 +126,8 @@ onBeforeUnmount(restorePage);
         <Motion
           as="div"
           :initial="{ opacity: 0 }"
-          :animate="{
-            opacity: 1,
-            backdropFilter: 'blur(10px)',
-          }"
-          :exit="{
-            opacity: 0,
-            backdropFilter: 'blur(0px)',
-          }"
+          :animate="{ opacity: 1 }"
+          :exit="{ opacity: 0 }"
           :class="cn(`fixed inset-0 h-full w-full bg-black/50`, props.overlayClass)"
         />
 

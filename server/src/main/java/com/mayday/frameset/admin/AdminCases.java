@@ -19,6 +19,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -140,29 +141,57 @@ class AdminCases {
      */
     @Transactional
     Created create(ImportFiles.Batch input) {
-        var manifest = input.manifest();
-        if (manifest.cases().size() != 1) throw invalid("手动新增一次只保存一件作品");
-        var item = manifest.cases().getFirst();
+        var item = singleCase(input);
         if (!item.externalId().matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
             throw invalid("新增案例编号格式有误");
         }
+        String sourceName = dictionaries.registerSource(input.manifest().source());
+        var saved = saveNewCase(input, item, sourceName, "manual-" + item.externalId(), "manual:" + item.externalId());
+        return new Created(saved.id());
+    }
+
+    @Transactional
+    Created createAndPublishXPost(ImportFiles.Batch input, String username) {
+        var item = singleCase(input);
+        var source = input.manifest().source();
+        if (!source.key().equals("x") && !source.key().equals("twitter")) throw invalid("请选择 X 来源");
+        String postId = XPostPreview.postId(item.sourceUrl());
+        // Serialize saves for the same source before inserting the unique post slug.
+        String sourceName = dictionaries.registerSource(source, true);
+        var saved = saveNewCase(input, item, sourceName, "x-post-" + postId, "x-post:" + postId);
+        if (!saved.status().equals("PUBLISHED")) {
+            transition(List.of(saved.id()), new Decision("publish", null), username);
+        }
+        return new Created(saved.id());
+    }
+
+    private ImportManifest.Item singleCase(ImportFiles.Batch input) {
+        var manifest = input.manifest();
+        if (manifest.cases().size() != 1) throw invalid("手动新增一次只保存一件作品");
+        return manifest.cases().getFirst();
+    }
+
+    private SavedCase saveNewCase(ImportFiles.Batch input, ImportManifest.Item item, String sourceName,
+                                  String slug, String externalId) {
         if (item.prompt().original().isBlank()) throw invalid("请填写提示词原文");
         AdminImports.validatePublicUrl(item.sourceUrl());
         if (item.rights().evidenceUrl() != null) AdminImports.validatePublicUrl(item.rights().evidenceUrl());
 
-        var source = manifest.source();
-        var sourceName = dictionaries.registerSource(source);
+        String sourceKey = input.manifest().source().key();
         long categoryId = dictionaries.categoryForEdit(item.category(), 0);
         Long modelId = item.model() == null ? null : imports.modelId(item.model());
-        String slug = "manual-" + item.externalId();
-        String externalId = "manual:" + item.externalId();
-        int inserted = adminCaseMapper.insertManualCaseIgnore(slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(),
-                source.key(), externalId, item.author(), item.prompt().original(), item.prompt().language(),
-                item.prompt().chinese(), item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
-        var created = adminCaseMapper.lockManualCase(slug, source.key(), externalId, item.promptOnly());
+        boolean inserted = true;
+        try {
+            adminCaseMapper.insertNewCase(slug, item.title(), categoryId, modelId, sourceName, item.sourceUrl(),
+                    sourceKey, externalId, item.author(), item.prompt().original(), item.prompt().language(),
+                    item.prompt().chinese(), item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
+        } catch (DuplicateKeyException duplicate) {
+            // MariaDB can report a no-op upsert as one affected row, just like an insert.
+            inserted = false;
+        }
+        var created = adminCaseMapper.lockManualCase(slug, sourceKey, externalId, item.promptOnly());
         if (created == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "案例编号已被使用");
-        // 仅在首次真正插入记录时初始化标签与图片，避免纯提示词幂等重试意外覆写后续编辑的标签。
-        if (inserted > 0) {
+        if (inserted) {
             imports.replaceTags(created.id(), item.tags());
             imports.saveImages(created.id(), input, item.images());
         }
@@ -344,6 +373,7 @@ class AdminCases {
                  String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName,
                  boolean promptOnly) {}
     record Dictionary(String key, String name) {}
+    record SavedCase(long id, String status) {}
     record Created(long id) {}
     record Deletion(int deleted) {}
     record DeleteSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids) {}

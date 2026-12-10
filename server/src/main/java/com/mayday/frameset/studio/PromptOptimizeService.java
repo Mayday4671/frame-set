@@ -35,8 +35,7 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * AI 角色合成台提示词智能优化服务。
  * <p>读取管理后台「全局配置 → AI 提示词优化」中保存的厂家、接口地址、模型与密钥，
- * 结合当前参考图顺序（支持多模态视觉分析，非视觉模型自动降级纯文本）、画风与神态草稿，
- * 仅在服务端发起上游调用并返回润色后的中文生图提示词，确保密钥绝不暴露给前台。</p>
+ * 结合参考图、素材说明、画风与神态草稿，生成可单独使用的中文生图提示词。</p>
  */
 @Service
 public class PromptOptimizeService {
@@ -54,16 +53,23 @@ public class PromptOptimizeService {
     private static final Pattern CODE_FENCE_PATTERN =
             Pattern.compile("^```(?:[a-zA-Z0-9_-]+)?\\s*\\n([\\s\\S]*?)\\n```$");
 
-    private static final String SYSTEM_PROMPT = """
-            你是专业的 AI 人像与角色合成提示词工程师，负责把用户在「AI 角色合成台」中的草稿提示词润色为高精度、自然、易被图像编辑/生成模型准确执行的中文提示词。
+    private static final Pattern IMAGE_DEPENDENCY = Pattern.compile(
+            "参考图(?!案|样)|示例图|如图所示|(?:见|按)图(?:中|上|\\s*\\d|[一二三四])|原图(?!案|样)|底图|https?://"
+                    + "|(?i:\\b(?:reference|input|source|attached|original)\\s+images?\\b)");
 
-            你必须严格遵守以下规则：
-            1. 严格保留输入中所有「参考图 1 / 参考图 2 / 参考图 3 / 参考图 4」的编号及其对应职责（姿势、人物底图、人像、服装），绝对不要调换、删减或重编参考图序号。
-            2. 如果附带了姿势参考图（火柴人/人偶线稿或动作图），请仔细观察其中的头部十字中轴线朝向与歪头角度、手部触碰脸部或身体的接触点、肩线倾斜、躯干扭转、双腿姿态与景别构图，用清晰具体的中文写出来，确保生图模型按姿势参考图的角度重绘头部与身体，而不会僵硬复制人像原图的头部歪斜。
-            3. 如果附带了主图底图或人像参考图，需强调保持该人物五官辨识度、脸型、发色与肤色自然一致；如果附带了服装参考图，请提炼服装的版型、面料质感、配色、层次与关键配饰细节。
-            4. 严格融合用户指定的画风预设与表情神态，合理补足光影方向、镜头景别、材质细节与自然氛围，让整体指令条理清晰、重点突出、避免啰嗦重复。
-            5. 措辞必须克制、专业、偏向时尚人像与摄影布光表达，避免任何可能误触发上游内容安全审核的敏感词或暴露词汇。
-            6. 只输出优化后的完整中文提示词正文，不要输出任何前言、解释、标题、项目符号说明或 Markdown 代码块标记。""";
+    private static final String SYSTEM_PROMPT = """
+            把用户的草稿和提供的素材写成一份可直接用于文生图的中文提示词。最终生图模型只会收到这段文字，不会收到任何参考图或素材说明。
+            素材编号仅用于理解输入。遇到“按照某张图”或“保留原图细节”一类要求，从实际可见画面或素材说明中提取细节，并改写成对成图的正向描述。正文不得出现参考图编号、图像链接、指向附件的话或要求上传图片的指令。
+
+            描述同一位角色出现在同一幅画面中，将下列要素融合，并按需要分成自然段：
+            - 人像与神态：具体描述可见的脸型轮廓、眉眼和五官比例、肤色与肤质、发型与发色、眼神与表情。使用可画出的外观文字，避免笼统地说保持同一张脸。
+            - 服装与配饰：逐件说明服装的颜色、材质、版型、领口或袖型、内外叠穿、关键纹理与配饰。让衣料、褶皱和垂坠符合人物的动作和光线。
+            - 姿势与构图：写清头部朝向和倾斜、目光、肩线与躯干扭转、重心、手臂及手指的位置和接触点、腿部弯曲及站位，以及相机视角、景别和人物在画面中的位置。人偶线稿只提供空间姿态，描述成图中的完整角色。
+            - 场景、光线与画风：写出背景、环境氛围、光线方向、色调和目标画风。若有主图，描述其中实际要保留的场景、光线与未被其他槽位替换的元素。
+
+            优先遵守用户明确指定的内容、画风和表情。人像素材负责外观，服装素材负责穿搭，姿势素材负责动作和构图；不要把各素材的背景、人物穿搭或动作混用。
+            对没有提供或看不清的细节，使用草稿和素材说明；信息仍不足时可以做符合风格的合理创作，但不要把猜测当成对图片的观察，也不要凭空给出精确角度或来源人物的身份。
+            只输出一份可直接粘贴的完整中文生图提示词正文。用清晰具体的视觉语言，避免空泛形容和重复，不要输出前言、分析过程、Markdown 或多个版本。""";
 
     private static final String TEST_SYSTEM_PROMPT = "你是 API 连通性测试助手，请用最简短的一句话回复。";
 
@@ -108,33 +114,31 @@ public class PromptOptimizeService {
 
         List<PreparedReference> refs = prepareReferences(request.references());
         boolean hasImages = refs.stream().anyMatch(ref -> ref.dataUrl() != null);
-        String userPrompt = buildUserMessage(request, refs);
-
         try {
             if (hasImages) {
+                String userPrompt = buildUserMessage(request, refs, true);
                 UpstreamResponse visionAttempt = sendUpstream(provider, protocol, targetUri, model, apiKey, SYSTEM_PROMPT, userPrompt, refs, true);
                 if (visionAttempt.status() >= 200 && visionAttempt.status() < 300) {
                     String visionText = tryExtractCleanText(protocol, visionAttempt.body());
                     if (visionText != null) {
-                        return new OptimizeResult(visionText, provider, model, true);
+                        return new OptimizeResult(requireStandalonePrompt(visionText), provider, model, true);
                     }
                     log.warn("Prompt optimize vision request returned HTTP {} with empty content for provider={} protocol={} model={} bodySnippet={}, falling back to text-only",
                             visionAttempt.status(), provider, protocol, model, snippetForLog(visionAttempt.body()));
-                    return runTextOnlyFallback(provider, protocol, targetUri, model, apiKey, userPrompt, refs);
-                }
-                // 部分纯文本模型或聚合路由（如 OpenRouter 404）不支持图片输入，自动降级为纯文本优化。
-                if (visionAttempt.status() == 400 || visionAttempt.status() == 404 || visionAttempt.status() == 422) {
+                } else if (visionAttempt.status() == 400 || visionAttempt.status() == 404 || visionAttempt.status() == 422) {
+                    // 部分纯文本模型或聚合路由不支持图片输入，降级为纯文本优化。
                     log.info("Prompt optimize vision request rejected with HTTP {} for provider={} protocol={} model={}, falling back to text-only",
                             visionAttempt.status(), provider, protocol, model);
-                    return runTextOnlyFallback(provider, protocol, targetUri, model, apiKey, userPrompt, refs);
+                } else {
+                    throw mapUpstreamError(visionAttempt.status(), visionAttempt.body());
                 }
-                throw mapUpstreamError(visionAttempt.status(), visionAttempt.body());
             }
 
-            UpstreamResponse response = sendUpstream(provider, protocol, targetUri, model, apiKey, SYSTEM_PROMPT, userPrompt, refs, false);
+            String textPrompt = buildUserMessage(request, refs, false);
+            UpstreamResponse response = sendUpstream(provider, protocol, targetUri, model, apiKey, SYSTEM_PROMPT, textPrompt, refs, false);
             if (response.status() >= 200 && response.status() < 300) {
                 String text = sanitizeOutput(extractText(protocol, response.body()));
-                return new OptimizeResult(text, provider, model, false);
+                return new OptimizeResult(requireStandalonePrompt(text), provider, model, false);
             }
             throw mapUpstreamError(response.status(), response.body());
         } catch (ResponseStatusException ex) {
@@ -253,7 +257,8 @@ public class PromptOptimizeService {
         }
 
         HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        return new UpstreamResponse(response.statusCode(), response.body() == null ? "" : response.body());
+        String responseBody = response.body();
+        return new UpstreamResponse(response.statusCode(), responseBody == null ? "" : responseBody);
     }
 
     private String buildOpenAiPayload(String model, String systemPrompt, String userPrompt, List<PreparedReference> refs, boolean includeImages)
@@ -353,9 +358,9 @@ public class PromptOptimizeService {
         return objectMapper.writeValueAsString(body);
     }
 
-    private String buildUserMessage(OptimizeRequest request, List<PreparedReference> refs) {
+    private String buildUserMessage(OptimizeRequest request, List<PreparedReference> refs, boolean includeImages) {
         StringBuilder sb = new StringBuilder();
-        sb.append("请优化以下 AI 角色合成提示词：\n");
+        sb.append("请将以下内容改写为可以直接文生图的完整角色描述。\n");
         if (request.styleLabel() != null && !request.styleLabel().isBlank()) {
             sb.append("- 目标画风：").append(request.styleLabel().strip()).append('\n');
         }
@@ -363,31 +368,24 @@ public class PromptOptimizeService {
             sb.append("- 表情神态：").append(request.expressionLabel().strip()).append('\n');
         }
         if (!refs.isEmpty()) {
-            sb.append("- 当前参考图顺序（请严格保持序号不变）：\n");
+            sb.append("- 素材分工（编号仅用于区分输入）：\n");
             for (int i = 0; i < refs.size(); i++) {
                 PreparedReference ref = refs.get(i);
                 sb.append("  参考图 ").append(i + 1).append("（").append(ref.roleLabel()).append("）：")
-                        .append(ref.label().isBlank() ? ref.roleLabel() : ref.label()).append('\n');
+                        .append(ref.label().isBlank() ? ref.roleLabel() : ref.label())
+                        .append(includeImages && ref.dataUrl() != null ? "（附有图片）" : "（仅有文字信息）").append('\n');
+                if (!ref.notes().isBlank()) sb.append("    素材说明：").append(ref.notes()).append('\n');
             }
         }
         sb.append("\n当前草稿提示词：\n").append(request.prompt().strip());
         return sb.toString();
     }
 
-    private OptimizeResult runTextOnlyFallback(
-            String provider,
-            String protocol,
-            URI targetUri,
-            String model,
-            String apiKey,
-            String userPrompt,
-            List<PreparedReference> refs) throws IOException, InterruptedException {
-        UpstreamResponse textFallback = sendUpstream(provider, protocol, targetUri, model, apiKey, SYSTEM_PROMPT, userPrompt, refs, false);
-        if (textFallback.status() >= 200 && textFallback.status() < 300) {
-            String text = sanitizeOutput(extractText(protocol, textFallback.body()));
-            return new OptimizeResult(text, provider, model, false);
+    private static String requireStandalonePrompt(String text) {
+        if (IMAGE_DEPENDENCY.matcher(text).find()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI 优化结果仍引用图片，请重试或切换支持视觉的模型。");
         }
-        throw mapUpstreamError(textFallback.status(), textFallback.body());
+        return text;
     }
 
     private String tryExtractCleanText(String protocol, String responseBody) {
@@ -598,6 +596,7 @@ public class PromptOptimizeService {
             if (input == null) continue;
             String role = input.role() == null ? "reference" : input.role().strip().toLowerCase(Locale.ROOT);
             String label = input.label() == null ? "" : input.label().strip();
+            String notes = input.notes() == null ? "" : input.notes().strip();
             String dataUrl = null;
             String mimeType = null;
             String base64Data = null;
@@ -614,7 +613,7 @@ public class PromptOptimizeService {
                     }
                 }
             }
-            result.add(new PreparedReference(role, roleLabel(role), label, dataUrl, mimeType, base64Data));
+            result.add(new PreparedReference(role, roleLabel(role), label, notes, dataUrl, mimeType, base64Data));
         }
         return List.copyOf(result);
     }
@@ -767,6 +766,7 @@ public class PromptOptimizeService {
             String role,
             String roleLabel,
             String label,
+            String notes,
             String dataUrl,
             String mimeType,
             String base64Data) {}
@@ -782,7 +782,8 @@ public class PromptOptimizeService {
     public record ReferenceInput(
             String role,
             String label,
-            String dataUrl) {}
+            String dataUrl,
+            String notes) {}
 
     /** 优化结果响应体 */
     public record OptimizeResult(

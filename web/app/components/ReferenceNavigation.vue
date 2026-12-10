@@ -6,7 +6,8 @@ const links = referenceLibraries.map(item => ({ to: '/references/' + item.key, l
 <template>
   <div class="reference-toolbar">
     <nav aria-label="参考图库" class="reference-mobile-nav">
-      <UiButton v-for="link in links" :key="link.to" :to="link.to" size="sm"
+      <UiButton v-for="link in links" :key="link.to"
+                :to="{ path: link.to, query: route.query.studio === 'admin' ? { studio: 'admin' } : undefined }" size="sm"
                 :variant="route.path === link.to ? 'secondary' : 'ghost'"
                 :aria-current="route.path === link.to ? 'page' : undefined">
         {{ link.label }}

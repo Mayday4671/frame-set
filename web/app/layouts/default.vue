@@ -68,6 +68,7 @@ const referencePage = computed(() => route.path === '/references' || route.path.
 const referenceLibraryPage = computed(() => referenceLibraries.some(library => route.path === '/references/' + library.key))
 const settingsPage = computed(() => settingsLinks.some(entry => route.path === entry.to))
 const studioPage = computed(() => route.path === referenceStudioLink.to)
+const returnToAdminStudio = computed(() => referenceLibraryPage.value && route.query.studio === 'admin')
 const currentPage = computed(() => {
   if (galleryPage.value) return primaryLinks[0]!.label
   if (promptPage.value) return '纯提示词'
@@ -137,9 +138,11 @@ async function pickRandom() {
                     :disabled="generating" :aria-busy="randomizing" @click="pickRandom">
             <Shuffle :class="{ 'animate-spin': randomizing }" aria-hidden="true" /><span class="site-action-label">随机搭配</span>
           </UiButton>
-          <UiButton v-if="!studioPage" :to="referenceStudioLink.to" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
-                    :aria-label="referenceStudioLink.label + (recipeCount ? `（已选 ${recipeCount}/3）` : '')" :title="referenceStudioLink.label">
-            <Sparkles aria-hidden="true" /><span class="site-action-label">AI 合成台</span>
+          <UiButton v-if="!studioPage" :to="returnToAdminStudio ? '/admin/studio' : referenceStudioLink.to"
+                    size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
+                    :aria-label="returnToAdminStudio ? '返回后台合成台' : referenceStudioLink.label + (recipeCount ? `（已选 ${recipeCount}/3）` : '')"
+                    :title="returnToAdminStudio ? '返回后台合成台' : referenceStudioLink.label">
+            <Sparkles aria-hidden="true" /><span class="site-action-label">{{ returnToAdminStudio ? '返回后台合成台' : 'AI 合成台' }}</span>
             <span v-if="recipeCount" class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-foreground/20 px-1 text-[10px] font-semibold tabular-nums leading-none">{{ recipeCount }}/3</span>
           </UiButton>
           <UiButton type="button" variant="outline" size="icon" class="size-8 min-[821px]:hidden"

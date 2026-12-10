@@ -1,10 +1,11 @@
-import { isHostedReferenceImage } from '#shared/utils/imageProviders'
+import { referenceImageBlob } from '~/utils/imageApi'
 import type { StudioReferenceRole } from '~/utils/imageGeneration'
 
 export interface PromptOptimizeReference {
   role: StudioReferenceRole
   label: string
   url: string
+  notes?: string
 }
 
 export interface PromptOptimizeResponse {
@@ -21,27 +22,10 @@ const JPEG_QUALITY = 0.78
  * 将本地 Data URL 或托管参考图拉取并压缩为 512px JPEG Data URL，
  * 使后端多模态提示词优化模型能够直观看到姿势线稿十字中轴、服饰质感与底图光影，同时保持请求体轻巧。
  */
-async function compressReferenceToDataUrl(url: string, signal?: AbortSignal): Promise<string | undefined> {
+async function compressReferenceToDataUrl(url: string, signal: AbortSignal): Promise<string | undefined> {
   if (!import.meta.client) return undefined
   try {
-    let sourceBlob: Blob
-    if (url.startsWith('data:')) {
-      sourceBlob = await fetch(url, { signal }).then(res => res.blob())
-    } else {
-      let fetchUrl = url
-      try {
-        const parsed = new URL(url, window.location.origin)
-        if (isHostedReferenceImage(parsed)) {
-          fetchUrl = `/api/studio/reference-image?url=${encodeURIComponent(parsed.href)}`
-        }
-      } catch {
-        // 回退按原地址尝试加载
-      }
-      const response = await fetch(fetchUrl, { signal })
-      if (!response.ok) return undefined
-      sourceBlob = await response.blob()
-    }
-
+    const sourceBlob = await referenceImageBlob(url, signal)
     const bitmap = await createImageBitmap(sourceBlob)
     try {
       const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height, 1))
@@ -66,19 +50,20 @@ async function compressReferenceToDataUrl(url: string, signal?: AbortSignal): Pr
 
 /**
  * 调用后端受管 AI 提示词优化接口（POST /api/v1/studio/optimize-prompt），
- * 由服务端使用管理员配置的厂家、模型与密钥完成提示词润色。
+ * 由服务端使用管理员配置的模型生成可直接用于文生图的提示词。
  */
 export async function optimizeStudioPrompt(params: {
   prompt: string
   styleLabel: string
   expressionLabel: string
   references: PromptOptimizeReference[]
-  signal?: AbortSignal
+  signal: AbortSignal
 }): Promise<PromptOptimizeResponse> {
   const preparedRefs = await Promise.all(
     params.references.slice(0, 4).map(async (ref) => ({
       role: ref.role,
-      label: ref.label,
+      label: ref.label.slice(0, 160),
+      notes: ref.notes?.slice(0, 2000),
       dataUrl: await compressReferenceToDataUrl(ref.url, params.signal),
     })),
   )

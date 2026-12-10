@@ -3,7 +3,7 @@ import { Bookmark, Check, Plus } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 
-const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[] }>()
+const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[]; compact?: boolean }>()
 defineEmits<{ preview: [ReferenceImage]; pick: [ReferenceImage] }>()
 const { slots } = useReferenceRecipe()
 const { isFavorited, ready: favReady, busy: favBusy, problem: favProblem, toggleReference } = useReferenceFavorites()
@@ -43,7 +43,7 @@ const tags = computed(() => props.item.library === 'costume'
 
 <template>
   <UiCard as="article" class="reference-card" :data-library="item.library">
-    <InspiraGlowBorder class="reference-card-glow" :border-radius="12" :border-width="1.5" :duration="3" randomize />
+    <InspiraGlowBorder v-if="!compact" class="reference-card-glow" :border-radius="12" :border-width="1.5" :duration="3" randomize />
     <div class="reference-card-media">
       <button type="button" class="reference-card-image" :aria-label="'查看 ' + item.title" @click="$emit('preview', current)">
         <img :src="current.thumbnailUrl || current.url" :alt="current.alt || item.title"
@@ -72,7 +72,12 @@ const tags = computed(() => props.item.library === 'costume'
     <div class="reference-card-body">
       <button type="button" class="reference-card-title" @click="$emit('preview', current)">{{ item.title }}</button>
       <p class="reference-card-meta">{{ meta }}</p>
-      <div v-if="related.length > 1" class="reference-card-angles" role="group" :aria-label="item.title + '的视角'">
+      <button v-if="compact && related.length > 1" type="button"
+              class="w-fit text-xs text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+              :aria-label="'切换视角 ' + item.title" @click="$emit('preview', current)">
+        {{ related.length }} 个视角
+      </button>
+      <div v-else-if="related.length > 1" class="reference-card-angles" role="group" :aria-label="item.title + '的视角'">
         <UiButton v-for="(option, index) in related" :key="index" type="button" variant="ghost" size="sm"
                   :aria-label="referenceImageLabel(option)" :aria-pressed="option === current" @click="pickedImage = option">
           <img :src="option.thumbnailUrl || option.url" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">

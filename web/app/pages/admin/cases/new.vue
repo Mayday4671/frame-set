@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Link2, Plus, Upload } from '@lucide/vue'
+import { Plus, Upload } from '@lucide/vue'
 import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseFields, AdminOption, AdminPrompt } from '~/types/admin'
 
 /**
  * 后台手动新增案例与纯提示词弹窗页（/admin/cases/new 与 /admin/prompts/new 共用）。
- * 支持 X/Twitter 帖子链接一键解析预填、本地图片或远程 HTTPS 直链校验及逐图独立提示词录入。
+ * 支持本地图片或远程 HTTPS 直链校验及逐图独立提示词录入。
  */
 definePageMeta({
   layout: 'admin',
@@ -33,30 +33,10 @@ interface ImageInput extends AdminCaseImageSource {
   prompt: AdminPrompt | null
 }
 
-/** 后端解析 X/Twitter 帖子链接返回的预填数据结构 */
-interface XPostPreview {
-  /** 建议标题 */
-  title: string
-  /** 作者名称或句柄 */
-  author: string
-  /** 规范化后的原始帖子链接 */
-  sourceUrl: string
-  /** 提取出的提示词正文 */
-  prompt: string
-  /** 识别出的正文语言代码 */
-  language: string
-  /** 是否命中了显式提示词标记 */
-  promptMarked: boolean
-  /** 帖子附带的远程图片直链列表 */
-  images: string[]
-}
-
-const xDefaultTagKeys = ['gpt-image2-5', 'gpt-image']
 const route = useRoute()
 const promptModule = computed(() => route.path.startsWith('/admin/prompts/'))
 const listQuery = computed(() => ({ ...route.query, kind: undefined }))
 const { mutate } = useAdminAuth()
-const request = useRequestFetch()
 const { add: notify } = useToastManager()
 const { read: readImageLink, reset: resetImageLink } = useAdminCaseImageSize()
 const editor = useTemplateRef('editor')
@@ -65,29 +45,25 @@ const open = ref(true)
 const dialogReady = ref(false)
 onMounted(() => { dialogReady.value = true })
 const busy = ref(false)
-const postLink = ref('')
-const readingPost = ref(false)
-const promptOnly = ref(promptModule.value)
+const promptOnly = promptModule
 const editorTitle = computed(() => promptOnly.value ? '新增纯提示词' : '新增案例')
 useSeoMeta({ title: () => editorTitle.value, robots: 'noindex' })
 const sourceKey = ref('manual')
 const manualSource = { key: 'manual', name: '手动录入' }
 const { data: categories, error: categoryError, refresh: retryCategories } = useAdminRead<AdminOption[]>('/api/admin/categories')
-const { data: sources, refresh: refreshSources } = useAdminRead<AdminOption[]>('/api/admin/case-sources')
+const { data: sources } = useAdminRead<AdminOption[]>('/api/admin/case-sources')
 const categoryOptions = computed(() => (categories.value ?? []).map(item => ({ value: item.key, label: item.name })))
 const sourceOptions = computed(() => {
   const items = sources.value ?? []
   return (items.some(item => item.key === manualSource.key) ? items : [manualSource, ...items])
     .map(item => ({ value: item.key, label: item.name }))
 })
-const xSource = computed(() => sourceOptions.value.find(option => option.value === 'x' || option.value === 'twitter'))
 const values = reactive<AdminCaseFields>({
   title: '', author: '', sourceUrl: '', category: '', model: { key: '', name: '' },
   rights: { license: '', evidenceUrl: '' }, prompt: { original: '', language: 'zh-CN', chinese: null }, tags: [],
 })
 let nextImageId = 1
 let requestId: string | undefined
-let suggestedTitle: string | undefined
 /** 创建一条空白图片表单项 */
 function blankImage(): ImageInput {
   return { id: nextImageId++, file: null, thumbnail: null, url: '', width: '', height: '', alt: '', prompt: null, reading: false, error: '' }
@@ -96,100 +72,6 @@ const images = reactive([blankImage()])
 const activeImageTab = ref('1')
 const imageTabs = computed(() => images.map(image => ({ key: String(image.id), src: previewUrl(image) })))
 const readingImage = computed(() => !promptOnly.value && images.some(image => image.reading))
-
-/** 调用后端解析 X/Twitter 帖子链接，并将标题、作者、提示词、默认标签与图片预填到当前表单 */
-async function prefillFromPost() {
-  const link = postLink.value.trim()
-  if (!link || readingPost.value || busy.value) return
-  readingPost.value = true
-  try {
-    const [post, tags] = await Promise.all([
-      request<XPostPreview>('/api/admin/cases/x-post-preview', { query: { url: link }, retry: 0 }),
-      request<AdminOption[]>('/api/admin/case-tags', { query: { q: 'GPT Image' }, retry: 0 }).catch(() => []),
-    ])
-    if (!open.value) return
-    await Promise.allSettled([
-      !xSource.value ? refreshSources() : undefined,
-      !values.category && !categoryOptions.value.length ? retryCategories() : undefined,
-    ])
-    if (!open.value) return
-    // Keep a draft's text and images together with its original attribution.
-    const existingLink = values.sourceUrl.trim()
-    if (existingLink && existingLink !== post.sourceUrl && existingLink !== link) {
-      notify({
-        status: 'error',
-        title: '无法覆盖现有来源',
-        description: '这份表单已有其他来源链接。请清空该链接，或在新的表单中抓取此帖子。',
-        duration: 5000,
-      })
-      return
-    }
-    const source = xSource.value
-    if (source) sourceKey.value = source.value
-    values.sourceUrl = post.sourceUrl
-    if (!values.title.trim() || values.title === suggestedTitle) {
-      values.title = post.title
-      suggestedTitle = post.title
-    }
-    if (!values.author.trim()) values.author = post.author
-    if (!values.prompt.original.trim() && post.prompt) {
-      values.prompt.original = post.prompt
-      values.prompt.language = post.language
-    }
-    if (!values.category) {
-      values.category = suggestXPostCategory(categoryOptions.value, post.title, post.prompt)
-    }
-    for (const key of xDefaultTagKeys) {
-      const tag = tags.find(option => option.key === key)
-      if (tag && values.tags.length < 16 && !values.tags.some(option => option.key === key)) values.tags.push(tag)
-    }
-
-    if (post.prompt && !post.images.length && !images.some(image => image.file || image.url.trim())) {
-      promptOnly.value = true
-    }
-    const added = promptOnly.value ? 0 : fillPostImages(post.images)
-    const summary: string[] = []
-    if (added) summary.push(`已添加 ${added} 张图片。`)
-    else if (promptOnly.value) summary.push('已按纯提示词录入。')
-    else if (!post.images.length) summary.push('帖子没有可导入的照片，可在「图片」中手动添加。')
-    if (!post.prompt) summary.push('帖子没有正文，请补充提示词。')
-    else if (!post.promptMarked) summary.push('请确认帖子正文是否适合作为提示词。')
-    if (!source) summary.push('字典中没有启用的 X 来源，请核对来源。')
-    if (!values.category && !categoryOptions.value.length) summary.push('分类暂时无法加载，请重试。')
-    notify({
-      status: 'success',
-      title: '已填充帖子资料',
-      description: summary.join('') || undefined,
-      duration: 5000,
-    })
-  } catch (error) {
-    const status = adminRequestStatus(error)
-    const message = status === 404 ? '这条帖子暂时无法公开读取，请检查链接。'
-      : status === 429 ? '抓取请求过多，请稍后再试。'
-      : adminErrorMessage(error, '暂时无法读取 X 帖子，请稍后重试。')
-    notify({ status: 'error', title: '抓取失败', description: message, duration: 5500 })
-  } finally {
-    readingPost.value = false
-  }
-}
-
-/** 将抓取到的帖子图片直链填充到空闲图片槽位（最多 8 张）并异步探测宽高 */
-function fillPostImages(urls: string[]) {
-  let added = 0
-  for (const url of urls) {
-    if (images.some(image => image.url.trim() === url)) continue
-    let image = images.find(item => !item.file && !item.url.trim() && !item.alt.trim() && !item.prompt && !item.reading)
-    if (!image) {
-      if (images.length >= 8) break
-      images.push(blankImage())
-      image = images.at(-1)!
-    }
-    image.url = url
-    void readImageLink(image)
-    added++
-  }
-  return added
-}
 
 /** 计算图片标签缩略图预览地址（优先本地 Blob，其次已验宽高的远程直链） */
 function previewUrl(image: ImageInput) {
@@ -279,7 +161,7 @@ function close(value: boolean) {
 
 /** 校验必填项与图片尺寸，打包 manifest.json 与本地文件并提交新建草稿 */
 async function save() {
-  if (busy.value || readingPost.value || readingImage.value) return
+  if (busy.value || readingImage.value) return
   if (!values.category) {
     notify({ status: 'error', title: '请完善必填项', description: '请选择分类。', duration: 4500 })
     return
@@ -354,18 +236,6 @@ async function save() {
 <template>
   <UiDialog v-if="dialogReady" :open="open" :title="editorTitle" panel-class="admin-case-dialog admin-case-dialog-editor"
             :close-on-outside="false" :close-on-esc="!busy" wide @update:open="close">
-    <UiCard as="form" class="mb-3 space-y-2 p-3 sm:px-5" @submit.prevent="prefillFromPost">
-      <ShadcnLabel :for="`${formId}-x-post`" class="text-sm font-medium">从 X 帖子填充</ShadcnLabel>
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="min-w-48 flex-1">
-          <UiInput :id="`${formId}-x-post`" v-model="postLink" type="url" class="h-8" placeholder="https://x.com/…/status/…"
-                   maxlength="2048" :disabled="readingPost || busy" />
-        </div>
-        <UiButton type="submit" variant="outline" size="sm" :disabled="!postLink.trim() || readingPost || busy">
-          <Link2 aria-hidden="true" /> {{ readingPost ? '正在抓取…' : '抓取并填充' }}
-        </UiButton>
-      </div>
-    </UiCard>
     <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" :title="editorTitle" :prompt-only="promptOnly"
                          :values="values" :categories="categoryOptions" @save="save">
       <template #source>
@@ -426,7 +296,7 @@ async function save() {
     </AdminCaseEditorForm>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>
-      <UiButton type="submit" :form="formId" :disabled="busy || readingPost || readingImage || !categoryOptions.length">
+      <UiButton type="submit" :form="formId" :disabled="busy || readingImage || !categoryOptions.length">
         {{ busy ? '正在保存…' : '保存草稿' }}
       </UiButton>
     </template>

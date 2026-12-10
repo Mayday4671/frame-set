@@ -143,6 +143,12 @@ class AdminCatalogController {
         return xPosts.read(url);
     }
 
+    /** 保存并上架抓取自 X 的单件作品。 */
+    @PostMapping(value = "/cases/x-post", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    AdminCases.Created publishXPost(@RequestPart("manifest") MultipartFile manifest, Principal user) {
+        return cases.createAndPublishXPost(files.read(manifest, null, true), user.getName());
+    }
+
     /**
      * 获取单件案例的完整后台编辑与审核详情。
      */

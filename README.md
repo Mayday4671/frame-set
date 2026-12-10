@@ -54,6 +54,8 @@ FRAMESET_GOOGLE_REDIRECT_URI=http://127.0.0.1:3100/api/account/oauth2/callback/g
 
 后台令牌通过 `HttpOnly` Cookie 传递，刷新、退出和其他写请求继续校验 CSRF Token。使用 HTTPS 时可设 `FRAMESET_SESSION_COOKIE_SECURE=true`，使认证 Cookie 仅随 HTTPS 传输。
 
+后台角色合成台的服务商地址、模型和 API Key 可在「全局配置 → 后台 AI 生图」保存。服务器需设置 `FRAMESET_STUDIO_ENCRYPTION_KEY` 为独立的 32 字节密钥（Base64 编码），部署及重启时沿用同一值。密钥以 AES-256-GCM 加密入库，后台生成由服务端携带密钥。
+
 ## 导入和发布
 
 按 [Muse 数据交付格式](docs/catalog-import-format.md) 准备 `manifest.json`，使用本地图片时另附图片文件。在「素材导入」校验、预览并导入后，到「案例管理」检查原图、提示词、来源和授权依据。缺少授权的远程图片案例先进入草稿，补齐授权后再送审。通过审核后作品会出现在公开图库，已发布的作品可从案例管理下架。前台提交的问题可以在「问题反馈」查看并处理。

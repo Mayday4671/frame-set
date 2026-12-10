@@ -11,16 +11,21 @@ const props = defineProps<{
   size?: 'sm' | 'default'
   appearance?: 'filter'
   class?: string
+  lazyOptions?: boolean
 }>()
+const optionsMounted = ref(false)
+const selectedLabel = computed(() => props.options.find(option => option.value === model.value)?.label ?? props.placeholder)
 </script>
 
 <template>
-  <ShadcnSelect v-model="model">
+  <ShadcnSelect v-model="model" @update:open="value => { if (lazyOptions && value) optionsMounted = true }">
     <ShadcnSelectTrigger :id="id" :aria-label="label" :size="size"
+                         @focus="lazyOptions && (optionsMounted = true)"
                          :class="cn('min-w-0 bg-background font-medium dark:bg-background', appearance === 'filter' && 'ui-filter-select', props.class)">
-      <ShadcnSelectValue :placeholder="placeholder" />
+      <ShadcnSelectValue v-if="lazyOptions" :placeholder="placeholder">{{ selectedLabel }}</ShadcnSelectValue>
+      <ShadcnSelectValue v-else :placeholder="placeholder" />
     </ShadcnSelectTrigger>
-    <ShadcnSelectContent :class="cn('z-[100]', appearance === 'filter' && 'ui-filter-select-menu')"
+    <ShadcnSelectContent v-if="!lazyOptions || optionsMounted" :class="cn('z-[100]', appearance === 'filter' && 'ui-filter-select-menu')"
                          :side-offset="appearance === 'filter' ? 5 : 2" :portal-to="portalTo">
       <ShadcnSelectItem v-for="option in options" :key="option.value" :value="option.value"
                         class="cursor-pointer focus:bg-muted data-[highlighted]:bg-muted">

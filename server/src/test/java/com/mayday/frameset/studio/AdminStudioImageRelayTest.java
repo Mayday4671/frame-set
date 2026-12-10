@@ -1,0 +1,78 @@
+package com.mayday.frameset.studio;
+
+import java.nio.charset.StandardCharsets;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mayday.frameset.setting.StudioImageSettings;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class AdminStudioImageRelayTest {
+    @Test
+    @SuppressWarnings("unchecked")
+    void addsStoredKeyOnServerAndRejectsAResponseEchoingIt() throws Exception {
+        String key = "fixture-studio-secret";
+        String endpoint = "https://api.openai.com/v1";
+        String body = "fixture multipart body";
+        var settings = mock(StudioImageSettings.class);
+        when(settings.get("openai")).thenReturn(new StudioImageSettings.Credential("openai", endpoint, "example-model", key));
+        var relay = new AdminStudioImageRelay(new ObjectMapper(), settings);
+        var client = mock(CloseableHttpClient.class);
+        ((CloseableHttpClient) ReflectionTestUtils.getField(relay, "officialClient")).close();
+        ReflectionTestUtils.setField(relay, "officialClient", client);
+        try {
+            var responseBody = new String[] {"{\"data\":[{\"b64_json\":\"example\"}]}"};
+            when(client.execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class))).thenAnswer(invocation -> {
+                ClassicHttpRequest outgoing = invocation.getArgument(0);
+                assertEquals(endpoint + "/images/edits", outgoing.getUri().toString());
+                assertEquals("Bearer " + key, outgoing.getFirstHeader("Authorization").getValue());
+                assertEquals("multipart/form-data; boundary=fixture", outgoing.getEntity().getContentType());
+                assertEquals(body, new String(outgoing.getEntity().getContent().readAllBytes(), StandardCharsets.UTF_8));
+                var response = new BasicClassicHttpResponse(200);
+                response.setEntity(new StringEntity(responseBody[0], ContentType.APPLICATION_JSON));
+                HttpClientResponseHandler<JsonNode> handler = invocation.getArgument(1);
+                return handler.handleResponse(response);
+            });
+            var incoming = new MockHttpServletRequest();
+            incoming.setContent(body.getBytes(StandardCharsets.UTF_8));
+            var payload = relay.relay("openai", endpoint + "/images/edits", "POST", "multipart/form-data; boundary=fixture", incoming);
+            assertEquals("example", payload.path("data").path(0).path("b64_json").asText());
+
+            responseBody[0] = "{\"debug\":\"" + key + "\"}";
+            var replay = new MockHttpServletRequest();
+            replay.setContent(body.getBytes(StandardCharsets.UTF_8));
+            var error = assertThrows(ResponseStatusException.class,
+                    () -> relay.relay("openai", endpoint + "/images/edits", "POST", "multipart/form-data; boundary=fixture", replay));
+            assertEquals(HttpStatus.BAD_GATEWAY, error.getStatusCode());
+        } finally {
+            relay.close();
+        }
+    }
+
+    @Test
+    void bindsEachRequestToTheSavedEndpointAndOperation() {
+        String endpoint = "https://example.com/service/v1";
+        assertEquals(endpoint + "/images/edits",
+                AdminStudioImageRelay.permittedTarget("openai", endpoint, endpoint + "/images/edits", "POST").toString());
+        assertThrows(ResponseStatusException.class, () -> AdminStudioImageRelay.permittedTarget(
+                "openai", endpoint, "https://another.example/images/edits", "POST"));
+        assertThrows(ResponseStatusException.class, () -> AdminStudioImageRelay.permittedTarget(
+                "openai", endpoint, endpoint + "/account", "GET"));
+    }
+}
