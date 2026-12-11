@@ -43,7 +43,7 @@ import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
  * - 右侧为成图主舞台，支持流光生成态、交互式空态引导、会话历史对比与高清缩放预览。
  */
 const props = defineProps<{ admin?: boolean }>()
-defineSlots<{ 'result-actions'?: (props: { result: StudioGeneratedImage }) => unknown }>()
+defineSlots<{ 'result-actions'?: (props: { result: StudioGeneratedImage; optimizingPrompt: boolean }) => unknown }>()
 const {
   slots, baseImage, itemCache, remember, safe, pendingCustomPrompt,
   add: pickSlot, setLocalSlot, setBaseImage, setSafe, remove, clear: clearSlots, applySavedRecipe, randomizing, randomize,
@@ -480,9 +480,10 @@ const selectionKey = computed(() => JSON.stringify({
   base: baseImage.value ? `${baseImage.value.name}:${baseImage.value.dataUrl.length}` : null,
   slots: studioLibraries.map(library => {
     const slot = slots.value[library.key]
-    return slot ? { id: slot.id, local: Boolean(slot.local) } : null
+    return slot ? { id: slot.id, imageUrl: slot.local ? null : slot.imageUrl } : null
   }),
 }))
+const recipeKey = computed(() => JSON.stringify([selectionKey.value, style.value.value, expression.value.value]))
 const custom = ref<{ text: string; selection: string }>()
 const customNeedsReview = computed(() => Boolean(custom.value && custom.value.selection !== selectionKey.value))
 watch(customNeedsReview, (needs, previous) => {
@@ -768,6 +769,11 @@ async function optimizePrompt() {
   const styleLabel = style.value.label
   const expressionLabel = expression.value.label
   const ordered = orderStudioReferences(selected.value, baseImage.value, expression.value)
+  const currentResult = props.admin ? generated.value : undefined
+  const targetResult = currentResult && (currentResult.recipeKey
+    ? currentResult.recipeKey === recipeKey.value
+    : (currentResult.optimizedPrompt ?? currentResult.prompt) === draft)
+    ? currentResult : undefined
   if (!publicSettings.value.promptOptimizeEnabled) {
     await refreshPublicSettings()
   }
@@ -807,6 +813,11 @@ async function optimizePrompt() {
     if (signal.aborted) return
     custom.value = { text: result.optimizedPrompt, selection: optimizedSelection }
     promptOptimized.value = true
+    if (targetResult) {
+      history.value = history.value.map(entry => entry.requestId === targetResult.requestId
+        ? { ...entry, optimizedPrompt: result.optimizedPrompt }
+        : entry)
+    }
     notify({
       status: 'success',
       title: 'AI 提示词优化完成',
@@ -922,6 +933,7 @@ async function generate() {
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)])
   const label = imageProviders[config.provider].label + (model ? ' · ' + model : '')
   const currentStyleLabel = style.value.label
+  const generationRecipeKey = recipeKey.value
   generationRequest = controller
   generating.value = true
   elapsedSeconds.value = 0
@@ -950,6 +962,7 @@ async function generate() {
         styleLabel: currentStyleLabel,
         model,
         prompt: requestPrompt,
+        recipeKey: generationRecipeKey,
       }
       history.value = [entry, ...history.value].slice(0, 8)
       activeHistoryId.value = entry.id
@@ -1381,7 +1394,7 @@ function downloadGenerated() {
             </template>
           </div>
           <div v-if="generated" class="flex flex-wrap items-center gap-1.5">
-            <slot name="result-actions" :result="generated" />
+            <slot name="result-actions" :result="generated" :optimizing-prompt="optimizingPrompt" />
             <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1 px-2.5" @click="previewOpen = true">
               <Maximize2 class="size-3.5" aria-hidden="true" /> 放大
             </UiButton>

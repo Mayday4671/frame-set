@@ -15,4 +15,6 @@ export interface StudioGeneratedImage extends GeneratedRoleImage {
   styleLabel: string
   model: string
   prompt: string
+  recipeKey?: string
+  optimizedPrompt?: string
 }

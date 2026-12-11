@@ -7,8 +7,8 @@ onMounted(sync)
 
 <template>
   <CharacterStudio admin>
-    <template #result-actions="{ result }">
-      <AdminStudioCaseSave :entry="result" />
+    <template #result-actions="{ result, optimizingPrompt }">
+      <AdminStudioCaseSave :entry="result" :optimizing-prompt="optimizingPrompt" />
     </template>
   </CharacterStudio>
 </template>

@@ -4,7 +4,7 @@ import { useToastManager } from 'reka-ui'
 import type { AdminOption } from '~/types/admin'
 import type { StudioGeneratedImage } from '~/types/studio'
 
-const props = defineProps<{ entry: StudioGeneratedImage }>()
+const props = defineProps<{ entry: StudioGeneratedImage; optimizingPrompt: boolean }>()
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 const { data: categories, refresh: refreshCategories, error: categoryError } = useAdminRead<AdminOption[]>('/api/admin/categories')
@@ -16,6 +16,7 @@ const busy = ref(false)
 const target = shallowRef<StudioGeneratedImage>()
 const title = ref('')
 const category = ref('')
+const casePrompt = ref('')
 const imageFile = shallowRef<File>()
 const needsFile = ref(false)
 const errorMessage = ref('')
@@ -33,6 +34,7 @@ onBeforeUnmount(() => request?.abort())
 
 function start() {
   target.value = props.entry
+  casePrompt.value = props.entry.optimizedPrompt ?? props.entry.prompt
   title.value = `AI 角色合成 · ${props.entry.createdAt}`
   setDefaultCategory()
   errorMessage.value = ''
@@ -107,13 +109,14 @@ async function save() {
   const entry = target.value
   const name = title.value.trim()
   const chosenCategory = category.value
-  if (busy.value || !entry || !name || !chosenCategory) return
+  const prompt = casePrompt.value.trim()
+  if (busy.value || !entry || !name || !chosenCategory || !prompt) return
   busy.value = true
   errorMessage.value = ''
   const controller = new AbortController()
   request = controller
   try {
-    if (new TextEncoder().encode(entry.prompt).length > 65_535) throw new Error('本次提示词超过案例库的存储上限。')
+    if (new TextEncoder().encode(prompt).length > 65_535) throw new Error('提示词超过案例库的存储上限。')
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])
     const image = await prepareImage(await readResult(entry, signal))
     signal.throwIfAborted()
@@ -121,7 +124,7 @@ async function save() {
     const modelKey = modelName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '') || 'ai-studio'
     const extension = image.blob.type === 'image/png' ? 'png' : 'jpg'
     const file = `role-image.${extension}`
-    const language = /\p{Script=Han}/u.test(entry.prompt) ? 'zh-CN' : /[a-z]/i.test(entry.prompt) ? 'en' : 'und'
+    const language = /\p{Script=Han}/u.test(prompt) ? 'zh-CN' : /[a-z]/i.test(prompt) ? 'en' : 'und'
     const manifest = {
       version: 1,
       source: { key: 'ai-studio', name: referenceStudioLink.label },
@@ -132,7 +135,7 @@ async function save() {
         category: chosenCategory,
         model: { key: modelKey, name: modelName },
         rights: {}, tags: [],
-        prompt: { original: entry.prompt, language },
+        prompt: { original: prompt, language },
         images: [{ file, alt: name, width: image.width, height: image.height }],
       }],
     }
@@ -158,11 +161,11 @@ async function save() {
 
 <template>
   <UiButton v-if="caseId" :to="`/admin/cases/${caseId}`" size="sm" variant="outline">查看案例</UiButton>
-  <UiButton v-else type="button" size="sm" :disabled="!entry.prompt" aria-haspopup="dialog" @click="start">
+  <UiButton v-else type="button" size="sm" :disabled="optimizingPrompt || !entry.prompt" aria-haspopup="dialog" @click="start">
     <Save aria-hidden="true" /> 保存到案例库
   </UiButton>
 
-  <UiDialog :open="open" title="保存到案例库" description="把成图和本次生成用的提示词保存为案例草稿。"
+  <UiDialog :open="open" title="保存到案例库" description="将成图和下方提示词保存为案例草稿。"
             panel-class="admin-studio-save-dialog" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
     <form v-if="target" :id="formId" class="mt-4 grid gap-3 pb-1" @submit.prevent="save">
       <div class="flex items-center gap-3">
@@ -178,6 +181,9 @@ async function save() {
                   portal-to=".admin-studio-save-dialog" class="w-full" :disabled="busy" />
         <UiButton v-if="categoryError" type="button" size="sm" variant="outline" @click="refreshCategories()">重新加载分类</UiButton>
       </div>
+      <ShadcnLabel class="grid gap-1.5">案例提示词
+        <UiTextarea v-model="casePrompt" rows="4" required :disabled="busy" />
+      </ShadcnLabel>
       <ShadcnLabel v-if="needsFile" class="grid gap-1.5">选择下载的原图
         <UiInput type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" required @change="chooseFile" />
       </ShadcnLabel>
@@ -185,7 +191,7 @@ async function save() {
     </form>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>
-      <UiButton type="submit" :form="formId" :disabled="busy || !title.trim() || !category || (needsFile && !imageFile)">
+      <UiButton type="submit" :form="formId" :disabled="busy || !title.trim() || !category || !casePrompt.trim() || (needsFile && !imageFile)">
         {{ busy ? '正在保存…' : '保存草稿' }}
       </UiButton>
     </template>
