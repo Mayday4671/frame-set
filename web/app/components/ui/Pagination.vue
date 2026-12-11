@@ -4,7 +4,7 @@ import { useResizeObserver } from '@vueuse/core'
 
 const props = withDefaults(defineProps<{
   page: number; pageSize: number; total: number; busy?: boolean; pageSizes?: number[]
-  autoFit?: boolean; fitPaused?: boolean; maxPageSize?: number; label?: string
+  autoFit?: boolean; fitPaused?: boolean; fillRows?: boolean; maxPageSize?: number; label?: string
 }>(), {
   pageSizes: () => [10, 20],
   autoFit: undefined,
@@ -23,17 +23,23 @@ function fitPage() {
   const adjacent = footer.value?.previousElementSibling
   tableArea.value = adjacent instanceof HTMLElement && adjacent.classList.contains('ui-table-scroll') ? adjacent : undefined
   const area = tableArea.value
-  const rows = area?.querySelectorAll('tbody > tr')
+  const table = area?.querySelector('table')
+  const rows = table?.querySelectorAll('tbody > tr')
   if (!area || !rows?.length || !area.clientHeight) return
-  const header = area.querySelector('thead')?.getBoundingClientRect().height ?? 0
+  // Measure the intrinsic row heights before the table distributes its spare space.
+  const savedHeight = props.fillRows ? table?.style.height : undefined
+  if (table && savedHeight !== undefined) table.style.height = 'auto'
+  const available = area.clientHeight
+  const header = table?.tHead?.getBoundingClientRect().height ?? 0
   const row = Math.max(...Array.from(rows, element => element.getBoundingClientRect().height))
+  if (table && savedHeight !== undefined) table.style.height = savedHeight
   if (!row) return
-  fittedSize.value = Math.min(props.maxPageSize, Math.max(1, Math.floor((area.clientHeight - header) / row)))
+  fittedSize.value = Math.min(props.maxPageSize, Math.max(1, Math.floor((available - header) / row)))
   if (props.autoFit && props.pageSize !== fittedSize.value) emit('autoSize', fittedSize.value)
 }
 
 useResizeObserver([footer, tableArea], fitPage)
-watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPaused], fitPage, { flush: 'post' })
+watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPaused, props.fillRows], fitPage, { flush: 'post' })
 </script>
 
 <template>

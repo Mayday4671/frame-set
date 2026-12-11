@@ -141,6 +141,8 @@ const pendingAction = ref<CaseListAction>('delete')
 const actionTargets = ref<AdminCaseSummary[]>([])
 const actionBusy = ref(false)
 const rows = computed(() => data.value?.items ?? [])
+const fillTableRows = computed(() => view.value === 'table' && explicitPageSize.value === undefined
+  && rows.value.length === data.value?.pageSize)
 const actionsFor = (status: CaseStatus) => caseReviewActions(status)
 const selectedRows = computed(() => rows.value.filter(row => checkedIds.value.has(row.id)))
 const allChecked = computed(() => selectedRows.value.length === 0 ? false
@@ -330,7 +332,8 @@ function exportCases(selected?: AdminCaseSummary[]) {
             <UiButton type="button" variant="ghost" size="sm" :disabled="actionBusy" @click="checkPage(false)">取消选择</UiButton>
           </template>
         </div>
-        <UiTable v-if="view === 'table'" :label="`${entryName}列表`" class="case-table">
+        <UiTable v-if="view === 'table'" :label="`${entryName}列表`"
+                 :class="fillTableRows ? 'case-table case-table-fill' : 'case-table'">
           <template #header>
             <ShadcnTableRow>
               <ShadcnTableHead scope="col" class="case-check-cell">
@@ -420,6 +423,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
       <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :total="data.total"
                     :page-sizes="view === 'grid' ? [fittedGalleryPageSize, 20] : undefined"
                     :auto-fit="view === 'table' ? explicitPageSize === undefined : undefined" :fit-paused="selectedRows.length > 0"
+                    :fill-rows="fillTableRows"
                     :max-page-size="50" :busy="loadStatus === 'pending'" @page="changePage" @page-size="changePageSize"
                     @auto-size="useFittedPageSize" />
     </UiCard>
@@ -606,6 +610,9 @@ function exportCases(selected?: AdminCaseSummary[]) {
   border-spacing: 0;
 }
 
+.case-panel :deep(.case-table-fill) { height: 100%; }
+.case-panel :deep(.case-table-fill thead) { height: 0; }
+
 .case-panel :deep(.case-table th) {
   position: sticky;
   z-index: 1;
@@ -727,13 +734,6 @@ function exportCases(selected?: AdminCaseSummary[]) {
   flex: none;
   width: 12px;
   height: 12px;
-}
-
-@media (min-width: 1080px) {
-  .case-chip-group + .case-chip-group {
-    padding-left: 16px;
-    border-left: 1px solid var(--border);
-  }
 }
 
 @media (max-width: 700px) {
