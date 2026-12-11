@@ -16,8 +16,11 @@ const { refresh: refreshPublicSettings } = usePublicSettings()
 const { add: notify } = useToastManager()
 
 const route = useRoute()
-const activeGroup = ref(route.query.group === 'studio-images' ? 'studio-images' : 'all')
-watch(() => route.query.group, group => { activeGroup.value = group === 'studio-images' ? 'studio-images' : 'all' })
+function routeGroup(group: unknown) {
+  return group === 'studio-images' || group === 'studio-drive' ? group : 'all'
+}
+const activeGroup = ref(routeGroup(route.query.group))
+watch(() => route.query.group, group => { activeGroup.value = routeGroup(group) })
 const keyword = ref('')
 const draftValues = reactive<Record<string, string>>({})
 const savingGroup = ref<string | null>(null)
@@ -28,6 +31,7 @@ const groupOptions = computed(() => [
   { value: 'all', label: '全部分组' },
   ...groups.value.map(group => ({ value: group.key, label: group.label })),
   { value: 'studio-images', label: '后台 AI 生图' },
+  { value: 'studio-drive', label: 'Google 云盘同步' },
 ])
 
 const skipNextWatchSync = ref(false)
@@ -73,6 +77,11 @@ const showStudioSettings = computed(() => {
   const term = keyword.value.trim().toLowerCase()
   return (activeGroup.value === 'all' || activeGroup.value === 'studio-images')
     && (!term || ['后台 ai 生图', '角色合成台', 'api key', '密钥', '服务商', '接口地址', '模型'].some(text => text.includes(term)))
+})
+const showDriveSettings = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return (activeGroup.value === 'all' || activeGroup.value === 'studio-drive')
+    && (!term || ['google drive', 'google 云盘同步', '壁纸', '文件夹'].some(text => text.includes(term)))
 })
 
 const dirtyEntries = computed(() => {
@@ -174,7 +183,7 @@ async function saveSettings(groupKey?: string) {
                          placeholder="搜索配置名称、键名或说明…" :has-applied-query="!!keyword.trim()" />
         </div>
       </div>
-      <div class="admin-actions">
+      <div v-if="activeGroup !== 'studio-drive'" class="admin-actions">
         <UiButton type="button" variant="ghost" size="sm" :disabled="busy || !totalDirty" @click="discardChanges">
           <RotateCcw aria-hidden="true" /> 放弃修改
         </UiButton>
@@ -191,7 +200,7 @@ async function saveSettings(groupKey?: string) {
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
     </AdminEmptyState>
     <AdminLoading v-else-if="!data" label="正在加载全局配置" variant="table" :columns="3" />
-    <AdminEmptyState v-else-if="!visibleGroups.length && !showStudioSettings" :icon="SlidersHorizontal" title="没有匹配的配置项">
+    <AdminEmptyState v-else-if="!visibleGroups.length && !showStudioSettings && !showDriveSettings" :icon="SlidersHorizontal" title="没有匹配的配置项">
       <UiButton v-if="keyword || activeGroup !== 'all'" type="button" variant="outline" size="sm"
                 @click="keyword = ''; activeGroup = 'all'">
         清空筛选
@@ -209,6 +218,7 @@ async function saveSettings(groupKey?: string) {
                                @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
       </template>
       <AdminStudioImageSettingsCard v-if="showStudioSettings" />
+      <AdminStudioDriveCard v-if="showDriveSettings" />
     </div>
   </div>
 </template>

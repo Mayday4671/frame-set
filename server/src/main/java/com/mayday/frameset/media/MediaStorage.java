@@ -137,6 +137,10 @@ public class MediaStorage {
         return builder.body(stored.resource());
     }
 
+    public Resource localImage(String key, String mimeType) {
+        return open(key, mimeType, false).resource();
+    }
+
     /**
      * 解析并打开本地图片资源（演示图片从 classpath 读取，正式图片校验真实路径在媒体根目录下）。
      */

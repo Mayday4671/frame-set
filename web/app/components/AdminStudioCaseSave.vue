@@ -145,10 +145,14 @@ async function save() {
     const form = new FormData()
     form.append('manifest', new Blob([JSON.stringify(manifest)], { type: 'application/json' }), 'manifest.json')
     form.append('images', image.blob, file)
-    const created = await mutate<{ id: number }>('/api/admin/cases', 'POST', form)
+    const created = await mutate<{ id: number; driveSync?: string }>('/api/admin/cases?syncWallpaper=true', 'POST', form)
     saved.value = { ...saved.value, [entry.requestId]: created.id }
     open.value = false
-    notify({ status: 'success', title: '已保存到案例草稿' })
+    const driveNotice = created.driveSync === 'pending' ? '壁纸正在后台同步到 Google 云盘。'
+      : created.driveSync === 'synced' ? '壁纸已同步到 Google 云盘。'
+        : created.driveSync === 'failed' ? '云盘同步失败，可在全局配置重试。'
+          : created.driveSync === 'not_connected' ? '可在全局配置连接 Google 云盘。' : undefined
+    notify({ status: 'success', title: '已保存到案例草稿', description: driveNotice })
     void refreshNuxtData('admin-shell-counts')
   } catch (error) {
     if (!controller.signal.aborted) {

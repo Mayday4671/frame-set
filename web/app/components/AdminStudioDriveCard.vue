@@ -1,0 +1,278 @@
+<script setup lang="ts">
+import { CloudUpload, ExternalLink, RefreshCw } from '@lucide/vue'
+import { until, useIntervalFn } from '@vueuse/core'
+
+type Upload = { caseId: number; fileName: string; state: 'pending' | 'synced' | 'failed'; folderId: string; driveFileId?: string; errorMessage?: string }
+type DriveStatus = { configured: boolean; choosingFolder: boolean; folderId?: string; folderName?: string; uploads: Upload[] }
+type PickerCredentials = { accessToken: string; apiKey: string; projectNumber: string }
+
+interface PickerView {
+  setIncludeFolders(value: boolean): PickerView
+  setSelectFolderEnabled(value: boolean): PickerView
+  setMimeTypes(types: string): PickerView
+  setMode(mode: string): PickerView
+}
+
+interface PickerBuilder {
+  addView(view: PickerView): PickerBuilder
+  enableFeature(feature: string): PickerBuilder
+  setAppId(id: string): PickerBuilder
+  setDeveloperKey(key: string): PickerBuilder
+  setOAuthToken(token: string): PickerBuilder
+  setOrigin(origin: string): PickerBuilder
+  setDocument(document: Document): PickerBuilder
+  setLocale(locale: string): PickerBuilder
+  setSize(width: number, height: number): PickerBuilder
+  setCallback(callback: (data: { action: string; docs?: { id: string }[] }) => void): PickerBuilder
+  build(): { setVisible(visible: boolean): void; dispose(): void }
+}
+
+type GooglePicker = {
+  PickerBuilder: new () => PickerBuilder
+  DocsView: new () => PickerView
+  DocsViewMode: { LIST: string }
+  Feature: { NAV_HIDDEN: string }
+}
+type PickerWindow = Window & {
+  gapi?: { load(name: string, options: { callback: () => void; onerror: () => void; ontimeout: () => void; timeout: number }): void }
+  google?: { picker?: GooglePicker }
+}
+
+const base = '/api/admin/settings/studio-drive'
+const settingsPage = '/admin/settings'
+const pickerFramePage = '/admin/google-drive-picker-frame'
+const route = useRoute()
+const router = useRouter()
+const { mutate } = useAdminAuth()
+// The authorization cookie is scoped to the API and is sent by the browser, not the settings page SSR request.
+const { data, error, refresh } = useFetch<DriveStatus>(base, { server: false, cache: 'no-store', retry: 0 })
+const folderName = computed(() => data.value?.folderName ?? 'AI后台生成壁纸库')
+const busy = ref(false)
+const problem = ref('')
+const pickerOpen = ref(false)
+const pickerHost = ref<HTMLIFrameElement>()
+const pickerDocument = shallowRef<Document | null>(null)
+let activePicker: ReturnType<PickerBuilder['build']> | undefined
+const callbackErrors = new Map([
+  ['cancelled', 'Google 云盘授权已取消。'],
+  ['expired', '连接请求已过期，请重新授权。'],
+  ['error', 'Google 云盘授权失败，请检查 Google Cloud 配置后重试。'],
+])
+const connectionStatus = computed(() => {
+  if (error.value) return { label: '无法读取状态', variant: 'destructive' } as const
+  if (!data.value) return { label: '正在读取状态', variant: 'secondary' } as const
+  if (data.value.folderId) return { label: '已连接', variant: 'success' } as const
+  if (data.value.choosingFolder) return { label: '已授权，待选择文件夹', variant: 'success' } as const
+  return { label: data.value.configured ? '未连接' : '待配置', variant: 'outline' } as const
+})
+const notice = computed(() => {
+  if (problem.value) return problem.value
+  if (error.value) return 'Google 云盘同步配置加载失败。'
+  if (!data.value) return ''
+  if (route.query.drive === 'pick' && !data.value.choosingFolder && !data.value.folderId) {
+    return '本次 Google 授权会话已失效，请重新连接。'
+  }
+  return callbackErrors.get(String(route.query.drive)) ?? ''
+})
+const statusNames = { pending: '待同步', synced: '已同步', failed: '同步失败' }
+const { pause, resume } = useIntervalFn(() => void refresh().catch(() => {}), 4000, { immediate: false })
+watch(() => !!data.value?.folderId && data.value.uploads.some(upload => upload.state === 'pending' && upload.folderId === data.value?.folderId), pending => {
+  if (pending) resume()
+  else pause()
+}, { immediate: true })
+
+function disposePicker() {
+  activePicker?.dispose()
+  activePicker = undefined
+  pickerDocument.value = null
+}
+watch(pickerOpen, (open) => { if (!open) disposePicker() })
+onBeforeUnmount(disposePicker)
+
+function loadPicker(document: Document): Promise<GooglePicker> {
+  const host = document.defaultView as PickerWindow | null
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error('无法加载 Google 文件夹选择器，请检查网络后重试。'))
+    if (!host) return fail()
+    if (host.google?.picker) return resolve(host.google.picker)
+    const load = () => {
+      if (!host.gapi) return fail()
+      host.gapi.load('picker', {
+        callback: () => host.google?.picker ? resolve(host.google.picker) : fail(),
+        onerror: fail, ontimeout: fail, timeout: 12000,
+      })
+    }
+    if (host.gapi) return load()
+    const script = document.createElement('script')
+    const timer = window.setTimeout(() => { script.remove(); fail() }, 12000)
+    script.src = 'https://apis.google.com/js/api.js'
+    script.async = true
+    script.onload = () => { window.clearTimeout(timer); load() }
+    script.onerror = () => { window.clearTimeout(timer); script.remove(); fail() }
+    document.head.append(script)
+  })
+}
+
+async function perform(action: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  problem.value = ''
+  try {
+    await action()
+  } catch (err) {
+    problem.value = adminRequestStatus(err) === undefined && err instanceof Error ? err.message
+      : adminErrorMessage(err, 'Google 云盘操作失败，请稍后重试。')
+  } finally {
+    busy.value = false
+  }
+}
+
+function authorize() {
+  return perform(async () => {
+    const { url } = await mutate<{ url: string }>(`${base}/authorize`, 'POST')
+    window.location.assign(url)
+  })
+}
+
+function selectFolder() {
+  const documentUrl = window.performance.getEntriesByType('navigation')[0]?.name
+  // Client-side navigation keeps the original document's policy. Load the settings document before opening Picker.
+  if (!documentUrl || new URL(documentUrl).pathname !== settingsPage) {
+    const next = new URL(settingsPage, window.location.origin)
+    if (typeof route.query.drive === 'string') next.searchParams.set('drive', route.query.drive)
+    next.searchParams.set('group', 'studio-drive')
+    next.searchParams.set('openDrivePicker', '1')
+    window.location.assign(next.href)
+    return
+  }
+  return openPicker()
+}
+
+onMounted(() => {
+  if (route.query.openDrivePicker !== '1') return
+  const query = { ...route.query }
+  delete query.openDrivePicker
+  void router.replace({ query })
+  void openPicker()
+})
+
+function openPicker() {
+  return perform(async () => {
+    pickerDocument.value = null
+    pickerOpen.value = true
+    await nextTick()
+    loadPickerDocument()
+    const host = await until(pickerDocument).not.toBeNull({ timeout: 12000 })
+    if (!pickerOpen.value) return
+    if (!host) throw new Error('无法打开 Google 文件夹选择器。')
+    // Run Google Picker in its host window so its selection and cancel callbacks reach this dialog.
+    const [credentials, picker] = await Promise.all([mutate<PickerCredentials>(`${base}/picker`, 'POST'), loadPicker(host)])
+    if (!pickerOpen.value) return
+    const layout = host.createElement('style')
+    layout.textContent = `
+      html, body { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; }
+      .picker-dialog-bg { display: none !important; }
+      .picker-dialog { width: 100% !important; height: 100% !important; inset: 0 !important; border: 0 !important; padding: 0 !important; outline: 0; box-shadow: none; }
+      .picker-dialog-frame { display: block; width: 100% !important; height: 100% !important; border: 0 !important; }
+    `
+    host.head.append(layout)
+    const view = new picker.DocsView().setIncludeFolders(true).setSelectFolderEnabled(true)
+      .setMimeTypes('application/vnd.google-apps.folder').setMode(picker.DocsViewMode.LIST)
+    activePicker = new picker.PickerBuilder().addView(view).enableFeature(picker.Feature.NAV_HIDDEN).setAppId(credentials.projectNumber)
+      .setDeveloperKey(credentials.apiKey).setOAuthToken(credentials.accessToken).setOrigin(window.location.origin)
+      .setDocument(host).setLocale('zh-CN').setSize(host.documentElement.clientWidth, host.documentElement.clientHeight)
+      .setCallback(({ action, docs }) => {
+        if (!pickerOpen.value || (action !== 'picked' && action !== 'cancel')) return
+        pickerOpen.value = false
+        const folderId = docs?.[0]?.id
+        if (action === 'picked' && folderId) {
+          void perform(async () => {
+            await mutate(`${base}/connect`, 'POST', { folderId })
+            await refresh()
+            await navigateTo({ query: { group: 'studio-drive' } }, { replace: true })
+          })
+        }
+      }).build()
+    activePicker.setVisible(true)
+  })
+}
+
+function loadPickerDocument() {
+  const host = pickerHost.value?.contentDocument
+  if (host?.location?.pathname === pickerFramePage) pickerDocument.value = host
+}
+
+function disconnect() {
+  return perform(async () => {
+    await mutate(base, 'DELETE')
+    await refresh()
+  })
+}
+
+function retry(caseId: number) {
+  return perform(async () => {
+    await mutate(`${base}/uploads/${caseId}/retry`, 'POST')
+    await refresh()
+  })
+}
+</script>
+
+<template>
+  <UiCard class="space-y-4 p-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="flex items-center gap-2"><CloudUpload class="size-4" aria-hidden="true" /> Google 云盘同步</h2>
+          <UiBadge :variant="connectionStatus.variant" role="status">{{ connectionStatus.label }}</UiBadge>
+        </div>
+        <p class="text-xs text-muted-foreground">保存合成案例时，把成图上传到所选云盘文件夹。</p>
+      </div>
+      <div v-if="data?.configured" class="flex flex-wrap gap-2">
+        <template v-if="data.folderId">
+          <UiButton size="sm" type="button" :disabled="busy" @click="selectFolder">更换文件夹</UiButton>
+          <UiButton variant="outline" size="sm" type="button" :disabled="busy" @click="authorize">重新授权</UiButton>
+          <UiButton variant="ghost" size="sm" type="button" :disabled="busy" @click="disconnect">断开连接</UiButton>
+        </template>
+        <UiButton v-else-if="data.choosingFolder" size="sm" type="button" :disabled="busy" @click="selectFolder">选择云盘文件夹</UiButton>
+        <UiButton v-else size="sm" type="button" :disabled="busy" @click="authorize">连接 Google 云盘</UiButton>
+      </div>
+    </div>
+    <p v-if="notice && !pickerOpen" class="admin-error" role="alert">{{ notice }}</p>
+    <p v-if="data?.choosingFolder && !data.folderId" class="text-xs text-muted-foreground">请选择壁纸同步文件夹以开启自动上传。</p>
+    <p v-else-if="data?.choosingFolder && route.query.drive === 'pick'" class="text-xs text-muted-foreground">Google 授权已完成，请选择同步文件夹以保存此次授权。</p>
+    <p v-if="data && !data.configured" class="text-xs text-muted-foreground">请先在服务器配置 Google OAuth 客户端、回调地址和 Picker API Key。</p>
+    <a v-if="data?.folderId" :href="`https://drive.google.com/drive/folders/${data.folderId}`" target="_blank" rel="noopener noreferrer"
+       class="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">当前文件夹 · {{ folderName }} <ExternalLink class="size-3" aria-hidden="true" /></a>
+    <ul v-if="data?.uploads.length" class="divide-y divide-border rounded-md border border-border px-3" aria-label="最近的壁纸同步任务">
+      <li v-for="upload in data.uploads" :key="upload.caseId" class="flex items-center gap-3 py-2">
+        <div class="min-w-0 flex-1 text-xs">
+          <p class="truncate">{{ upload.fileName }}</p>
+          <p v-if="upload.errorMessage" class="text-muted-foreground">{{ upload.errorMessage }}</p>
+        </div>
+        <a v-if="upload.state === 'synced' && upload.driveFileId" :href="`https://drive.google.com/open?id=${upload.driveFileId}`" target="_blank" rel="noopener noreferrer"
+           class="shrink-0 text-xs text-primary hover:underline">云盘文件</a>
+        <span v-else class="shrink-0 text-xs text-muted-foreground">
+          {{ upload.state === 'pending' && upload.folderId !== data.folderId ? '等待连接目标文件夹' : statusNames[upload.state] }}
+        </span>
+        <UiButton v-if="upload.state === 'failed' && upload.folderId === data.folderId" variant="outline" size="sm" type="button" :disabled="busy" @click="retry(upload.caseId)">
+          <RefreshCw aria-hidden="true" /> 重试
+        </UiButton>
+      </li>
+    </ul>
+  </UiCard>
+
+  <UiDialog v-model:open="pickerOpen" title="选择壁纸同步文件夹"
+            panel-class="max-w-[960px]" :close-on-outside="false">
+    <div class="mb-5 mt-3 overflow-hidden rounded-lg border border-border">
+      <div v-if="problem" class="space-y-3 p-4">
+        <p class="admin-error" role="alert">{{ problem }}</p>
+        <UiButton size="sm" variant="outline" type="button" @click="openPicker">重试</UiButton>
+      </div>
+      <div v-else class="relative">
+        <iframe ref="pickerHost" :src="pickerFramePage" title="Google 云盘文件夹列表"
+                class="block h-[clamp(350px,62dvh,620px)] w-full border-0" @load="loadPickerDocument" />
+        <AdminLoading v-if="busy" class="absolute inset-0 bg-card" variant="list" :rows="5" label="正在加载云盘文件夹" />
+      </div>
+    </div>
+  </UiDialog>
+</template>

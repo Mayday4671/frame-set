@@ -163,8 +163,9 @@ class AdminCatalogController {
     @PostMapping(value = "/cases", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     AdminCases.Created createCase(@RequestPart("manifest") MultipartFile manifest,
-                                 @RequestPart(value = "images", required = false) List<MultipartFile> images) {
-        return cases.create(files.read(manifest, images, true));
+                                 @RequestPart(value = "images", required = false) List<MultipartFile> images,
+                                 @RequestParam(defaultValue = "false") boolean syncWallpaper) {
+        return cases.create(files.read(manifest, images, true), syncWallpaper);
     }
 
     /**

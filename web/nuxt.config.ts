@@ -13,6 +13,9 @@ const contentSecurityPolicy = [
   "font-src 'self' data:",
   `connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*${isDev ? ' ws://127.0.0.1:* ws://localhost:* ws://[::1]:*' : ''}`,
 ].join('; ')
+const drivePickerPolicy = contentSecurityPolicy
+  .replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://apis.google.com")
+  + "; frame-src 'self' https://docs.google.com https://drive.google.com https://accounts.google.com"
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-02',
@@ -53,6 +56,11 @@ export default defineNuxtConfig({
     '/api-settings': { headers: { 'cache-control': 'no-store' } },
     '/references/studio': { headers: { 'cache-control': 'no-store' } },
     '/admin/**': { headers: { 'cache-control': 'no-store' } },
+    '/admin/settings': { headers: { 'content-security-policy': drivePickerPolicy } },
+    '/admin/google-drive-picker-frame': { headers: {
+      'content-security-policy': drivePickerPolicy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+      'x-frame-options': 'SAMEORIGIN',
+    } },
     '/admin': { headers: { 'cache-control': 'no-store' } },
   },
   app: {

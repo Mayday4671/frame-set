@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Objects;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mayday.frameset.entity.FeedbackEntity;
 import com.mayday.frameset.entity.PromptCaseEntity;
 import com.mayday.frameset.entity.PromptMediaEntity;
+import com.mayday.frameset.studio.StudioDriveSync;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -40,16 +42,18 @@ class AdminCases {
     private final AdminCaseMapper adminCaseMapper;
     private final AdminImports imports;
     private final AdminDictionaries dictionaries;
+    private final StudioDriveSync studioDrive;
 
     AdminCases(PromptCaseMapper promptCaseMapper, PromptMediaMapper promptMediaMapper,
                AdminFeedbackMapper feedbackMapper, AdminCaseMapper adminCaseMapper,
-               AdminImports imports, AdminDictionaries dictionaries) {
+               AdminImports imports, AdminDictionaries dictionaries, StudioDriveSync studioDrive) {
         this.promptCaseMapper = promptCaseMapper;
         this.promptMediaMapper = promptMediaMapper;
         this.feedbackMapper = feedbackMapper;
         this.adminCaseMapper = adminCaseMapper;
         this.imports = imports;
         this.dictionaries = dictionaries;
+        this.studioDrive = studioDrive;
     }
 
     /**
@@ -140,13 +144,16 @@ class AdminCases {
      * <p>通过 {@code manual:<UUID>} 外部编号加排他锁保证重复提交幂等，仅首次创建时写入标签与媒体。</p>
      */
     @Transactional
-    Created create(ImportFiles.Batch input) {
+    Created create(ImportFiles.Batch input, boolean syncWallpaper) {
         var item = singleCase(input);
         if (!item.externalId().matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
             throw invalid("新增案例编号格式有误");
         }
         String sourceName = dictionaries.registerSource(input.manifest().source());
         var saved = saveNewCase(input, item, sourceName, "manual-" + item.externalId(), "manual:" + item.externalId());
+        if (syncWallpaper && input.manifest().source().key().equals("ai-studio") && !item.promptOnly()) {
+            return new Created(saved.id(), studioDrive.enqueue(saved.id(), item.title()));
+        }
         return new Created(saved.id());
     }
 
@@ -374,7 +381,9 @@ class AdminCases {
                  boolean promptOnly) {}
     record Dictionary(String key, String name) {}
     record SavedCase(long id, String status) {}
-    record Created(long id) {}
+    record Created(long id, @JsonInclude(JsonInclude.Include.NON_NULL) String driveSync) {
+        Created(long id) { this(id, null); }
+    }
     record Deletion(int deleted) {}
     record DeleteSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids) {}
     record Picture(int position, String alt, int width, int height, String url, String remoteUrl,
