@@ -5,9 +5,12 @@ import java.net.InetAddress;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -23,6 +26,7 @@ import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.http.HttpStatus;
@@ -33,6 +37,13 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 class AdminStudioImageRelay {
     private static final int MAX_BYTES = 64 * 1024 * 1024;
+    private static final int MAX_ERROR_BYTES = 16 * 1024;
+    private static final int MAX_ERROR_CHARS = 600;
+    private static final String GENERIC_ERROR = "生图服务商拒绝了请求，请检查全局配置与服务商状态。";
+    private static final String REDACTED = "[已隐藏]";
+    private static final Pattern CREDENTIAL_VALUE = Pattern.compile(
+            "(?i)(\\b(?:bearer\\s+|(?:api[-_ ]?key|authorization)\\s*[:=]\\s*[\"']?(?:bearer\\s+)?))[^\\s\"',;<>]+"
+                    + "|\\b(?:sk-|AIza)[a-z0-9_.*-]{5,}");
     private static final Set<String> OFFICIAL_HOSTS = Set.of("api.openai.com", "generativelanguage.googleapis.com",
             "dashscope.aliyuncs.com", "ark.cn-beijing.volces.com", "api.pixai.art");
     private final ObjectMapper json;
@@ -85,9 +96,8 @@ class AdminStudioImageRelay {
             return client.execute(request, response -> {
                 int status = response.getCode();
                 if (status < 200 || status >= 300) {
-                    // Upstream error bodies can echo credentials, so only forward their status.
                     HttpStatusCode code = status >= 400 && status <= 599 ? HttpStatusCode.valueOf(status) : HttpStatus.BAD_GATEWAY;
-                    throw new ResponseStatusException(code, "生图服务商拒绝了请求，请检查全局配置与服务商状态。");
+                    throw new ResponseStatusException(code, upstreamErrorDetail(response.getEntity(), key));
                 }
                 var entity = response.getEntity();
                 if (entity == null || entity.getContentLength() > MAX_BYTES) throw badGateway();
@@ -102,6 +112,31 @@ class AdminStudioImageRelay {
         } catch (IOException ex) {
             throw badGateway();
         }
+    }
+
+    private String upstreamErrorDetail(HttpEntity entity, String key) {
+        if (entity == null || entity.getContentLength() > MAX_ERROR_BYTES) return GENERIC_ERROR;
+        try (var stream = entity.getContent()) {
+            byte[] bytes = stream.readNBytes(MAX_ERROR_BYTES + 1);
+            if (bytes.length > MAX_ERROR_BYTES) return GENERIC_ERROR;
+            JsonNode payload = json.readTree(bytes);
+            if (payload == null || !payload.isObject()) return GENERIC_ERROR;
+            JsonNode error = payload.path("error");
+            for (var field : Arrays.asList(error.path("message"), payload.path("message"), payload.path("msg"),
+                    payload.path("detail"), error)) {
+                if (field.isTextual() && !field.textValue().isBlank()) {
+                    String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8);
+                    String detail = field.textValue().strip().replace(encodedKey, REDACTED).replace(key, REDACTED);
+                    detail = CREDENTIAL_VALUE.matcher(detail).replaceAll("$1" + REDACTED);
+                    int length = detail.codePointCount(0, detail.length());
+                    return length <= MAX_ERROR_CHARS ? detail
+                            : detail.substring(0, detail.offsetByCodePoints(0, MAX_ERROR_CHARS)) + "…";
+                }
+            }
+        } catch (IOException ignored) {
+            // Preserve the provider's status when its error body is unreadable.
+        }
+        return GENERIC_ERROR;
     }
 
     static URI permittedTarget(String provider, String endpoint, String address, String method) {

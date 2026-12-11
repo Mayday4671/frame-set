@@ -312,7 +312,7 @@ async function testConnection() {
                        class="w-full min-w-0 rounded-md border border-input bg-background p-1 text-xs file:mr-2 file:rounded-sm file:border-0 file:bg-muted file:px-2 file:py-1"
                        @change="loadWorkflow">
                 <p class="text-[11px] text-muted-foreground">{{ draft.workflow ? '已载入 API 格式工作流' : '选择 ComfyUI 导出的 API 格式工作流' }}</p>
-                <p v-pre class="text-[11px] text-muted-foreground">提示词用 {{prompt}}，参考图用 {{pose_image}}、{{costume_image}}、{{portrait_image}}。</p>
+                <p v-pre class="text-[11px] text-muted-foreground">提示词用 {{prompt}}，参考图用 {{pose_image}}、{{costume_image}}、{{portrait_image}}，尺寸可用 {{width}} 和 {{height}}。</p>
               </div>
             </fieldset>
           </div>

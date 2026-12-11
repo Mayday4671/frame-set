@@ -12,6 +12,8 @@ import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -60,6 +62,42 @@ class AdminStudioImageRelayTest {
             var error = assertThrows(ResponseStatusException.class,
                     () -> relay.relay("openai", endpoint + "/images/edits", "POST", "multipart/form-data; boundary=fixture", replay));
             assertEquals(HttpStatus.BAD_GATEWAY, error.getStatusCode());
+        } finally {
+            relay.close();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "'{\"error\":{\"message\":\"Your request was rejected by the safety system.\"}}', 'Your request was rejected by the safety system.'",
+            "'{\"message\":\"Unsupported image size: 1080x2400.\"}', 'Unsupported image size: 1080x2400.'",
+            "'{\"error\":{\"message\":\"Invalid key fixture+studio+secret or fixture%2Bstudio%2Bsecret.\"}}', 'Invalid key [已隐藏] or [已隐藏].'",
+            "'{\"error\":{\"message\":\"Invalid API key: sk-prefix****suffix\"}}', 'Invalid API key: [已隐藏]'",
+            "'<html>fixture+studio+secret</html>', '生图服务商拒绝了请求，请检查全局配置与服务商状态。'"
+    })
+    @SuppressWarnings("unchecked")
+    void reportsProviderErrorWithoutExposingCredentials(String responseBody, String expectedDetail) throws Exception {
+        String endpoint = "https://api.openai.com/v1";
+        var settings = mock(StudioImageSettings.class);
+        when(settings.get("openai")).thenReturn(
+                new StudioImageSettings.Credential("openai", endpoint, "example-model", "fixture+studio+secret"));
+        var relay = new AdminStudioImageRelay(new ObjectMapper(), settings);
+        var client = mock(CloseableHttpClient.class);
+        ((CloseableHttpClient) ReflectionTestUtils.getField(relay, "officialClient")).close();
+        ReflectionTestUtils.setField(relay, "officialClient", client);
+        try {
+            when(client.execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class))).thenAnswer(invocation -> {
+                var response = new BasicClassicHttpResponse(400);
+                response.setEntity(new StringEntity(responseBody, ContentType.APPLICATION_JSON));
+                HttpClientResponseHandler<JsonNode> handler = invocation.getArgument(1);
+                return handler.handleResponse(response);
+            });
+            var incoming = new MockHttpServletRequest();
+            incoming.setContent("{}".getBytes(StandardCharsets.UTF_8));
+            var error = assertThrows(ResponseStatusException.class,
+                    () -> relay.relay("openai", endpoint + "/images/generations", "POST", "application/json", incoming));
+            assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+            assertEquals(expectedDetail, error.getBody().getDetail());
         } finally {
             relay.close();
         }

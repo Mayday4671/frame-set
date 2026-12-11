@@ -35,6 +35,7 @@ import type { AdminStudioImageProfile, StudioGeneratedImage } from '~/types/stud
 import type { CharacterExpression, CharacterStyle } from '~/utils/characterPrompt'
 import type { StudioReferenceRole } from '~/utils/imageGeneration'
 import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
+import { fitStudioImage, studioAspectOptions, studioImageDimensions, studioResolutionPresets } from '~/utils/studioImageSize'
 
 /**
  * AI 角色合成台页面（/references/studio）。
@@ -74,6 +75,13 @@ const { provider: savedProvider, profiles, profileFor, transfer, proxy, keyPersi
 const adminProfiles = props.admin ? useAdminRead<AdminStudioImageProfile[]>('/api/admin/settings/studio-images') : undefined
 const sharedProfiles = computed(() => adminProfiles?.data.value ?? [])
 const historyKey = props.admin ? 'admin-reference-studio' : 'reference-studio'
+const outputAspect = useState(`${historyKey}-aspect-ratio`, () => '9:20')
+const shortEdge = useState(`${historyKey}-short-edge`, () => '1080')
+const outputSize = computed(() => studioImageDimensions(outputAspect.value, Number(shortEdge.value)))
+const resolutionOptions = computed(() => studioResolutionPresets.map(({ shortEdge: edge, label }) => {
+  const { width, height } = studioImageDimensions(outputAspect.value, edge)
+  return { value: String(edge), label: `${label}（${width} × ${height}）` }
+}))
 const providerOverride = useState<ImageProvider | null>(`${historyKey}-provider`, () => null)
 const modelOverrides = useState<Partial<Record<ImageProvider, string>>>(`${historyKey}-models`, () => ({}))
 const activeProvider = computed(() => providerOverride.value
@@ -918,6 +926,7 @@ async function generate() {
   const endpoint = apiEndpoint.value
   const model = apiModel.value
   const config = apiSettings.value
+  const requestedSize = outputSize.value
   const key = config.sharedKey ? '' : keyFor(config.provider, endpoint)
   const references: { library: StudioReferenceRole; url: string }[] = orderStudioReferences(
     selected.value,
@@ -951,8 +960,18 @@ async function generate() {
     const adminCsrf = config.sharedKey
       ? await $fetch<{ headerName: string; token: string }>('/api/admin/auth/csrf', { signal, retry: 0 })
       : undefined
-    const result = await generateProviderImage({ ...config, endpoint, model, key, signal, adminCsrf }, requestPrompt, references)
-    if (result) {
+    const original = await generateProviderImage({
+      ...config, endpoint, model, key, signal, adminCsrf, outputSize: requestedSize,
+    }, requestPrompt, references)
+    if (original) {
+      let result = original
+      let fitted = true
+      try {
+        result = await fitStudioImage(original, requestedSize, AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
+      } catch {
+        signal.throwIfAborted()
+        fitted = false
+      }
       const entry: StudioGeneratedImage = {
         ...result,
         id: Date.now(),
@@ -963,10 +982,12 @@ async function generate() {
         model,
         prompt: requestPrompt,
         recipeKey: generationRecipeKey,
+        size: fitted ? requestedSize : undefined,
       }
       history.value = [entry, ...history.value].slice(0, 8)
       activeHistoryId.value = entry.id
-      notify({ status: 'success', title: '角色图已生成' })
+      if (fitted) notify({ status: 'success', title: '角色图已生成' })
+      else notify({ status: 'default', title: '角色图已生成', description: '浏览器无法调整成图尺寸，已保留服务商原图。' })
     }
   } catch (error) {
     if (controller.signal.aborted) return
@@ -1292,6 +1313,14 @@ function downloadGenerated() {
               <UiSelect :model-value="expressionKey" :options="expressionOptions" label="表情神态" class="w-full"
                         :disabled="generating" @update:model-value="selectExpression" />
             </div>
+            <div class="grid min-w-0 gap-1">
+              <span class="text-xs text-muted-foreground">画幅比例</span>
+              <UiSelect v-model="outputAspect" :options="studioAspectOptions" label="画幅比例" class="w-full" :disabled="generating" />
+            </div>
+            <div class="grid min-w-0 gap-1">
+              <span class="text-xs text-muted-foreground">分辨率</span>
+              <UiSelect :key="outputAspect" v-model="shortEdge" :options="resolutionOptions" label="分辨率" class="w-full" :disabled="generating" />
+            </div>
           </div>
 
           <button v-if="!apiReady || missingKey" type="button"
@@ -1390,6 +1419,7 @@ function downloadGenerated() {
                 <span class="truncate">{{ generated.providerLabel }}</span>
               </UiBadge>
               <UiBadge variant="outline" class="font-normal">{{ generated.styleLabel }}</UiBadge>
+              <UiBadge v-if="generated.size" variant="outline" class="font-normal tabular-nums">{{ generated.size.width }} × {{ generated.size.height }}</UiBadge>
               <span class="hidden text-xs tabular-nums text-muted-foreground 2xl:inline">{{ generated.createdAt }}</span>
             </template>
           </div>

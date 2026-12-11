@@ -1,11 +1,12 @@
 import type { ImageApiProfile, ImageTransfer } from '#shared/utils/imageProviders'
 import type { ReferenceLibrary } from '~/types/reference'
+import { closestStudioAspect, limitStudioPixels, type StudioImageSize } from './studioImageSize'
 
 /** 合成台参考图角色（支持可选主图/底图 + 人像/服装/姿势三槽） */
 export type StudioReferenceRole = 'base' | ReferenceLibrary
 /** 单张参与合成的参考图输入 */
 interface ReferenceInput { library: StudioReferenceRole; url: string }
-type GenerationConnection = ImageApiTransport & ImageApiProfile & { transfer: ImageTransfer }
+type GenerationConnection = ImageApiTransport & ImageApiProfile & { transfer: ImageTransfer; outputSize: StudioImageSize }
 type StandardImageResponse = { data?: { url?: string; b64_json?: string }[] }
 type PixAiTask = { id: string; status: string; outputs?: { mediaUrls?: string[] } }
 
@@ -13,6 +14,8 @@ const json = JSON.stringify
 /** 异步任务轮询间隔（毫秒）与最大轮询次数（约 4.8 分钟超时兜底，防止异常任务无限挂起） */
 const POLL_INTERVAL_MS = 1600
 const MAX_POLL_ATTEMPTS = 180
+const geminiAspects = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
+const pixAiAspects = ['1:1', '2:3', '3:2', '3:4', '4:3', '3:5', '5:3', '9:16', '16:9', '1:3', '3:1']
 
 /**
  * 轮询退避等待，支持监听 AbortSignal 立即中断定时等待。
@@ -70,7 +73,9 @@ async function generateComfy(config: GenerationConnection, prompt: string, refer
     return { token: ref.token, filename: [file.subfolder, file.name].filter(Boolean).join('/') }
   }))
   for (const file of files) graph = graph.replaceAll(file.token, () => json(file.filename))
-  graph = graph.replaceAll(json('{{prompt}}'), () => json(prompt))
+  graph = graph.replaceAll(json('{{width}}'), String(config.outputSize.width))
+    .replaceAll(json('{{height}}'), String(config.outputSize.height))
+    .replaceAll(json('{{prompt}}'), () => json(prompt))
   const task = await requestImageApi<{ prompt_id?: string }>(config, config.endpoint + '/prompt', json({ prompt: JSON.parse(graph) }))
   if (!task.prompt_id) throw new Error('ComfyUI 没有返回任务编号。')
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
@@ -101,7 +106,11 @@ async function generatePixAi(config: GenerationConnection, prompt: string, refer
     return media.id
   }))
   const task = await requestImageApi<PixAiTask>(config, config.endpoint + '/image/create',
-    json({ modelVersionId: config.model, prompt, mode: 'standard', contextImages: ids, batchSize: 1 }))
+    json({
+      modelVersionId: config.model, prompt, mode: 'standard', contextImages: ids, batchSize: 1,
+      aspectRatio: closestStudioAspect(config.outputSize, pixAiAspects),
+      size: Math.max(config.outputSize.width, config.outputSize.height) > 1024 ? '1.5k' : '1k',
+    }))
   if (!task.id) throw new Error('PixAI 没有返回任务编号。')
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt++) {
     await pause(config.signal)
@@ -112,11 +121,27 @@ async function generatePixAi(config: GenerationConnection, prompt: string, refer
   throw new Error('PixAI 任务等待超时，请稍后重试。')
 }
 
+function openAiImageSize(model: string, size: StudioImageSize) {
+  if (/^gpt-image-2(?:[.-]|$)/.test(model)) {
+    const maxEdge = 3840
+    const maxPixels = 8_294_400
+    const { width, height } = limitStudioPixels(size, 655_360, maxPixels)
+    const scale = Math.min(1, maxEdge / Math.max(width, height))
+    const widthUnits = Math.min(maxEdge, width * scale) / 16
+    const heightUnits = Math.min(maxEdge, height * scale) / 16
+    const round = Math.ceil(widthUnits) * Math.ceil(heightUnits) * 16 ** 2 <= maxPixels ? Math.ceil : Math.floor
+    return `${round(widthUnits) * 16}x${round(heightUnits) * 16}`
+  }
+  const aspect = closestStudioAspect(size, ['1:1', '2:3', '3:2'])
+  if (aspect === '2:3') return '1024x1536'
+  return aspect === '3:2' ? '1536x1024' : '1024x1024'
+}
+
 /**
  * 统一调度 6 家生图服务商（ComfyUI / PixAI / OpenAI / Gemini / Qwen / Doubao）完成多参考图角色合成。
  */
 export async function generateProviderImage(config: GenerationConnection, prompt: string, references: ReferenceInput[]) {
-  const { provider, endpoint, model, transfer, signal } = config
+  const { provider, endpoint, model, transfer, signal, outputSize } = config
   if (provider === 'comfy') return await generateComfy(config, prompt, references)
   if (provider === 'pixai') return await generatePixAi(config, prompt, references)
   const hasLocalImage = references.some(ref => isLocalImageDataUrl(ref.url))
@@ -124,6 +149,7 @@ export async function generateProviderImage(config: GenerationConnection, prompt
     const body = new FormData()
     body.set('model', model)
     body.set('prompt', prompt)
+    body.set('size', openAiImageSize(model, outputSize))
     if (model.startsWith('gpt-image')) body.set('moderation', 'low')
     const images = await Promise.all(references.map(ref => referenceImageBlob(ref.url, signal)))
     for (const image of images) body.append('image[]', image, 'reference.' + fileExtension(image))
@@ -131,13 +157,21 @@ export async function generateProviderImage(config: GenerationConnection, prompt
   }
   const images = await Promise.all(references.map(ref => referenceImageInput(ref.url, signal, transfer === 'file' || provider === 'gemini')))
   if (provider === 'gemini') {
+    const aspectRatio = closestStudioAspect(outputSize, geminiAspects)
+    const longerEdge = Math.max(outputSize.width, outputSize.height)
+    const shorterEdge = Math.min(outputSize.width, outputSize.height)
+    const imageSize = shorterEdge >= 2160 || longerEdge > 2800 ? '4K' : longerEdge > 1450 ? '2K' : '1K'
+    const imageConfig = model.includes('2.5-flash-image') ? { aspectRatio } : { aspectRatio, imageSize }
     const parts = images.map(image => {
       const [header, data] = image.split(',', 2)
       return { inlineData: { mimeType: header?.slice(5).split(';')[0], data } }
     })
     const result = await requestImageApi<{ candidates?: { content?: { parts?: { thought?: boolean; inlineData?: { data?: string; mimeType?: string } }[] } }[] }>(
       config, endpoint + '/models/' + encodeURIComponent(model) + ':generateContent',
-      json({ contents: [{ role: 'user', parts: [{ text: prompt }, ...parts] }], generationConfig: { responseModalities: ['IMAGE'] } }),
+      json({
+        contents: [{ role: 'user', parts: [{ text: prompt }, ...parts] }],
+        generationConfig: { responseModalities: ['IMAGE'], imageConfig },
+      }),
     )
     const image = result.candidates?.flatMap(candidate => candidate.content?.parts ?? [])
       .find(part => !part.thought && part.inlineData?.data)?.inlineData
@@ -145,21 +179,29 @@ export async function generateProviderImage(config: GenerationConnection, prompt
     return imageFromBase64(image.data, image.mimeType)
   }
   if (provider === 'qwen') {
+    const { width, height } = limitStudioPixels(outputSize, 512 * 512, 2048 * 2048)
     const content = [...images.map(image => ({ image })), { text: prompt }]
     const result = await requestImageApi<{ output?: { choices?: { message?: { content?: { image?: string }[] } }[] } }>(
       config, endpoint + '/services/aigc/multimodal-generation/generation',
-      json({ model, input: { messages: [{ role: 'user', content }] }, parameters: { n: 1 } }),
+      json({ model, input: { messages: [{ role: 'user', content }] }, parameters: { n: 1, size: `${width}*${height}` } }),
     )
     const url = result.output?.choices?.flatMap(choice => choice.message?.content ?? []).find(part => part.image)?.image
     return imageEditResult({ data: [{ url }] })
   }
   if (provider === 'doubao') {
+    const minPixels = /seedream-(?:4-5|5-0-lite)(?:-|$)/.test(model) ? 2560 * 1440 : 1280 * 720
+    const maxPixels = /seedream-(?:5-5|5-0-(?:pro|flash))(?:-|$)/.test(model) ? 4_624_220 : 4096 * 4096
+    const { width, height } = limitStudioPixels(outputSize, minPixels, maxPixels)
     return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/generations',
-      json({ model, prompt, image: images.length === 1 ? images[0] : images, response_format: 'url' })))
+      json({
+        model, prompt, image: images.length === 1 ? images[0] : images,
+        size: `${width}x${height}`, response_format: 'b64_json',
+      })))
   }
   const openaiPayload: Record<string, unknown> = {
     model,
     prompt,
+    size: openAiImageSize(model, outputSize),
     images: images.map(image_url => ({ image_url })),
   }
   if (model.startsWith('gpt-image')) openaiPayload.moderation = 'low'

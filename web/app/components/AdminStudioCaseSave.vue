@@ -21,6 +21,7 @@ const imageFile = shallowRef<File>()
 const needsFile = ref(false)
 const errorMessage = ref('')
 const formId = useId()
+const maxGeneratedImageBytes = 48 * 1024 * 1024
 let request: AbortController | undefined
 
 function setDefaultCategory() {
@@ -55,7 +56,7 @@ function chooseFile(event: Event) {
 async function readResult(entry: StudioGeneratedImage, signal: AbortSignal) {
   if (imageFile.value) return imageFile.value
   try {
-    if (isLocalImageDataUrl(entry.src)) return await referenceImageBlob(entry.src, signal)
+    if (isLocalImageDataUrl(entry.src)) return await referenceImageBlob(entry.src, signal, maxGeneratedImageBytes)
     const response = await fetch(entry.src, { signal, credentials: 'omit' })
     if (!response.ok) throw new Error()
     return await response.blob()
@@ -96,8 +97,10 @@ async function prepareImage(blob: Blob) {
       context.globalCompositeOperation = 'destination-over'
       context.fillStyle = '#fff'
       context.fillRect(0, 0, canvas.width, canvas.height)
-      const jpeg = await encodeImage(canvas, 'image/jpeg', .9)
-      if (jpeg.size <= limit) return { blob: jpeg, width: canvas.width, height: canvas.height }
+      for (const quality of [.9, .82, .72]) {
+        const jpeg = await encodeImage(canvas, 'image/jpeg', quality)
+        if (jpeg.size <= limit) return { blob: jpeg, width: canvas.width, height: canvas.height }
+      }
     }
     throw new Error('图片转换后仍超过 6 MiB，请压缩后重试。')
   } finally {

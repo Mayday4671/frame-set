@@ -1,4 +1,5 @@
 import { allowsImageApiProxy, isHostedReferenceImage, type ImageProvider } from '#shared/utils/imageProviders'
+import { adminImageErrorMessage } from './imageProviderError'
 
 function isLoopback(url: URL) {
   return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
@@ -27,20 +28,21 @@ function imageUrl(value: string) {
 }
 
 const LOCAL_DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/i
+const MAX_REFERENCE_IMAGE_BYTES = 15 * 1024 * 1024
 
 /** 判断参考图地址是否为浏览器本地上传的受支持图片 Data URL */
 export function isLocalImageDataUrl(value: string) {
   return LOCAL_DATA_URL_RE.test(value)
 }
 
-function decodeLocalImageBlob(value: string): Blob {
+function decodeLocalImageBlob(value: string, maxBytes = MAX_REFERENCE_IMAGE_BYTES): Blob {
   const match = LOCAL_DATA_URL_RE.exec(value)
   if (!match) throw new Error('请选择 PNG、JPEG 或 WebP 格式的本地图片')
   const mime = match[1]!.toLowerCase()
   const base64 = match[2]!.replace(/\s+/g, '')
   const binary = atob(base64)
-  if (binary.length > 15 * 1024 * 1024) {
-    throw new Error('请选择小于 15 MB 的 PNG、JPEG 或 WebP 参考图')
+  if (binary.length > maxBytes) {
+    throw new Error(`图片大小最多为 ${maxBytes / (1024 * 1024)} MiB`)
   }
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
@@ -48,10 +50,10 @@ function decodeLocalImageBlob(value: string): Blob {
 }
 
 /**
- * 读取参考图为 Blob（支持本地上传 Data URL，托管外链自动经由同源代理绕过 CORS），并校验图片类型与 15 MB 体积上限。
+ * 读取图片为 Blob（支持本地 Data URL 和托管图），并校验格式和大小。
  */
-export async function referenceImageBlob(value: string, signal: AbortSignal) {
-  if (isLocalImageDataUrl(value)) return decodeLocalImageBlob(value)
+export async function referenceImageBlob(value: string, signal: AbortSignal, maxBytes = MAX_REFERENCE_IMAGE_BYTES) {
+  if (isLocalImageDataUrl(value)) return decodeLocalImageBlob(value, maxBytes)
   const url = imageUrl(value)
   const current = new URL(window.location.href)
   const sameLocalApp = isLoopback(url) && isLoopback(current) && url.port === current.port
@@ -61,8 +63,8 @@ export async function referenceImageBlob(value: string, signal: AbortSignal) {
   const response = await fetch(source, { signal, credentials: 'omit', redirect: 'error' })
   if (!response.ok) throw new Error('参考图读取失败')
   const blob = await response.blob()
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || blob.size > 15 * 1024 * 1024) {
-    throw new Error('请选择小于 15 MB 的 PNG、JPEG 或 WebP 参考图')
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || blob.size > maxBytes) {
+    throw new Error(`请选择不超过 ${maxBytes / (1024 * 1024)} MiB 的 PNG、JPEG 或 WebP 图片`)
   }
   return blob
 }
@@ -105,7 +107,9 @@ export function imageFromBase64(data: string, mime = 'image/png'): GeneratedRole
 export function imageEditResult(value: { data?: { b64_json?: unknown; url?: unknown }[] } | null): GeneratedRoleImage {
   const image = Array.isArray(value?.data) ? value.data[0] : undefined
   if (typeof image?.b64_json === 'string' && image.b64_json) {
-    return imageFromBase64(image.b64_json)
+    const mime = image.b64_json.startsWith('/9j/') ? 'image/jpeg'
+      : image.b64_json.startsWith('UklGR') ? 'image/webp' : 'image/png'
+    return imageFromBase64(image.b64_json, mime)
   }
   if (typeof image?.url === 'string' && image.url) {
     const parsed = new URL(image.url)
@@ -170,8 +174,8 @@ export async function requestImageApi<T>(connection: ImageApiTransport, address:
         detail?: unknown
         code?: unknown
       }
-      const raw = data?.error?.message ?? data?.message ?? data?.msg ?? data?.detail
-      if (typeof raw === 'string' && raw.trim()) detail = raw.trim().slice(0, 240)
+      const raw = data?.error?.message ?? (adminCsrf ? data?.detail : undefined) ?? data?.message ?? data?.msg ?? data?.detail
+      if (typeof raw === 'string' && raw.trim()) detail = adminCsrf ? raw.trim() : raw.trim().slice(0, 240)
       const rawCode = data?.error?.code ?? data?.code
       if (typeof rawCode === 'string') code = rawCode.trim()
       const rawStage = data?.error?.moderation_details?.moderation_stage
@@ -179,6 +183,7 @@ export async function requestImageApi<T>(connection: ImageApiTransport, address:
     } catch {
       // 忽略非 JSON 错误体，回退到通用状态提示。
     }
+    if (adminCsrf) throw new Error(adminImageErrorMessage(response.status, detail, code, moderationStage))
     if (response.status === 401 || response.status === 403) {
       throw new Error(detail ? `接口鉴权失败（HTTP ${response.status}）：${detail}` : '接口鉴权失败，请检查服务商和已保存的密钥。')
     }
