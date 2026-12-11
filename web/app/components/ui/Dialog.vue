@@ -5,8 +5,8 @@ import { cn } from '~/lib/utils'
 const open = defineModel<boolean>('open', { default: false })
 withDefaults(defineProps<{
   title: string; description?: string; wide?: boolean; bodyKey?: string; panelClass?: string; centeredTitle?: boolean; overlayClass?: string
-  closeOnOutside?: boolean; closeOnEsc?: boolean; panelStyle?: StyleValue
-}>(), { closeOnOutside: true, closeOnEsc: true })
+  closeOnOutside?: boolean; closeOnEsc?: boolean; showClose?: boolean; panelStyle?: StyleValue
+}>(), { closeOnOutside: true, closeOnEsc: true, showClose: true })
 const titleId = useId()
 const descriptionId = useId()
 </script>
@@ -20,6 +20,7 @@ const descriptionId = useId()
           : 'max-h-[90dvh] w-[calc(100%-32px)] max-w-md', panelClass)"
         content-class="min-h-0"
         :style="panelStyle"
+        :show-close="showClose"
         close-label="关闭"
         :overlay-class="overlayClass"
         :close-on-outside="closeOnOutside"

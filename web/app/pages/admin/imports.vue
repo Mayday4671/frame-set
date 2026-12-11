@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, FileCheck2, FileJson, ImagePlus } from '@lucide/vue'
+import { Check, FileCheck2, FileJson, ImagePlus, Link2 } from '@lucide/vue'
 import type { AdminImportBatch, CaseStatus } from '~/types/admin'
 
 type Batch = AdminImportBatch & { complete: boolean }
@@ -51,6 +51,7 @@ const previews = shallowRef<Record<string, string>>({})
 const result = shallowRef<Preview>()
 const completed = shallowRef<Batch>()
 const busy = ref(false)
+const xBatchOpen = ref(false)
 const problem = ref('')
 const step = computed(() => completed.value ? 3 : result.value ? 2 : 1)
 const stepHeading = ref<HTMLElement>()
@@ -134,6 +135,9 @@ async function upload(commit: boolean) {
           {{ label }}
         </li>
       </ol>
+      <UiButton type="button" variant="outline" size="sm" :disabled="busy" aria-haspopup="dialog" @click="xBatchOpen = true">
+        <Link2 aria-hidden="true" /> 批量导入 X 帖子
+      </UiButton>
     </UiCard>
 
     <UiCard class="import-flow">
@@ -215,6 +219,7 @@ async function upload(commit: boolean) {
     </UiCard>
 
     <AdminImportHistory ref="historyRef" />
+    <AdminXPostBatchImport v-if="xBatchOpen" v-model:open="xBatchOpen" @published="refreshNuxtData('admin-shell-counts')" />
   </div>
 </template>
 
