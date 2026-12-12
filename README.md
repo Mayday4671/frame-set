@@ -68,6 +68,7 @@ FRAMESET_GOOGLE_REDIRECT_URI=http://127.0.0.1:3100/api/account/oauth2/callback/g
 
 ## 项目入口
 
+- [后台改造交接（2026-12-12）](docs/admin-redesign-20261212.md) 包含换机启动、界面截图、模块入口及真实数据联调清单。
 - `web` 放置 Nuxt 公开站点和同源 API 转发。
 - `server` 放置 Spring Boot API、MyBatis-Plus 查询、Flyway 迁移和媒体读取。
 - `prototype` 存放 V0.1 交互原型。
