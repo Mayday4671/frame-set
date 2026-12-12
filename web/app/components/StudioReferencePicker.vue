@@ -98,9 +98,10 @@ function showPreview(item: ReferenceItem, image: ReferenceImage) {
 </script>
 
 <template>
+  <!-- 下拉菜单打开时 Reka 会禁用 body 的指针事件，图库面板仍需接收其他筛选框的点击。 -->
   <UiDialog :open="true" :title="`选择${libraryInfo.short}`" :wide="!!preview"
             :panel-style="previewSize.style.value"
-            :panel-class="preview ? 'studio-reference-picker admin-media-dialog' : 'studio-reference-picker h-[90dvh] max-w-5xl'"
+            :panel-class="preview ? 'studio-reference-picker admin-media-dialog' : 'studio-reference-picker pointer-events-auto h-[90dvh] max-w-5xl'"
             @update:open="value => { if (!value) emit('close') }">
     <div v-if="preview" class="admin-media-split">
       <div class="admin-media-art">
@@ -128,12 +129,9 @@ function showPreview(item: ReferenceItem, image: ReferenceImage) {
       </div>
     </div>
     <div v-else ref="list-top" class="space-y-4 pt-2 pb-5">
-      <div class="flex items-center gap-4">
-        <InspiraHaloSearch v-model="search" appearance="toolbar" class="min-w-0 flex-1" :label="`搜索${libraryInfo.short}`"
-                           :placeholder="`搜索${libraryInfo.short}…`" :maxlength="120" :has-applied-query="Boolean(term)"
-                           @submit="applySearch" @clear="applySearch" />
-        <span class="hidden text-xs text-muted-foreground sm:inline pointer-coarse:hidden">双击卡片直接选用</span>
-      </div>
+      <InspiraHaloSearch v-model="search" appearance="toolbar" class="min-w-0 w-full" :label="`搜索${libraryInfo.short}`"
+                         :placeholder="`搜索${libraryInfo.short}…`" :maxlength="120" :has-applied-query="Boolean(term)"
+                         @submit="applySearch" @clear="applySearch" />
       <div v-if="sourceOptions.length > 1 || facetGroups.length" class="flex flex-wrap items-center gap-2" role="group" aria-label="图库筛选">
         <UiSelect v-if="sourceOptions.length > 1" :model-value="source" :options="sourceOptions" label="素材来源"
                   appearance="filter" size="sm" lazy-options portal-to=".studio-reference-picker" class="w-36 max-w-full sm:w-40"

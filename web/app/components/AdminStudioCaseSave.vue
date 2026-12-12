@@ -14,6 +14,7 @@ const saved = useState<Record<string, number>>('admin-studio-saved-cases', () =>
 const caseId = computed(() => saved.value[props.entry.requestId])
 const open = ref(false)
 const busy = ref(false)
+const publish = ref(true)
 const target = shallowRef<StudioGeneratedImage>()
 const title = ref('')
 const category = ref('')
@@ -38,6 +39,7 @@ watch(categoryOptions, () => { if (open.value) setDefaultCategory() })
 onBeforeUnmount(() => request?.abort())
 
 function start() {
+  publish.value = true
   target.value = props.entry
   casePrompt.value = props.entry.optimizedPrompt ?? props.entry.prompt
   title.value = `AI 角色合成 · ${props.entry.createdAt}`
@@ -150,14 +152,17 @@ async function save() {
     const form = new FormData()
     form.append('manifest', new Blob([JSON.stringify(manifest)], { type: 'application/json' }), 'manifest.json')
     form.append('images', image.blob, file)
-    const created = await mutate<{ id: number; driveSync?: string }>('/api/admin/cases?syncWallpaper=true', 'POST', form)
+    const created = await mutate<{ id: number; status: string; driveSync?: string }>(
+      `/api/admin/cases?syncWallpaper=true&publish=${publish.value}`, 'POST', form)
     saved.value = { ...saved.value, [entry.requestId]: created.id }
     open.value = false
     const driveNotice = created.driveSync === 'pending' ? '壁纸正在后台同步到 Google 云盘。'
       : created.driveSync === 'synced' ? '壁纸已同步到 Google 云盘。'
         : created.driveSync === 'failed' ? '云盘同步失败，可在全局配置重试。'
           : created.driveSync === 'not_connected' ? '可在全局配置连接 Google 云盘。' : undefined
-    notify({ status: 'success', title: '已保存到案例草稿', description: driveNotice })
+    const notice = created.status === 'PUBLISHED' ? '案例已发布'
+      : created.status === 'DRAFT' ? '已保存到案例草稿' : '案例已保存，请在案例库查看状态'
+    notify({ status: 'success', title: notice, description: driveNotice })
     void refreshNuxtData('admin-shell-counts')
   } catch (error) {
     if (!controller.signal.aborted) {
@@ -177,7 +182,7 @@ async function save() {
     <Save aria-hidden="true" /> 保存到案例库
   </UiButton>
 
-  <UiDialog :open="open" wide title="保存到案例库" description="将成图和提示词保存为案例草稿。"
+  <UiDialog :open="open" wide title="保存到案例库" description="将成图和提示词保存到案例库，发布后前台可见。"
             panel-class="admin-studio-save-dialog admin-media-dialog" :panel-style="preview.style.value"
             :show-close="!busy" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
     <div v-if="target" class="admin-media-split">
@@ -204,14 +209,18 @@ async function save() {
         <ShadcnLabel v-if="needsFile" class="grid gap-1.5">选择下载的原图
           <UiInput type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" required @change="chooseFile" />
         </ShadcnLabel>
-        <p class="text-sm text-muted-foreground">如已连接 Google 云盘，保存草稿后会同步壁纸。</p>
+        <div class="admin-check">
+          <ShadcnCheckbox :id="formId + '-publish'" :model-value="publish" :disabled="busy" @update:model-value="publish = $event === true" />
+          <ShadcnLabel :for="formId + '-publish'">保存后立即发布</ShadcnLabel>
+        </div>
+        <p class="text-sm text-muted-foreground">如已连接 Google 云盘，保存后会同步壁纸。</p>
         <p v-if="errorMessage" role="alert" class="text-sm text-destructive">{{ errorMessage }}</p>
       </form>
     </div>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>
       <UiButton type="submit" :form="formId" :disabled="busy || !title.trim() || !category || !casePrompt.trim() || (needsFile && !imageFile)">
-        {{ busy ? '正在保存…' : '保存草稿' }}
+        {{ busy ? '正在保存…' : publish ? '保存并发布' : '保存草稿' }}
       </UiButton>
     </template>
   </UiDialog>

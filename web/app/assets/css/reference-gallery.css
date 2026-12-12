@@ -443,6 +443,9 @@
   background: var(--selected);
   outline-offset: -3px;
 }
+@container controls (width >= 39rem) {
+  .studio-workspace-admin .studio-slot-head { padding-inline-start: 12px; }
+}
 @container controls (width < 39rem) {
   .studio-slot-dot { display: none; }
   .studio-slot-head { padding-inline: .35rem; }

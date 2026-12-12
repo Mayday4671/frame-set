@@ -164,8 +164,9 @@ class AdminCatalogController {
     @ResponseStatus(HttpStatus.CREATED)
     AdminCases.Created createCase(@RequestPart("manifest") MultipartFile manifest,
                                  @RequestPart(value = "images", required = false) List<MultipartFile> images,
-                                 @RequestParam(defaultValue = "false") boolean syncWallpaper) {
-        return cases.create(files.read(manifest, images, true), syncWallpaper);
+                                 @RequestParam(defaultValue = "false") boolean syncWallpaper,
+                                 @RequestParam(defaultValue = "false") boolean publish, Principal user) {
+        return cases.create(files.read(manifest, images, true), syncWallpaper, publish, user.getName());
     }
 
     /**

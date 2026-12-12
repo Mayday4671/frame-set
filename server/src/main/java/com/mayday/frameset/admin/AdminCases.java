@@ -144,17 +144,19 @@ class AdminCases {
      * <p>通过 {@code manual:<UUID>} 外部编号加排他锁保证重复提交幂等，仅首次创建时写入标签与媒体。</p>
      */
     @Transactional
-    Created create(ImportFiles.Batch input, boolean syncWallpaper) {
+    Created create(ImportFiles.Batch input, boolean syncWallpaper, boolean publish, String username) {
         var item = singleCase(input);
         if (!item.externalId().matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
             throw invalid("新增案例编号格式有误");
         }
-        String sourceName = dictionaries.registerSource(input.manifest().source());
-        var saved = saveNewCase(input, item, sourceName, "manual-" + item.externalId(), "manual:" + item.externalId());
-        if (syncWallpaper && input.manifest().source().key().equals("ai-studio") && !item.promptOnly()) {
-            return new Created(saved.id(), studioDrive.enqueue(saved.id(), item.title()));
-        }
-        return new Created(saved.id());
+        var source = input.manifest().source();
+        boolean studioImage = source.key().equals("ai-studio") && !item.promptOnly();
+        if (publish && !studioImage) throw invalid("仅合成台生成的图文案例支持保存时发布");
+        String sourceName = dictionaries.registerSource(source);
+        var saved = saveNewCase(input, item, sourceName, "manual-" + item.externalId(), "manual:" + item.externalId(),
+                publish ? username : null);
+        String sync = syncWallpaper && studioImage ? studioDrive.enqueue(saved.id(), item.title()) : null;
+        return new Created(saved.id(), saved.status(), sync);
     }
 
     @Transactional
@@ -165,11 +167,11 @@ class AdminCases {
         String postId = XPostPreview.postId(item.sourceUrl());
         // Serialize saves for the same source before inserting the unique post slug.
         String sourceName = dictionaries.registerSource(source, true);
-        var saved = saveNewCase(input, item, sourceName, "x-post-" + postId, "x-post:" + postId);
+        var saved = saveNewCase(input, item, sourceName, "x-post-" + postId, "x-post:" + postId, null);
         if (!saved.status().equals("PUBLISHED")) {
             transition(List.of(saved.id()), new Decision("publish", null), username);
         }
-        return new Created(saved.id());
+        return new Created(saved.id(), "PUBLISHED", null);
     }
 
     private ImportManifest.Item singleCase(ImportFiles.Batch input) {
@@ -179,7 +181,7 @@ class AdminCases {
     }
 
     private SavedCase saveNewCase(ImportFiles.Batch input, ImportManifest.Item item, String sourceName,
-                                  String slug, String externalId) {
+                                  String slug, String externalId, String publishNewBy) {
         if (item.prompt().original().isBlank()) throw invalid("请填写提示词原文");
         AdminImports.validatePublicUrl(item.sourceUrl());
         if (item.rights().evidenceUrl() != null) AdminImports.validatePublicUrl(item.rights().evidenceUrl());
@@ -201,6 +203,11 @@ class AdminCases {
         if (inserted) {
             imports.replaceTags(created.id(), item.tags());
             imports.saveImages(created.id(), input, item.images());
+            // 仅发布首次保存的成图，重试不能覆盖管理员后来设置的下架或草稿状态。
+            if (publishNewBy != null) {
+                transition(List.of(created.id()), new Decision("publish", null), publishNewBy);
+                return new SavedCase(created.id(), "PUBLISHED");
+            }
         }
         return created;
     }
@@ -381,9 +388,7 @@ class AdminCases {
                  boolean promptOnly) {}
     record Dictionary(String key, String name) {}
     record SavedCase(long id, String status) {}
-    record Created(long id, @JsonInclude(JsonInclude.Include.NON_NULL) String driveSync) {
-        Created(long id) { this(id, null); }
-    }
+    record Created(long id, String status, @JsonInclude(JsonInclude.Include.NON_NULL) String driveSync) {}
     record Deletion(int deleted) {}
     record DeleteSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids) {}
     record Picture(int position, String alt, int width, int height, String url, String remoteUrl,
