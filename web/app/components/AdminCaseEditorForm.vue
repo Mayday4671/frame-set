@@ -5,6 +5,7 @@ import type { AdminCaseFields } from '~/types/admin'
 const props = defineProps<{
   formId: string
   title: string
+  imageTabs: { key: string; src?: string | null }[]
   values: AdminCaseFields
   categories: { value: string; label: string }[]
   requireRights?: boolean
@@ -15,11 +16,13 @@ const activeImage = defineModel<string>('image', { required: true })
 const emit = defineEmits<{ save: [] }>()
 const { add: notify } = useToastManager()
 const activeTab = ref('basic')
+const activeIndex = computed(() => props.imageTabs.findIndex(item => item.key === activeImage.value))
+const preview = computed(() => props.imageTabs[activeIndex.value]?.src)
 defineExpose({ showImages: () => { activeTab.value = 'images' } })
 const tabs = computed(() => [
   { value: 'basic', label: '基本资料' },
   { value: 'prompt', label: '作品提示词' },
-  ...(!props.promptOnly ? [{ value: 'images', label: '图片' }] : []),
+  ...(!props.promptOnly ? [{ value: 'images', label: '图片管理' }] : []),
 ])
 watch(() => props.promptOnly, (promptOnly) => {
   if (promptOnly && activeTab.value === 'images') activeTab.value = 'prompt'
@@ -52,10 +55,24 @@ async function validate(event: Event) {
 </script>
 
 <template>
-  <UiCard :id="formId" as="form" class="admin-case-editor-form" novalidate @submit.prevent="validate">
-    <TabsRoot :model-value="activeTab" @update:model-value="activeTab = String($event)">
+  <form :id="formId" class="admin-case-editor-form" :aria-label="title" novalidate @submit.prevent="validate">
+    <div v-if="!promptOnly" class="admin-editor-preview">
+      <div class="admin-editor-stage">
+        <img v-if="preview" :src="preview" :alt="values.title || '图片预览'" referrerpolicy="no-referrer">
+        <slot v-else name="empty-preview">
+          <UiButton type="button" variant="outline" @click="activeTab = 'images'">检查图片链接</UiButton>
+        </slot>
+      </div>
+      <div class="admin-editor-preview-caption">
+        <strong>图片预览</strong>
+        <span>第 {{ activeIndex + 1 }} 张 / 共 {{ imageTabs.length }} 张</span>
+      </div>
+      <AdminCaseImageTabList v-model="activeImage" :items="imageTabs">
+        <slot name="image-actions" />
+      </AdminCaseImageTabList>
+    </div>
+    <TabsRoot class="admin-editor-fields" :model-value="activeTab" @update:model-value="activeTab = String($event)">
       <div class="admin-case-editor-header">
-        <h2 class="text-base font-semibold">{{ title }}</h2>
         <TabsList aria-label="案例编辑分区" class="admin-case-editor-tabs">
           <TabsTrigger v-for="tab in tabs" :key="tab.value" :value="tab.value" type="button" class="admin-case-editor-tab">
             {{ tab.label }}
@@ -74,5 +91,5 @@ async function validate(event: Event) {
         <slot name="images" />
       </TabsContent>
     </TabsRoot>
-  </UiCard>
+  </form>
 </template>

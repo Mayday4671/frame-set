@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KeyRound, Save } from '@lucide/vue'
+import { KeyRound, Pencil } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import { imageProviderDefault, imageProviders, isImageProvider } from '#shared/utils/imageProviders'
 import type { AdminStudioImageProfile } from '~/types/studio'
@@ -18,13 +18,34 @@ const apiKey = ref('')
 const busy = ref(false)
 const problem = ref('')
 
-watch([provider, saved], ([type, profile]) => {
-  const defaults = imageProviderDefault(type)
-  endpoint.value = profile?.endpoint ?? defaults.endpoint
-  model.value = profile?.model ?? defaults.model
+const editorId = useId()
+const open = ref(false)
+const keyOnly = ref(false)
+const profile = computed(() => saved.value ?? imageProviderDefault(provider.value))
+let originalProvider = provider.value
+
+function resetFields() {
+  endpoint.value = profile.value.endpoint
+  model.value = profile.value.model
   apiKey.value = ''
   problem.value = ''
-}, { immediate: true })
+}
+
+watch([provider, saved], resetFields, { immediate: true })
+
+function edit(replace = false) {
+  originalProvider = provider.value
+  keyOnly.value = replace
+  resetFields()
+  open.value = true
+}
+
+function cancel() {
+  if (busy.value) return
+  open.value = false
+  provider.value = originalProvider
+  resetFields()
+}
 
 function selectProvider(value: string) {
   if (isImageProvider(value) && value !== 'comfy') provider.value = value
@@ -40,6 +61,7 @@ async function save() {
     })
     data.value = [...(data.value ?? []).filter(profile => profile.provider !== updated.provider), updated]
     apiKey.value = ''
+    open.value = false
     notify({ status: 'success', title: '后台生图密钥已加密保存' })
   } catch (err) {
     problem.value = adminRequestStatus(err) === 503 ? '服务器加密主密钥不可用，请检查 FRAMESET_STUDIO_ENCRYPTION_KEY。'
@@ -51,40 +73,72 @@ async function save() {
 </script>
 
 <template>
-  <UiCard class="grid gap-4 p-4 sm:p-5">
-    <header class="grid gap-1">
-      <h2 class="flex items-center gap-2"><KeyRound class="size-4 text-primary" aria-hidden="true" /> 后台 AI 生图</h2>
-      <p class="text-xs text-muted-foreground">密钥加密保存在服务器，供后台角色合成台使用。</p>
+  <section class="ops-panel">
+    <header>
+      <h2>生图服务</h2>
+      <div v-if="data" class="admin-actions">
+        <UiBadge :variant="saved ? 'success' : 'warning'">{{ saved ? '已就绪' : '待配置' }}</UiBadge>
+        <UiButton type="button" :disabled="busy" @click="edit()"><Pencil aria-hidden="true" /> 编辑配置</UiButton>
+      </div>
     </header>
-    <p v-if="status === 'pending' && !data" class="text-sm text-muted-foreground" role="status">正在读取生图配置…</p>
+    <p v-if="status === 'pending' && !data" class="text-muted-foreground" role="status">正在读取生图配置…</p>
     <div v-else-if="error && !data" class="flex flex-wrap items-center gap-2" role="alert">
       <span class="admin-error">后台生图配置加载失败。</span>
-      <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
+      <UiButton type="button" variant="outline" @click="refresh()">重试</UiButton>
     </div>
-    <form v-else class="grid max-w-3xl gap-3" @submit.prevent="save">
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div class="grid gap-1.5 text-sm">服务商
-          <UiSelect :model-value="provider" :options="options" label="服务商" class="w-full"
+    <template v-else-if="data">
+      <dl class="ops-values">
+        <div><dt>服务商</dt><dd>{{ imageProviders[provider].label }}</dd></div>
+        <div><dt>模型 ID</dt><dd>{{ profile.model }}</dd></div>
+        <div><dt>接口地址</dt><dd>{{ profile.endpoint }}</dd></div>
+        <div>
+          <dt>API Key</dt>
+          <dd><KeyRound :size="16" aria-hidden="true" /> {{ saved ? '已加密保存' : '未配置' }}</dd>
+          <dd>
+            <button class="ops-link" type="button" :disabled="busy" @click="edit(!!saved)">
+              {{ saved ? '更换密钥' : '配置密钥' }}
+            </button>
+          </dd>
+        </div>
+      </dl>
+      <footer>
+        <span>各服务商的接口、模型和密钥单独保存。</span>
+        <NuxtLink to="/admin/studio" class="ops-link">AI 角色合成台</NuxtLink>
+      </footer>
+    </template>
+  </section>
+  <AdminDrawer :open="open" :title="keyOnly ? '更换密钥 · ' + imageProviders[provider].label : '编辑后台 AI 生图'"
+               :width="keyOnly ? 530 : 620" @update:open="!$event && cancel()">
+    <form :id="editorId" class="ops-form" @submit.prevent="save">
+      <template v-if="!keyOnly">
+        <div class="admin-field">
+          <label :for="editorId + '-provider'">服务商</label>
+          <UiSelect :id="editorId + '-provider'" :model-value="provider" :options="options" label="服务商"
                     :disabled="busy" @update:model-value="selectProvider" />
         </div>
-        <ShadcnLabel class="grid gap-1.5">模型 ID
-          <UiInput v-model="model" required maxlength="200" :disabled="busy" />
-        </ShadcnLabel>
+        <div class="admin-field">
+          <label :for="editorId + '-model'">模型 ID</label>
+          <UiInput :id="editorId + '-model'" v-model="model" required maxlength="200" :disabled="busy" />
+        </div>
+        <div class="admin-field">
+          <label :for="editorId + '-url'">接口地址</label>
+          <UiInput :id="editorId + '-url'" v-model="endpoint" type="url" required maxlength="2000" :disabled="busy" />
+        </div>
+      </template>
+      <div class="admin-field">
+        <label :for="editorId + '-key'">API Key</label>
+        <UiInput :id="editorId + '-key'" v-model="apiKey" type="password" autocomplete="new-password" maxlength="512"
+                 :required="keyOnly || !saved" :placeholder="saved && !keyOnly ? '留空保留现有密钥' : '输入服务商 API Key'" :disabled="busy" />
+        <p class="ops-hint">密钥加密保存在服务器，供后台角色合成台使用。</p>
       </div>
-      <ShadcnLabel class="grid gap-1.5">接口地址
-        <UiInput v-model="endpoint" type="url" required maxlength="2000" :disabled="busy" />
-      </ShadcnLabel>
-      <ShadcnLabel class="grid gap-1.5">API Key
-        <UiInput v-model="apiKey" type="password" autocomplete="new-password" maxlength="512" :required="!saved"
-                 :placeholder="saved ? '已加密保存，填写新密钥可替换' : '输入服务商 API Key'" :disabled="busy" />
-      </ShadcnLabel>
       <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
-      <div class="flex items-center gap-3">
-        <UiButton type="submit" size="sm" :disabled="busy || !endpoint.trim() || !model.trim() || (!saved && !apiKey.trim())">
-          <Save aria-hidden="true" /> {{ busy ? '正在保存…' : '保存生图配置' }}
-        </UiButton>
-        <span v-if="saved" class="text-xs text-muted-foreground">密钥已保存</span>
-      </div>
     </form>
-  </UiCard>
+    <template #footer>
+      <UiButton type="button" variant="outline" :disabled="busy" @click="cancel">取消</UiButton>
+      <UiButton type="submit" :form="editorId"
+                :disabled="busy || !endpoint.trim() || !model.trim() || ((keyOnly || !saved) && !apiKey.trim())">
+        {{ busy ? '正在保存…' : keyOnly ? '保存密钥' : '保存生图配置' }}
+      </UiButton>
+    </template>
+  </AdminDrawer>
 </template>

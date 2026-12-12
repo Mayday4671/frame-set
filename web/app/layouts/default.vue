@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, Bookmark, BookOpen, Bot, FileText, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
+import { Bookmark, BookOpen, Bot, FileText, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
 import { NuxtLink } from '#components'
 import { useToastManager } from 'reka-ui'
 import type { Component } from 'vue'
@@ -88,7 +88,7 @@ async function pickRandom() {
     <a class="skip-link" href="#main-content">跳转至内容</a>
     <aside id="site-sidebar" class="site-sidebar">
       <NuxtLink to="/" class="brand">
-        <span class="brand-mark"><Aperture :size="19" aria-hidden="true" /></span>
+        <FrameSetMark />
         <span>帧集 <small>FRAME SET</small></span>
       </NuxtLink>
       <nav aria-label="主导航" class="site-nav">
@@ -123,7 +123,7 @@ async function pickRandom() {
           <PanelLeft aria-hidden="true" />
         </UiButton>
         <NuxtLink to="/" class="mobile-brand" aria-label="帧集首页">
-          <Aperture :size="22" aria-hidden="true" />
+          <FrameSetMark class="size-7" />
         </NuxtLink>
         <span class="site-header-title" :title="currentPage">{{ currentPage }}</span>
         <div class="site-header-actions" role="group" aria-label="工作台操作">

@@ -26,7 +26,7 @@ export function enforceStudioRateLimit(event: H3Event, scope: string, maxPerMinu
         if (now - bucket.windowStart >= WINDOW_MS) buckets.delete(entryKey)
       }
       if (buckets.size >= MAX_BUCKETS) {
-        setResponseHeader(event, 'retry-after', '60')
+        setResponseHeader(event, 'retry-after', 60)
         throw createError({ statusCode: 429, statusMessage: '当前请求繁忙，请稍后再试' })
       }
     }
@@ -37,7 +37,7 @@ export function enforceStudioRateLimit(event: H3Event, scope: string, maxPerMinu
   existing.count += 1
   if (existing.count > maxPerMinute) {
     const retryAfter = Math.max(1, Math.ceil((WINDOW_MS - (now - existing.windowStart)) / 1000))
-    setResponseHeader(event, 'retry-after', String(retryAfter))
+    setResponseHeader(event, 'retry-after', retryAfter)
     throw createError({ statusCode: 429, statusMessage: '请求过于频繁，请稍后再试' })
   }
 }

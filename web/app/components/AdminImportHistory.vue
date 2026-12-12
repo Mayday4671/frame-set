@@ -47,14 +47,13 @@ defineExpose({ refreshFirstPage })
         <th scope="row" class="import-batch-id">#{{ batch.id }}</th>
         <ShadcnTableCell class="font-medium">{{ batch.sourceName }}</ShadcnTableCell>
         <ShadcnTableCell>+{{ batch.importedCases }} 条</ShadcnTableCell>
-        <ShadcnTableCell class="import-record-detail">{{ batch.complete ? batch.totalCases - batch.importedCases : '—' }}</ShadcnTableCell>
+        <ShadcnTableCell class="import-record-detail">{{ batch.complete ? (batch.totalCases - batch.importedCases) + ' 条' : '—' }}</ShadcnTableCell>
         <ShadcnTableCell class="import-record-detail">{{ batch.createdBy }}</ShadcnTableCell>
         <ShadcnTableCell class="import-record-detail">
           <time :datetime="batch.createdAt">{{ formatAdminTime(batch.createdAt) }}</time>
         </ShadcnTableCell>
         <ShadcnTableCell>
           <UiBadge :variant="batch.complete ? 'success' : 'warning'" class="import-history-status">
-            <span class="import-status-dot" aria-hidden="true" />
             {{ batch.complete ? '已完成' : '处理中' }}
           </UiBadge>
         </ShadcnTableCell>
@@ -73,96 +72,18 @@ defineExpose({ refreshFirstPage })
 </template>
 
 <style scoped>
-.import-history { flex: 1 1 0; }
-
+.import-history.admin-list-panel { min-height: 18rem; border: 0; border-radius: 0; box-shadow: none; }
 .import-history-header {
   display: flex;
-  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  min-height: 39px;
-  gap: 4px 12px;
-  padding: 8px 16px;
-  border-block-end: 1px solid var(--border);
+  gap: .75rem;
+  padding-block: .35em 1em;
 }
-
-.import-history :deep(.ui-table-scroll) {
-  flex: 1;
-  min-block-size: 0;
-  overflow: auto;
-}
-
-.import-history :deep(.ui-pagination) { flex: none; }
+.import-history-header h2 { font-size: 1.16em; font-weight: 600; }
 .import-history :deep(.admin-empty) { flex: 1; align-content: center; }
-
-.import-history :deep(.import-history-table) {
-  min-width: 640px;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.import-history :deep(thead) {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 2;
-}
-
-.import-history :deep(.import-history-table :is(th, td)) {
-  min-width: 0;
-  padding: 9px 12px;
-  border-block-end: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
-  white-space: nowrap;
-}
-
-.import-history :deep(.import-history-table thead th) {
-  block-size: 38px;
-  background: var(--background);
-  font-size: 11px;
-}
-
-.import-history :deep(thead th:nth-child(1)) { width: 18.7%; }
-.import-history :deep(thead th:nth-child(2)) { width: 17%; }
-.import-history :deep(thead th:nth-child(3)) { width: 10.2%; }
-.import-history :deep(thead th:nth-child(4)) { width: 9.3%; }
-.import-history :deep(thead th:nth-child(5)) { width: 12.3%; }
-.import-history :deep(thead th:nth-child(7)) { width: 9%; }
-
-.import-history :deep(.import-history-table tbody tr:last-child > *) { border-block-end: 0; }
-
-.import-history :deep(.import-history-table tr > :first-child) {
-  position: sticky;
-  inset-inline-start: 0;
-  padding-inline-start: 16px;
-}
-
-.import-history :deep(.import-batch-id) {
-  inset-block-start: auto;
-  z-index: 1;
-  color: var(--muted-foreground);
-  background: var(--card);
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.import-history :deep(tr:hover .import-batch-id) { background: var(--admin-row-hover); }
-
-.import-history :deep(.import-history-table tr > :last-child) {
-  padding-inline-end: 16px;
-  text-align: end;
-}
-
+.import-history :deep(.import-history-table) { min-width: 48rem; font-variant-numeric: tabular-nums; }
+.import-history .import-batch-id { position: static; background: transparent; text-align: left; color: var(--muted-foreground); font-weight: 400; }
 .import-record-detail { color: var(--muted-foreground); }
-
-.import-history-status { border-radius: 999px; }
-
-.import-status-dot {
-  inline-size: 6px;
-  block-size: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
 </style>

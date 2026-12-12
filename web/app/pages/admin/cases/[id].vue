@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, ClipboardCheck, Eye, Pencil, Trash2 } from '@lucide/vue'
-import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
+import { Eye, Pencil, Trash2 } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseDeletion, AdminCaseDetail, AdminCaseFields, AdminOption, AdminPrompt, CaseReviewAction } from '~/types/admin'
 
@@ -43,7 +43,9 @@ onMounted(() => { dialogReady.value = true })
 const editorId = useId()
 const { data, error, refresh } = useAdminRead<AdminCaseDetail>(endpoint)
 const section = computed(() => (data.value?.entry.promptOnly ?? route.path.startsWith('/admin/prompts/')) ? '/admin/prompts' : '/admin/cases')
-const listRoute = computed(() => ({ path: section.value, query: { ...route.query, edit: undefined } }))
+const listRoute = computed(() => route.query.from === 'workbench'
+  ? { path: '/admin' }
+  : { path: section.value, query: { ...route.query, edit: undefined } })
 const { data: categories } = useAdminRead<AdminOption[]>('/api/admin/categories', {
   current: () => data.value?.entry.category,
 })
@@ -62,6 +64,19 @@ const draft = ref<Editor>()
 const activeImageTab = ref('1')
 const busy = ref(false)
 const confirmingDelete = ref(false)
+const historyOpen = ref(false)
+const promptOnly = computed(() => section.value === '/admin/prompts')
+const entryName = computed(() => promptOnly.value ? '纯提示词' : '案例')
+const dialogTitle = computed(() => {
+  if (confirmingDelete.value) return '删除' + entryName.value
+  if (historyOpen.value) return '操作记录'
+  return draft.value ? '编辑' + entryName.value : entryName.value + '详情'
+})
+const panelClass = computed(() => {
+  if (confirmingDelete.value || historyOpen.value) return 'admin-case-confirm'
+  return ['admin-case-dialog', draft.value && 'admin-case-dialog-editor', promptOnly.value && 'admin-prompt-dialog']
+    .filter(Boolean).join(' ')
+})
 const imagePosition = ref(1)
 const savedImages = computed(() => new Map(data.value?.images.map(image => [image.position, image]) ?? []))
 const imageTabs = computed(() => draft.value?.images.map(image => ({
@@ -242,20 +257,29 @@ async function deleteCase() {
 function closeDialog(open: boolean) {
   if (open || busy.value) return
   if (confirmingDelete.value) return askDelete(false)
+  if (historyOpen.value) {
+    historyOpen.value = false
+    return
+  }
+  if (draft.value && route.query.edit !== '1') {
+    draft.value = undefined
+    return
+  }
   dialogOpen.value = false
   void navigateTo(listRoute.value, { replace: true })
 }
 </script>
 
 <template>
-  <UiDialog v-if="dialogReady" :open="dialogOpen" :title="confirmingDelete ? '删除案例' : draft ? '编辑案例' : data?.entry.title ?? '案例资料'"
+  <UiDialog v-if="dialogReady" :open="dialogOpen" :title="dialogTitle"
             :description="confirmingDelete ? '删除后，关联的收藏、反馈和操作记录会一并移除。' : undefined"
-            :panel-class="draft ? 'admin-case-dialog admin-case-dialog-editor' : 'admin-case-dialog'"
-            :close-on-outside="!draft && !busy" :close-on-esc="!draft && !busy" :wide="!confirmingDelete" @update:open="closeDialog">
+            :panel-class="panelClass" :close-on-outside="!draft && !busy" :close-on-esc="!busy"
+            :wide="!confirmingDelete && !historyOpen" @update:open="closeDialog">
     <div v-if="confirmingDelete" class="mt-4 text-sm">
       <p class="break-words">{{ data?.entry.title }}</p>
     </div>
-    <AdminCaseEditorForm v-else-if="draft && data" ref="editor" :form-id="editorId" v-model:image="activeImageTab" title="编辑案例"
+    <AdminCaseEditorForm v-else-if="draft && data" ref="editor" :form-id="editorId" v-model:image="activeImageTab"
+                         :title="dialogTitle" :image-tabs="imageTabs"
                          :values="draft" :categories="categoryOptions" :prompt-only="data.entry.promptOnly"
                          :allow-blank-original="!data.entry.originalPrompt.trim()" @save="save">
       <template #source>
@@ -266,137 +290,139 @@ function closeDialog(open: boolean) {
         </div>
       </template>
       <template #images>
-        <TabsRoot :model-value="activeImageTab" @update:model-value="activeImageTab = String($event)">
-          <AdminCaseImageTabList :items="imageTabs" />
-          <TabsContent v-for="(image, index) in draft.images" v-show="activeImageTab === String(image.position)"
-                       :key="image.position" :value="String(image.position)" :data-case-image="String(image.position)"
-                       force-mount class="admin-case-image-panel">
-            <div class="admin-stack">
-              <figure v-if="previewUrl(image)" class="admin-case-image-preview">
-                <img :src="previewUrl(image)" :alt="image.alt" loading="lazy" referrerpolicy="no-referrer">
-              </figure>
-              <div class="admin-actions">
-                <UiButton type="button" variant="outline" size="sm" :disabled="index === 0" @click="moveImage(index, -1)">
-                  <ArrowLeft aria-hidden="true" /> 前移
-                </UiButton>
-                <UiButton type="button" variant="outline" size="sm" :disabled="index + 1 === draft.images.length" @click="moveImage(index, 1)">
-                  <ArrowRight aria-hidden="true" /> 后移
-                </UiButton>
-              </div>
+        <div v-for="(image, index) in draft.images" v-show="activeImageTab === String(image.position)"
+             :key="image.position" :data-case-image="String(image.position)" class="admin-case-image-panel">
+          <div class="admin-stack">
+            <div class="admin-actions">
+              <UiButton type="button" variant="outline" size="sm" :disabled="index === 0" @click="moveImage(index, -1)">
+                前移
+              </UiButton>
+              <UiButton type="button" variant="outline" size="sm" :disabled="index + 1 === draft.images.length" @click="moveImage(index, 1)">
+                后移
+              </UiButton>
             </div>
-            <div class="admin-stack">
-              <ShadcnLabel class="admin-field grid">图片链接
-                <UiInput :model-value="image.url" type="url" maxlength="2048" placeholder="粘贴 HTTPS 链接可替换当前图片"
-                         :required="Boolean(savedImages.get(image.position)?.remoteUrl)" :disabled="busy"
-                         @update:model-value="updateImageLink(image, $event)" @blur="readImageLink(image)" />
+          </div>
+          <div class="admin-stack">
+            <ShadcnLabel class="admin-field grid">图片链接
+              <UiInput :model-value="image.url" type="url" maxlength="2048" placeholder="粘贴 HTTPS 链接可替换当前图片"
+                       :required="Boolean(savedImages.get(image.position)?.remoteUrl)" :disabled="busy"
+                       @update:model-value="updateImageLink(image, $event)" @blur="readImageLink(image)" />
+            </ShadcnLabel>
+            <div class="admin-form-grid">
+              <ShadcnLabel class="admin-field grid">宽度（像素）
+                <UiInput :model-value="image.width" type="number" min="1" max="8192" :disabled="image.reading || busy"
+                         :required="Boolean(image.height || !image.url)" @update:model-value="image.width = String($event)" />
               </ShadcnLabel>
-              <div class="admin-form-grid">
-                <ShadcnLabel class="admin-field grid">宽度（像素）
-                  <UiInput :model-value="image.width" type="number" min="1" max="8192" :disabled="image.reading || busy"
-                           :required="Boolean(image.height || !image.url)" @update:model-value="image.width = String($event)" />
-                </ShadcnLabel>
-                <ShadcnLabel class="admin-field grid">高度（像素）
-                  <UiInput :model-value="image.height" type="number" min="1" max="8192" :disabled="image.reading || busy"
-                           :required="Boolean(image.width || !image.url)" @update:model-value="image.height = String($event)" />
-                </ShadcnLabel>
-              </div>
-              <p v-if="image.reading" class="text-xs text-muted-foreground" role="status">正在读取图片尺寸…</p>
-              <p v-else-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
-              <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" required /></ShadcnLabel>
-              <div class="admin-check">
-                <ShadcnCheckbox :id="editorId + '-prompt-' + image.position" :model-value="Boolean(image.prompt)"
-                                @update:model-value="image.prompt = $event === true ? { ...draft.prompt } : null" />
-                <ShadcnLabel :for="editorId + '-prompt-' + image.position">独立提示词</ShadcnLabel>
-              </div>
-              <AdminPromptFields v-if="image.prompt" v-model="image.prompt" compact />
-              <p v-else class="text-xs text-muted-foreground">使用作品提示词</p>
+              <ShadcnLabel class="admin-field grid">高度（像素）
+                <UiInput :model-value="image.height" type="number" min="1" max="8192" :disabled="image.reading || busy"
+                         :required="Boolean(image.width || !image.url)" @update:model-value="image.height = String($event)" />
+              </ShadcnLabel>
             </div>
-          </TabsContent>
-        </TabsRoot>
+            <p v-if="image.reading" class="text-xs text-muted-foreground" role="status">正在读取图片尺寸…</p>
+            <p v-else-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
+            <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" required /></ShadcnLabel>
+            <div class="admin-check">
+              <ShadcnCheckbox :id="editorId + '-prompt-' + image.position" :model-value="Boolean(image.prompt)"
+                              @update:model-value="image.prompt = $event === true ? { ...draft.prompt } : null" />
+              <ShadcnLabel :for="editorId + '-prompt-' + image.position">独立提示词</ShadcnLabel>
+            </div>
+            <AdminPromptFields v-if="image.prompt" v-model="image.prompt" compact />
+            <p v-else class="text-xs text-muted-foreground">使用作品提示词</p>
+          </div>
+        </div>
       </template>
     </AdminCaseEditorForm>
 
-    <CaseDetailLayout v-else-if="data" v-model:position="imagePosition" :image="currentImage" :images="data.images"
-                      :class="{ 'admin-prompt-detail': data.entry.promptOnly }" in-dialog>
-      <div class="detail-heading flex-wrap">
-        <h2 class="detail-title min-w-0 flex-1">{{ data.entry.title }}</h2>
-        <div class="admin-actions">
-          <AdminCaseStatus :status="data.entry.status" />
-          <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="edit">
-            <Pencil aria-hidden="true" /> 编辑
-          </UiButton>
-          <UiButton type="button" variant="destructive-outline" size="sm" :disabled="busy" @click="askDelete(true)">
-            <Trash2 aria-hidden="true" /> 删除
-          </UiButton>
-        </div>
-      </div>
-      <CasePrompt v-if="prompt" :key="currentImage?.position" :prompt="prompt" heading="h3" in-dialog :scrollable="data.entry.promptOnly" />
-      <dl class="detail-facts">
-        <div><dt>创作模型</dt><dd>{{ data.entry.modelName ?? '未标注' }}</dd></div>
-        <div v-if="currentImage"><dt>图片尺寸</dt><dd>{{ currentImage.width }} × {{ currentImage.height }}</dd></div>
-        <div>
-          <dt>来源</dt>
-          <dd>
-            <a v-if="data.entry.sourceUrl" :href="data.entry.sourceUrl" target="_blank" rel="noopener noreferrer">{{ data.entry.sourceName }}</a>
-            <template v-else>{{ data.entry.sourceName }}</template>
-          </dd>
-        </div>
-        <div v-if="data.entry.authorName"><dt>作者</dt><dd>{{ data.entry.authorName }}</dd></div>
-      </dl>
-      <div v-if="data.tags.length" class="tag-row"><UiBadge v-for="tag in data.tags" :key="tag.key">{{ tag.name }}</UiBadge></div>
-      <UiCard class="admin-case-review mt-4">
-        <header class="admin-card-header">
-          <h3><ClipboardCheck :size="17" aria-hidden="true" /> 上架管理</h3>
-          <div class="admin-actions">
-            <UiButton v-if="data.entry.status === 'PUBLISHED'" :to="`${data.entry.promptOnly ? '/prompts' : '/p'}/${data.entry.slug}`" target="_blank"
-                      rel="noopener noreferrer" variant="outline" size="sm">
-              <Eye aria-hidden="true" /> {{ data.entry.promptOnly ? '查看公开提示词' : '查看公开作品' }}
-            </UiButton>
-            <UiButton v-for="(action, index) in caseReviewActions(data.entry.status)" :key="action"
-                      type="button" size="sm" :variant="action === 'withdraw' || index > 0 ? 'outline' : 'default'"
-                      :disabled="busy" @click="decide(action)">
-              {{ caseActionLabel(action) }}
-            </UiButton>
+    <div v-else-if="historyOpen && data" class="admin-case-log">
+      <strong>{{ data.entry.title }}</strong>
+      <ol v-if="data.history.length" aria-label="操作记录">
+        <li v-for="(record, index) in data.history" :key="index">
+          <div>
+            <strong>{{ caseActionLabel(record.action) }}</strong>
+            <span>{{ record.reviewedBy }} · <time :datetime="record.createdAt">{{ formatAdminTime(record.createdAt) }}</time></span>
           </div>
-        </header>
-        <div class="admin-case-review-body">
-          <dl class="admin-case-facts">
-            <div>
-              <dt>展示授权</dt>
-              <dd>
-                <a v-if="data.entry.rightsEvidenceUrl && data.entry.rightsLicense" :href="data.entry.rightsEvidenceUrl"
-                   target="_blank" rel="noopener noreferrer">{{ data.entry.rightsLicense }}</a>
-                <span v-else-if="data.entry.rightsLicense">{{ data.entry.rightsLicense }}</span>
-                <span v-else class="text-muted-foreground">未填写</span>
-              </dd>
-            </div>
-          </dl>
-          <ol v-if="data.history.length" class="admin-history" :tabindex="data.entry.promptOnly && data.history.length > 1 ? 0 : undefined"
-              aria-label="操作记录">
-            <li v-for="(record, index) in data.history" :key="index">
-              {{ caseActionLabel(record.action) }} · {{ record.reviewedBy }} · {{ formatAdminTime(record.createdAt) }}
-              <p v-if="record.note">{{ record.note }}</p>
-            </li>
-          </ol>
+          <p v-if="record.note">{{ record.note }}</p>
+        </li>
+      </ol>
+      <p v-else class="text-muted-foreground">暂无操作记录</p>
+    </div>
+    <div v-else-if="data" class="admin-case-detail">
+      <div v-if="currentImage" class="admin-case-visual">
+        <ReferenceImageViewer :src="currentImage.url" :alt="currentImage.alt" plain />
+        <div class="admin-editor-preview-caption">
+          <span>图片 {{ data.images.indexOf(currentImage) + 1 }} / {{ data.images.length }}</span>
+          <span>{{ currentImage.width }} × {{ currentImage.height }}</span>
         </div>
-      </UiCard>
-    </CaseDetailLayout>
+        <UiImagePicker v-model="imagePosition" :images="data.images" />
+      </div>
+      <section class="admin-case-info" :aria-label="entryName + '资料'">
+        <div class="admin-case-summary">
+          <AdminCaseStatus :status="data.entry.status" />
+          <span class="text-muted-foreground">FS-{{ id }}</span>
+        </div>
+        <h3>{{ data.entry.title }}</h3>
+        <dl>
+          <div><dt>作品分类</dt><dd>{{ categoryOptions.find(option => option.value === data?.entry.category)?.label ?? data.entry.category }}</dd></div>
+          <div><dt>使用模型</dt><dd>{{ data.entry.modelName || '未标注' }}</dd></div>
+          <div>
+            <dt>素材来源</dt>
+            <dd>
+              <a v-if="data.entry.sourceUrl" :href="data.entry.sourceUrl" target="_blank" rel="noopener noreferrer">{{ data.entry.sourceName }}</a>
+              <template v-else>{{ data.entry.sourceName }}</template>
+            </dd>
+          </div>
+          <div><dt>作者署名</dt><dd>{{ data.entry.authorName || '未填写' }}</dd></div>
+          <div>
+            <dt>授权类型</dt>
+            <dd>
+              <a v-if="data.entry.rightsEvidenceUrl" :href="data.entry.rightsEvidenceUrl" target="_blank" rel="noopener noreferrer">
+                {{ data.entry.rightsLicense || '查看授权依据' }}
+              </a>
+              <template v-else>{{ data.entry.rightsLicense || '待补授权' }}</template>
+            </dd>
+          </div>
+        </dl>
+        <h4>{{ currentImage?.originalPrompt ? '图片提示词' : '作品提示词' }}</h4>
+        <CasePrompt v-if="prompt" :key="currentImage?.position" :prompt="prompt" heading="h3" in-dialog scrollable />
+        <div v-if="data.tags.length" class="admin-actions"><UiBadge v-for="tag in data.tags" :key="tag.key">{{ tag.name }}</UiBadge></div>
+      </section>
+    </div>
     <UiCard v-else-if="error" class="w-full">
       <AdminEmptyState :title="error?.statusCode === 404 ? '案例不存在' : '案例加载失败'" role="alert">
         <UiButton v-if="error?.statusCode !== 404" type="button" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
     </UiCard>
     <AdminLoading v-else label="正在加载案例详情" variant="detail" class="w-full" />
-    <template v-if="draft || confirmingDelete" #footer>
+    <template v-if="data || confirmingDelete" #footer>
       <template v-if="confirmingDelete">
         <UiButton type="button" variant="outline" :disabled="busy" @click="askDelete(false)">取消</UiButton>
         <UiButton type="button" variant="destructive" :disabled="busy" @click="deleteCase">
           {{ busy ? '正在删除…' : '确认删除' }}
         </UiButton>
       </template>
-      <template v-else>
-        <UiButton type="button" variant="outline" :disabled="busy" @click="draft = undefined">取消</UiButton>
-        <UiButton type="submit" :form="editorId" :disabled="busy">{{ busy ? '正在保存…' : '保存案例' }}</UiButton>
+      <template v-else-if="draft">
+        <UiButton type="button" variant="outline" :disabled="busy" @click="closeDialog(false)">取消</UiButton>
+        <UiButton type="submit" :form="editorId" :disabled="busy">{{ busy ? '正在保存…' : '保存修改' }}</UiButton>
+      </template>
+      <UiButton v-else-if="historyOpen" variant="outline" @click="historyOpen = false">关闭</UiButton>
+      <template v-else-if="data">
+        <div class="admin-actions admin-case-secondary">
+          <UiButton type="button" variant="ghost" class="text-destructive" :disabled="busy" @click="askDelete(true)">
+            <Trash2 aria-hidden="true" /> 删除
+          </UiButton>
+          <UiButton type="button" variant="ghost" :disabled="busy" @click="historyOpen = true">操作记录</UiButton>
+          <UiButton v-if="data.entry.status === 'PUBLISHED'" :to="(data.entry.promptOnly ? '/prompts/' : '/p/') + data.entry.slug"
+                    target="_blank" rel="noopener noreferrer" variant="ghost">
+            <Eye aria-hidden="true" /> {{ data.entry.promptOnly ? '查看公开提示词' : '查看公开作品' }}
+          </UiButton>
+        </div>
+        <UiButton type="button" variant="outline" :disabled="busy" @click="edit">
+          <Pencil aria-hidden="true" /> 编辑{{ entryName }}
+        </UiButton>
+        <UiButton v-for="action in caseReviewActions(data.entry.status)" :key="action" type="button"
+                  :variant="action === 'withdraw' ? 'outline' : 'default'" :disabled="busy" @click="decide(action)">
+          {{ caseActionLabel(action) }}
+        </UiButton>
       </template>
     </template>
   </UiDialog>

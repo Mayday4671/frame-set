@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { RotateCcw, Save, Search, SlidersHorizontal } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
+import { AdminAiOptimizerCard, AdminSettingGroupCard } from '#components'
+import '~/assets/css/admin-ops.css'
 import type { SystemSettingGroup } from '~/types/settings'
 
 /**
@@ -17,10 +19,14 @@ const { add: notify } = useToastManager()
 
 const route = useRoute()
 function routeGroup(group: unknown) {
-  return group === 'studio-images' || group === 'studio-drive' ? group : 'all'
+  if (route.query.drive || route.query.openDrivePicker) return 'studio-drive'
+  return typeof group === 'string' && group ? group : 'security'
 }
 const activeGroup = ref(routeGroup(route.query.group))
-watch(() => route.query.group, group => { activeGroup.value = routeGroup(group) })
+watch(() => route.query.group, group => {
+  activeGroup.value = routeGroup(group)
+  keyword.value = ''
+})
 const keyword = ref('')
 const draftValues = reactive<Record<string, string>>({})
 const savingGroup = ref<string | null>(null)
@@ -28,10 +34,10 @@ const problem = ref('')
 
 const groups = computed(() => data.value ?? [])
 const groupOptions = computed(() => [
-  { value: 'all', label: '全部分组' },
   ...groups.value.map(group => ({ value: group.key, label: group.label })),
   { value: 'studio-images', label: '后台 AI 生图' },
   { value: 'studio-drive', label: 'Google 云盘同步' },
+  { value: 'all', label: '全部分组' },
 ])
 
 const skipNextWatchSync = ref(false)
@@ -48,6 +54,7 @@ function syncDraft(list: SystemSettingGroup[]) {
 
 watch(data, (list) => {
   if (!list) return
+  if (!groupOptions.value.some(option => option.value === activeGroup.value)) activeGroup.value = list[0]?.key ?? 'all'
   if (skipNextWatchSync.value) {
     skipNextWatchSync.value = false
     return
@@ -55,20 +62,34 @@ watch(data, (list) => {
   syncDraft(list)
 }, { immediate: true })
 
+// 取消恢复到打开弹窗前的草稿，保留草稿则可以跨分组一次提交。
+const editingGroup = ref('')
+let originalDraft: Record<string, string> = {}
+function beginEdit(key: string) {
+  originalDraft = { ...draftValues }
+  problem.value = ''
+  editingGroup.value = key
+}
+function closeEditor(keep: boolean) {
+  if (savingGroup.value) return
+  if (!keep) Object.assign(draftValues, originalDraft)
+  editingGroup.value = ''
+  originalDraft = {}
+  problem.value = ''
+}
+
 const visibleGroups = computed(() => {
   const term = keyword.value.trim().toLowerCase()
   return groups.value
     .filter(group => activeGroup.value === 'all' || group.key === activeGroup.value)
     .map((group) => {
-      if (!term) return group
+      if (!term || group.key === editingGroup.value) return group
       const groupMatched = group.label.toLowerCase().includes(term) || group.description.toLowerCase().includes(term)
       const items = group.items.filter(item =>
         item.label.toLowerCase().includes(term)
         || item.key.toLowerCase().includes(term)
         || item.description.toLowerCase().includes(term))
-      if (group.key === 'ai') {
-        return groupMatched || items.length > 0 ? group : { ...group, items: [] }
-      }
+      if (groupMatched || (group.key === 'ai' && items.length)) return group
       return { ...group, items }
     })
     .filter(group => group.items.length > 0)
@@ -159,11 +180,13 @@ async function saveSettings(groupKey?: string) {
         }
       }
     }
+    editingGroup.value = ''
+    originalDraft = {}
     void refreshPublicSettings()
     notify({ status: 'success', title: `已保存 ${count} 项全局配置` })
   } catch (err) {
     const message = adminErrorMessage(err, '保存全局配置失败，请检查参数后重试。')
-    problem.value = ''
+    problem.value = message
     notify({ status: 'error', title: '保存全局配置失败', description: message, duration: 5500 })
   } finally {
     savingGroup.value = null
@@ -174,27 +197,27 @@ async function saveSettings(groupKey?: string) {
 <template>
   <div class="admin-page-stack">
     <h1 class="sr-only">全局配置</h1>
-    <div class="admin-filterbar justify-between">
-      <div class="flex flex-wrap items-center gap-2">
-        <UiSegmentedControl v-if="groups.length > 1" v-model="activeGroup" label="配置分组" :options="groupOptions" />
-        <div class="admin-search-field">
-          <Search :size="14" aria-hidden="true" />
-          <UiSearchInput v-model="keyword" maxlength="100" class="w-56" aria-label="搜索配置项"
-                         placeholder="搜索配置名称、键名或说明…" :has-applied-query="!!keyword.trim()" />
-        </div>
+    <div class="ops-toolbar">
+      <div class="ops-tabs" role="group" aria-label="配置分组">
+        <button v-for="item in groupOptions" :key="item.value" type="button" :aria-pressed="activeGroup === item.value"
+                @click="activeGroup = item.value">{{ item.label }}</button>
       </div>
-      <div v-if="activeGroup !== 'studio-drive'" class="admin-actions">
-        <UiButton type="button" variant="ghost" size="sm" :disabled="busy || !totalDirty" @click="discardChanges">
-          <RotateCcw aria-hidden="true" /> 放弃修改
-        </UiButton>
-        <UiButton type="button" size="sm" :disabled="busy || !totalDirty" @click="saveSettings()">
-          <Save aria-hidden="true" />
-          {{ savingGroup === '__all__' ? '正在保存…' : totalDirty ? `保存全部修改 (${totalDirty})` : '已同步' }}
-        </UiButton>
+      <div class="admin-search-field">
+        <Search :size="16" aria-hidden="true" />
+        <UiSearchInput v-model="keyword" maxlength="100" class="flex-1" aria-label="搜索配置项"
+                       placeholder="搜索配置名称、键名或说明" :has-applied-query="!!keyword.trim()" />
       </div>
     </div>
-
-    <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
+    <div v-if="totalDirty" class="admin-actions justify-end">
+      <span class="me-auto text-muted-foreground" role="status">有 {{ totalDirty }} 项修改尚未保存</span>
+      <UiButton type="button" variant="ghost" :disabled="busy" @click="discardChanges">
+        <RotateCcw aria-hidden="true" /> 放弃修改
+      </UiButton>
+      <UiButton type="button" :disabled="busy" @click="saveSettings()">
+        <Save aria-hidden="true" /> {{ savingGroup === '__all__' ? '正在保存…' : '保存全部修改' }}
+      </UiButton>
+    </div>
+    <p v-if="problem && !editingGroup" class="admin-error" role="alert">{{ problem }}</p>
 
     <AdminEmptyState v-if="error && !data" title="全局配置加载失败" role="alert">
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
@@ -206,19 +229,19 @@ async function saveSettings(groupKey?: string) {
         清空筛选
       </UiButton>
     </AdminEmptyState>
-    <div v-else class="grid gap-4">
-      <template v-for="group in visibleGroups" :key="group.key">
-        <AdminAiOptimizerCard v-if="group.key === 'ai'"
-                              :group="group" :values="draftValues" :busy="busy"
-                              :saving="savingGroup === group.key || savingGroup === '__all__'"
-                              @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
-        <AdminSettingGroupCard v-else
-                               :group="group" :values="draftValues" :busy="busy"
-                               :saving="savingGroup === group.key || savingGroup === '__all__'"
-                               @update:value="updateValue" @save="saveSettings" @reset-defaults="resetGroupDefaults" />
-      </template>
+    <div v-else class="settings-groups">
+      <component :is="group.key === 'ai' ? AdminAiOptimizerCard : AdminSettingGroupCard"
+                 v-for="group in visibleGroups" :key="group.key"
+                 :group="group" :values="draftValues" :busy="busy" :open="editingGroup === group.key"
+                 :problem="problem" :saving="savingGroup === group.key || savingGroup === '__all__'"
+                 @edit="beginEdit(group.key)" @close="closeEditor" @update:value="updateValue"
+                 @save="saveSettings" @reset-defaults="resetGroupDefaults" />
       <AdminStudioImageSettingsCard v-if="showStudioSettings" />
       <AdminStudioDriveCard v-if="showDriveSettings" />
     </div>
   </div>
 </template>
+
+<style scoped>
+.settings-groups { display: grid; min-width: 0; gap: var(--admin-gap); }
+</style>

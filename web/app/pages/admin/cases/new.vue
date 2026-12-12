@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Plus, Upload } from '@lucide/vue'
-import { TabsContent, TabsRoot, useToastManager } from 'reka-ui'
+import { ImagePlus, Plus, Upload } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseFields, AdminOption, AdminPrompt } from '~/types/admin'
 
@@ -88,6 +88,7 @@ function updateImageLink(image: ImageInput, value: string) {
 function addImage() {
   const image = blankImage()
   images.push(image)
+  editor.value?.showImages()
   activeImageTab.value = String(image.id)
 }
 
@@ -119,9 +120,13 @@ async function selectFile(image: ImageInput, event: Event) {
   input.value = ''
   if (!file || image.reading || busy.value) return
   image.error = ''
+  const showFileError = (message: string) => {
+    image.error = message
+    activeImageTab.value = String(image.id)
+    editor.value?.showImages()
+  }
   if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 6 * 1024 * 1024) {
-    image.error = '请选择不超过 6 MiB 的 JPG 或 PNG。'
-    return
+    return showFileError('请选择不超过 6 MiB 的 JPG 或 PNG。')
   }
   image.reading = true
   try {
@@ -129,8 +134,7 @@ async function selectFile(image: ImageInput, event: Event) {
     const { width, height } = bitmap
     bitmap.close()
     if (width > 8192 || height > 8192 || width * height > 24_000_000) {
-      image.error = '图片长边最多 8192 像素，总像素最多 2400 万。'
-      return
+      return showFileError('图片长边最多 8192 像素，总像素最多 2400 万。')
     }
     releaseThumbnail(image)
     image.file = file
@@ -138,7 +142,7 @@ async function selectFile(image: ImageInput, event: Event) {
     image.width = String(width)
     image.height = String(height)
   } catch {
-    image.error = '无法读取图片，请重新选择。'
+    showFileError('无法读取图片，请重新选择。')
   } finally {
     image.reading = false
   }
@@ -156,6 +160,7 @@ function clearFile(image: ImageInput) {
 function close(value: boolean) {
   if (value || busy.value) return
   open.value = false
+  if (route.query.from === 'workbench') return navigateTo('/admin', { replace: true })
   return navigateTo({ path: promptModule.value ? '/admin/prompts' : '/admin/cases', query: listQuery.value }, { replace: true })
 }
 
@@ -234,64 +239,66 @@ async function save() {
 </script>
 
 <template>
-  <UiDialog v-if="dialogReady" :open="open" :title="editorTitle" panel-class="admin-case-dialog admin-case-dialog-editor"
+  <UiDialog v-if="dialogReady" :open="open" :title="editorTitle"
+            :panel-class="promptOnly ? 'admin-case-dialog admin-case-dialog-editor admin-prompt-dialog' : 'admin-case-dialog admin-case-dialog-editor'"
             :close-on-outside="false" :close-on-esc="!busy" wide @update:open="close">
     <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" :title="editorTitle" :prompt-only="promptOnly"
-                         :values="values" :categories="categoryOptions" @save="save">
+                         :values="values" :image-tabs="imageTabs" :categories="categoryOptions" @save="save">
       <template #source>
         <div class="admin-field">来源
           <UiSelect v-model="sourceKey" :options="sourceOptions" label="来源" portal-to=".admin-case-dialog-editor" class="w-full" />
           <UiButton v-if="categoryError" type="button" variant="outline" size="sm" @click="retryCategories()">重新加载分类</UiButton>
         </div>
       </template>
+      <template #empty-preview>
+        <button class="admin-case-upload" type="button" :disabled="busy || readingImage" @click="chooseLocalImage(Number(activeImageTab))">
+          <ImagePlus :size="30" aria-hidden="true" />
+          <strong>上传案例图片</strong>
+          <span>JPG 或 PNG，单张不超过 6 MiB</span>
+        </button>
+      </template>
+      <template #image-actions>
+        <UiButton type="button" variant="outline" size="sm" :disabled="images.length >= 8 || busy" @click="addImage">
+          <Plus aria-hidden="true" /> 添加图片
+        </UiButton>
+      </template>
       <template #images>
-        <TabsRoot :model-value="activeImageTab" @update:model-value="activeImageTab = String($event)">
-          <AdminCaseImageTabList :items="imageTabs">
-            <UiButton type="button" variant="outline" size="sm" :disabled="images.length >= 8 || busy" @click="addImage">
-              <Plus aria-hidden="true" /> 添加图片
-            </UiButton>
-          </AdminCaseImageTabList>
-          <TabsContent v-for="(image, index) in images" v-show="activeImageTab === String(image.id)"
-                       :key="image.id" :value="String(image.id)" :data-case-image="String(image.id)"
-                       force-mount class="admin-case-image-panel admin-case-image-panel-create">
-            <div class="admin-stack">
-              <figure v-if="previewUrl(image)" class="admin-case-image-preview">
-                <img :src="previewUrl(image) ?? undefined" :alt="image.alt" referrerpolicy="no-referrer">
-              </figure>
-              <input :id="formId + '-image-' + image.id" type="file" accept="image/jpeg,image/png" hidden
-                     @change="selectFile(image, $event)">
-              <div class="admin-actions">
-                <UiButton type="button" size="sm" variant="outline" :disabled="image.reading || busy" @click="chooseLocalImage(image.id)">
-                  <Upload aria-hidden="true" /> {{ image.file ? '更换本地图片' : '选择本地图片' }}
-                </UiButton>
-                <UiButton v-if="image.file" type="button" size="sm" variant="ghost" :disabled="image.reading || busy"
-                          @click="clearFile(image)">改用链接</UiButton>
-                <UiButton v-if="images.length > 1" type="button" variant="destructive-outline" size="sm"
-                          :disabled="image.reading || busy" @click="removeImage(index)">移除图片</UiButton>
-              </div>
-              <p v-if="image.file" class="break-words text-sm text-muted-foreground">{{ image.file.name }}</p>
+        <div v-for="(image, index) in images" v-show="activeImageTab === String(image.id)"
+             :key="image.id" :data-case-image="String(image.id)" class="admin-case-image-panel">
+          <div class="admin-stack">
+            <input :id="formId + '-image-' + image.id" type="file" accept="image/jpeg,image/png" hidden
+                   @change="selectFile(image, $event)">
+            <div class="admin-actions">
+              <UiButton type="button" size="sm" variant="outline" :disabled="image.reading || busy" @click="chooseLocalImage(image.id)">
+                <Upload aria-hidden="true" /> {{ image.file ? '更换本地图片' : '选择本地图片' }}
+              </UiButton>
+              <UiButton v-if="image.file" type="button" size="sm" variant="ghost" :disabled="image.reading || busy"
+                        @click="clearFile(image)">改用链接</UiButton>
+              <UiButton v-if="images.length > 1" type="button" variant="destructive-outline" size="sm"
+                        :disabled="image.reading || busy" @click="removeImage(index)">移除图片</UiButton>
             </div>
-            <div class="admin-stack">
-              <template v-if="!image.file">
-                <ShadcnLabel class="admin-field grid">图片链接
-                  <UiInput :model-value="image.url" type="url" placeholder="https://" maxlength="2048" :disabled="busy" required
-                           @update:model-value="updateImageLink(image, $event)" @blur="readImageLink(image)" />
-                </ShadcnLabel>
-              </template>
-              <p v-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
-              <p v-else-if="image.reading" class="text-xs text-muted-foreground" role="status">正在读取图片尺寸…</p>
-              <p v-else-if="image.width && image.height" class="text-xs text-muted-foreground">图片尺寸 {{ image.width }} × {{ image.height }} 像素</p>
-              <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" placeholder="留空时使用作品标题" /></ShadcnLabel>
-              <div class="admin-check">
-                <ShadcnCheckbox :id="formId + '-prompt-' + image.id" :model-value="Boolean(image.prompt)"
-                                @update:model-value="image.prompt = $event === true ? { ...values.prompt } : null" />
-                <ShadcnLabel :for="formId + '-prompt-' + image.id">独立提示词</ShadcnLabel>
-              </div>
-              <AdminPromptFields v-if="image.prompt" v-model="image.prompt" compact />
-              <p v-else class="text-xs text-muted-foreground">使用作品提示词</p>
+            <p v-if="image.file" class="break-words text-sm text-muted-foreground">{{ image.file.name }}</p>
+          </div>
+          <div class="admin-stack">
+            <template v-if="!image.file">
+              <ShadcnLabel class="admin-field grid">图片链接
+                <UiInput :model-value="image.url" type="url" placeholder="https://" maxlength="2048" :disabled="busy" required
+                         @update:model-value="updateImageLink(image, $event)" @blur="readImageLink(image)" />
+              </ShadcnLabel>
+            </template>
+            <p v-if="image.error" class="admin-error" role="alert">{{ image.error }}</p>
+            <p v-else-if="image.reading" class="text-xs text-muted-foreground" role="status">正在读取图片尺寸…</p>
+            <p v-else-if="image.width && image.height" class="text-xs text-muted-foreground">图片尺寸 {{ image.width }} × {{ image.height }} 像素</p>
+            <ShadcnLabel class="admin-field grid">图片说明 <UiInput v-model="image.alt" maxlength="180" placeholder="留空时使用作品标题" /></ShadcnLabel>
+            <div class="admin-check">
+              <ShadcnCheckbox :id="formId + '-prompt-' + image.id" :model-value="Boolean(image.prompt)"
+                              @update:model-value="image.prompt = $event === true ? { ...values.prompt } : null" />
+              <ShadcnLabel :for="formId + '-prompt-' + image.id">独立提示词</ShadcnLabel>
             </div>
-          </TabsContent>
-        </TabsRoot>
+            <AdminPromptFields v-if="image.prompt" v-model="image.prompt" compact />
+            <p v-else class="text-xs text-muted-foreground">使用作品提示词</p>
+          </div>
+        </div>
       </template>
     </AdminCaseEditorForm>
     <template #footer>

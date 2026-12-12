@@ -51,12 +51,10 @@ export function useUserAuth() {
           checkFailed.value = true
         }
         throw error
-      } finally {
-        if (import.meta.client && pendingSessionCheck === run) {
-          pendingSessionCheck = null
-        }
       }
-    })()
+    })().finally(() => {
+      if (import.meta.client && pendingSessionCheck === run) pendingSessionCheck = null
+    })
     if (import.meta.client) pendingSessionCheck = run
     return run
   }

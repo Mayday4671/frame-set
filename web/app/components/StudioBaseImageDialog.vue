@@ -7,7 +7,7 @@ import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
 export type StudioBaseImageSource = 'gallery' | 'favorites'
 
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ initialSource: StudioBaseImageSource }>()
+const props = defineProps<{ initialSource: StudioBaseImageSource; admin?: boolean }>()
 const emit = defineEmits<{ pick: [image: LocalReferenceUpload] }>()
 const { slugs, ready, busy, problem, sync } = useFavorites()
 const source = ref<string>(props.initialSource)
@@ -173,7 +173,7 @@ function chooseCard(card: CatalogCard) {
     <div class="space-y-3 pt-2 pb-5" :aria-busy="loading || selecting">
       <div v-if="detail" class="flex flex-wrap items-center gap-2">
         <UiButton type="button" variant="ghost" size="sm" @click="resetSelection()">
-          <ArrowLeft aria-hidden="true" /> 返回作品
+          <ArrowLeft v-if="!admin" aria-hidden="true" /> 返回作品
         </UiButton>
         <p class="min-w-0 break-words text-sm font-medium">{{ detail.summary.title }}</p>
       </div>

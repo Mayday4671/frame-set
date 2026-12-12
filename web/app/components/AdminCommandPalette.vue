@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, Search } from '@lucide/vue'
+import { Search } from '@lucide/vue'
 import { refDebounced, useEventListener } from '@vueuse/core'
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
 import type { AdminCaseSummary, AdminPage } from '~/types/admin'
@@ -67,7 +67,7 @@ async function search() {
       <UiButton type="button" variant="outline" size="sm" class="admin-command-trigger"
                 aria-label="后台搜索" :aria-keyshortcuts="shortcut === '⌘K' ? 'Meta+K' : 'Control+K'">
         <Search aria-hidden="true" />
-        <span>搜索</span><kbd aria-hidden="true">{{ shortcut }}</kbd>
+        <span>搜索模块或作品</span><kbd aria-hidden="true">{{ shortcut }}</kbd>
       </UiButton>
     </DialogTrigger>
     <DialogPortal>
@@ -83,12 +83,12 @@ async function search() {
         <div class="admin-command-results" :aria-busy="loading">
           <p v-if="matchingLinks.length" class="admin-command-caption">前往页面</p>
           <NuxtLink v-for="link in matchingLinks" :key="link.to" :to="link.to" @click="open = false">
-            {{ link.label }} <ArrowUpRight :size="14" aria-hidden="true" />
+            {{ link.label }}
           </NuxtLink>
           <template v-if="deferred === query && cases.length">
             <p class="admin-command-caption">案例</p>
             <NuxtLink v-for="item in cases" :key="item.id" :to="`${item.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.id}`" @click="open = false">
-              {{ item.title }} <ArrowUpRight :size="14" aria-hidden="true" />
+              {{ item.title }}
             </NuxtLink>
           </template>
           <p v-if="loading" class="admin-command-caption" role="status">正在搜索…</p>

@@ -168,17 +168,20 @@ async function save() {
 
 <template>
   <UiButton v-if="caseId" :to="`/admin/cases/${caseId}`" size="sm" variant="outline">查看案例</UiButton>
-  <UiButton v-else type="button" size="sm" :disabled="optimizingPrompt || !entry.prompt" aria-haspopup="dialog" @click="start">
+  <UiButton v-else type="button" size="sm" class="order-last bg-foreground text-background hover:bg-foreground/90" :disabled="optimizingPrompt || !entry.prompt" aria-haspopup="dialog" @click="start">
     <Save aria-hidden="true" /> 保存到案例库
   </UiButton>
 
   <UiDialog :open="open" title="保存到案例库" description="将成图和下方提示词保存为案例草稿。"
-            panel-class="admin-studio-save-dialog" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
-    <form v-if="target" :id="formId" class="mt-4 grid gap-3 pb-1" @submit.prevent="save">
-      <div class="flex items-center gap-3">
+            panel-class="admin-studio-save-dialog max-w-[46rem]" :show-close="!busy" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
+    <form v-if="target" :id="formId" class="mt-5 grid gap-4 pb-1" @submit.prevent="save">
+      <div class="flex items-center gap-4 rounded-lg bg-muted p-3">
         <img :src="target.src" alt="本次生成的角色图" referrerpolicy="no-referrer"
-             class="size-14 shrink-0 rounded-md border border-border object-cover">
-        <p class="min-w-0 break-words text-sm text-muted-foreground">{{ target.providerLabel }}</p>
+             class="size-20 shrink-0 rounded-md object-contain">
+        <div class="min-w-0 break-words">
+          <p class="font-medium">{{ target.model || target.providerLabel }}</p>
+          <p class="mt-1 text-sm text-muted-foreground">{{ target.providerLabel }} · {{ target.createdAt }}</p>
+        </div>
       </div>
       <ShadcnLabel class="grid gap-1.5">案例标题
         <UiInput v-model="title" maxlength="180" required :disabled="busy" />
@@ -189,11 +192,12 @@ async function save() {
         <UiButton v-if="categoryError" type="button" size="sm" variant="outline" @click="refreshCategories()">重新加载分类</UiButton>
       </div>
       <ShadcnLabel class="grid gap-1.5">案例提示词
-        <UiTextarea v-model="casePrompt" rows="4" required :disabled="busy" />
+        <UiTextarea v-model="casePrompt" rows="5" required :disabled="busy" />
       </ShadcnLabel>
       <ShadcnLabel v-if="needsFile" class="grid gap-1.5">选择下载的原图
         <UiInput type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" required @change="chooseFile" />
       </ShadcnLabel>
+      <p class="text-sm text-muted-foreground">如已连接 Google 云盘，保存草稿后会同步壁纸。</p>
       <p v-if="errorMessage" role="alert" class="text-sm text-destructive">{{ errorMessage }}</p>
     </form>
     <template #footer>

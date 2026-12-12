@@ -1,0 +1,231 @@
+/* Only the case and prompt views use these wide dialogs. The panel is teleported to body. */
+.wide-dialog.admin-case-dialog {
+  --case-inset: clamp(20px, 1.55vw, 36px);
+  --modal-close-top: calc(2.2em - 16px);
+  width: min(calc(100% - 36px), clamp(1040px, 72dvw, 1560px));
+  max-height: 92dvh;
+  font: var(--admin-base)/1.55 var(--admin-font);
+  color: var(--foreground);
+  background: var(--card);
+  border-color: var(--border);
+  box-shadow: 0 16px 62px #1019312d, 0 3px 12px #10193112;
+}
+
+.wide-dialog.admin-case-dialog.admin-prompt-dialog {
+  width: min(calc(100% - 36px), clamp(690px, 41dvw, 830px));
+}
+
+.admin-case-dialog .wide-dialog-header {
+  display: flex;
+  align-items: center;
+  padding: 0 56px 0 var(--case-inset);
+  min-height: 4.4em;
+  border-bottom: 1px solid var(--border);
+}
+
+/* UiDialog's wide variant normally leaves the heading to consumer-provided content. */
+.admin-case-dialog .wide-dialog-header h2 {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  clip-path: none;
+  overflow: visible;
+  white-space: normal;
+  font-size: calc(var(--admin-base) + 4px);
+  font-weight: 640;
+}
+
+.wide-dialog.admin-case-dialog .wide-dialog-body {
+  flex: 1 1 auto;
+  display: block;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: auto;
+  padding: var(--case-inset);
+}
+
+.admin-case-dialog .wide-dialog-body + div {
+  margin: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 1em var(--case-inset);
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+
+.admin-case-secondary { margin-right: auto; gap: .4em; }
+.admin-case-secondary > * { padding-inline: .65em; }
+
+.admin-case-detail,
+.admin-case-editor-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: calc(var(--case-inset) * 1.15);
+  align-items: start;
+  min-width: 0;
+}
+
+.admin-case-editor-form { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }
+.admin-prompt-dialog :is(.admin-case-editor-form, .admin-case-detail),
+.admin-case-detail:not(:has(.admin-case-visual)) { grid-template-columns: minmax(0, 1fr); }
+
+.admin-editor-preview,
+.admin-case-visual { position: sticky; top: 0; min-width: 0; }
+.admin-case-visual { --detail-image-ratio: 4 / 3; }
+.admin-case-visual .reference-preview-viewer.plain-image-viewer,
+.admin-editor-stage {
+  aspect-ratio: 4 / 3;
+  max-height: 56dvh;
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--muted);
+}
+
+.admin-editor-preview-caption,
+.admin-case-summary,
+.admin-case-log li > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .8em;
+}
+
+.admin-editor-preview-caption { margin-top: 1em; color: var(--muted-foreground); font-size: var(--admin-label); }
+.admin-editor-preview-caption strong { font-size: var(--admin-base); color: var(--foreground); font-weight: 600; }
+.admin-case-visual .image-picker { --image-picker-size: clamp(48px, 3.8vw, 72px); margin-top: 1em; }
+.admin-case-summary { font-size: var(--admin-small); font-variant-numeric: tabular-nums; }
+.admin-case-info { min-width: 0; overflow-wrap: anywhere; }
+.admin-case-info h3 { font-size: clamp(1.38rem, .8rem + .66vw, 1.8rem); margin: .55em 0 .83em; line-height: 1.4; font-weight: 640; }
+.admin-case-info h4 { font-size: calc(var(--admin-base) + 1px); font-weight: 600; }
+.admin-case-info dl {
+  border-block: 1px solid var(--border);
+  padding-block: 1.12em;
+  margin: 0 0 1.25em;
+  display: grid;
+  gap: .85em;
+}
+
+.admin-case-info dl > div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 1em; }
+.admin-case-info dt, .admin-case-log li span { color: var(--muted-foreground); }
+.admin-case-info dd { font-weight: 500; }
+.admin-case-info dd a { color: var(--primary); }
+.admin-case-info dd a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.admin-case-info > .admin-actions { margin-top: 1em; }
+.admin-case-info .case-prompt .prompt-text-frame {
+  flex: none;
+  min-block-size: 0;
+  max-height: clamp(145px, 22dvh, 310px);
+  padding: 1em 1.17em;
+  line-height: 1.9;
+}
+
+.admin-prompt-dialog .admin-case-info .case-prompt .prompt-text-frame { max-height: 34dvh; }
+.admin-case-info .prompt-language { font-size: var(--admin-small); }
+.admin-case-info .case-prompt .prompt-copy { background: transparent; color: var(--primary); padding-inline: .55em; }
+.admin-case-info .case-prompt .prompt-copy:hover { background: var(--selected); }
+
+.admin-case-log { display: grid; gap: 1em; margin-top: 1em; overflow-wrap: anywhere; }
+.admin-case-log li { border-top: 1px solid var(--border); padding-block: 1em; }
+.admin-case-log li span { font-size: var(--admin-small); }
+.admin-case-log li p { margin-top: .5em; }
+
+.admin-editor-stage { display: grid; place-items: center; }
+.admin-editor-stage > img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.admin-case-upload {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  border: 1px dashed color-mix(in srgb, var(--muted-foreground) 56%, transparent);
+  place-content: center;
+  justify-items: center;
+  gap: .55em;
+  font-size: var(--admin-label);
+  color: var(--muted-foreground);
+}
+
+.admin-case-upload strong { font-size: var(--admin-base); color: var(--foreground); }
+.admin-case-upload svg { color: var(--primary); }
+.admin-case-upload:hover { background: var(--selected); border-color: var(--primary); }
+.admin-case-upload:focus-visible { outline-offset: -3px; }
+
+.admin-case-image-tabbar,
+.admin-case-image-tabs,
+.admin-case-editor-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .68em;
+}
+
+.admin-case-image-tabbar { margin-top: 1em; justify-content: flex-start; }
+.admin-case-image-tabbar .admin-case-image-tab {
+  display: grid;
+  place-items: center;
+  width: clamp(56px, 4vw, 92px);
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 3px;
+  background: var(--card);
+}
+
+.admin-case-image-tab img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 5px; }
+.admin-case-image-tab[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: -2px; }
+.admin-case-image-tab:hover { border-color: var(--primary); }
+.admin-case-editor-form .admin-case-editor-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.admin-editor-fields { min-width: 0; }
+.admin-case-editor-header .admin-case-editor-tabs { gap: 2em; }
+.admin-case-editor-form .admin-case-editor-tab {
+  min-height: 2.9em;
+  margin-bottom: -1px;
+  padding: 0 0 .8em;
+  border-block-end: 3px solid transparent;
+  color: var(--muted-foreground);
+  font-size: var(--admin-base);
+  font-weight: 500;
+}
+
+.admin-case-editor-form .admin-case-editor-tab[data-state="active"] { border-color: currentColor; color: var(--primary); font-weight: 600; }
+.admin-case-editor-form .admin-case-editor-tab:hover { color: var(--primary); }
+.admin-case-editor-form .admin-case-editor-section { padding: 1.45em 0 0; outline: 0; }
+.admin-case-editor-form :is(.admin-form-grid, .admin-stack) { gap: 1.1em; }
+.admin-case-editor-form .admin-field { display: grid; gap: .52em; font-size: var(--admin-label); }
+.admin-case-editor-form .admin-field :is(input, [data-slot='select-trigger'], textarea) { min-height: var(--admin-control-height); font-size: inherit; }
+.admin-case-editor-form .admin-case-image-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 1em;
+}
+.admin-case-editor-section[data-case-tab="prompt"] .admin-form-grid { grid-template-columns: minmax(0, 1fr); }
+.admin-case-editor-section[data-case-tab="prompt"] textarea { height: clamp(7em, 15dvh, 13em); resize: vertical; }
+.admin-case-editor-form :is(button, input, textarea) { scroll-margin-block-start: 4.5em; }
+
+@media (max-width: 850px) {
+  .wide-dialog.admin-case-dialog { --case-inset: 16px; }
+  .admin-case-detail, .admin-case-editor-form { grid-template-columns: minmax(0, 1fr); }
+  .admin-editor-preview, .admin-case-visual { position: static; }
+  .admin-case-visual .reference-preview-viewer.plain-image-viewer, .admin-editor-stage { max-height: 36dvh; }
+  .admin-case-editor-form .admin-case-editor-tabs { gap: 1.1em; }
+  .admin-case-secondary { flex: 1 1 100%; }
+}
+@media (max-width: 650px) {
+  .wide-dialog.admin-case-dialog { width: 100%; height: 100dvh; max-height: 100dvh; }
+  .admin-case-editor-form .admin-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-case-secondary > * { padding-inline: .35em; }
+}

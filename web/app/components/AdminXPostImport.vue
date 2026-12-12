@@ -34,12 +34,13 @@ async function publish() {
 </script>
 
 <template>
-  <UiDialog :open="open" title="从 X 导入" panel-class="max-w-[720px]"
+  <UiDialog :open="open" title="从 X 导入" panel-class="max-w-[40rem]" :show-close="!busy"
             :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
-    <form :id="formId" class="space-y-3" @submit.prevent="publish">
+    <form :id="formId" class="mt-5 grid gap-3" @submit.prevent="publish">
       <ShadcnLabel :for="`${formId}-link`">X 帖子链接</ShadcnLabel>
       <UiInput :id="`${formId}-link`" v-model="postLink" type="url" placeholder="https://x.com/…/status/…"
                maxlength="2048" :disabled="busy" required />
+      <p class="text-sm text-muted-foreground">抓取成功后将直接上架，请确认帖子来源和授权。</p>
       <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
     </form>
     <template #footer>

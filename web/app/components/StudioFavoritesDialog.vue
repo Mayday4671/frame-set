@@ -323,11 +323,6 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
             <p class="text-xs text-muted-foreground">换个关键词试试，或清空搜索查看全部角色组合。</p>
             <UiButton type="button" size="sm" variant="outline" @click="searchQuery = ''">清空搜索</UiButton>
           </UiEmptyState>
-          <UiEmptyState v-else-if="itemsByLibrary(activeTab).length > 0" class="py-12">
-            <Bookmark class="size-6" aria-hidden="true" />
-            <h3>已收藏的{{ getReferenceLibrary(activeTab).short }}当前不可见</h3>
-            <p class="text-xs text-muted-foreground">这些素材可能已下架，或因已开启「安全模式」而被自动隐藏。</p>
-          </UiEmptyState>
           <UiEmptyState v-else class="py-12">
             <Bookmark class="size-6" aria-hidden="true" />
             <h3>还没有收藏的角色组合</h3>

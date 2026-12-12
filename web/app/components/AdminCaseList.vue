@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, CircleCheck, Download, FilePenLine, FileText, FunnelX, Globe, LayoutGrid, Link2, List, ListFilter, Minus, Pencil, Plus, Search, Shapes, Trash2, UploadCloud } from '@lucide/vue'
+import { Download, FileText, LayoutGrid, Link2, List, Minus, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
 import type { CaseListAction } from '~/components/AdminCaseActionDialog.vue'
 import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/types/admin'
 
@@ -23,10 +23,10 @@ const promptOnly = computed(() => props.promptOnly === true)
 const sectionPath = computed(() => promptOnly.value ? '/admin/prompts' : '/admin/cases')
 const entryName = computed(() => promptOnly.value ? '纯提示词' : '案例')
 const statusOptions = [
-  { value: '', label: '全部', icon: ListFilter },
-  { value: 'PUBLISHED', label: caseStatusLabels.PUBLISHED, icon: CircleCheck },
-  { value: 'DRAFT', label: caseStatusLabels.DRAFT, icon: FilePenLine },
-  { value: 'UNPUBLISHED', label: caseStatusLabels.UNPUBLISHED, icon: Archive },
+  { value: '', label: '全部' },
+  { value: 'PUBLISHED', label: caseStatusLabels.PUBLISHED },
+  { value: 'DRAFT', label: caseStatusLabels.DRAFT },
+  { value: 'UNPUBLISHED', label: caseStatusLabels.UNPUBLISHED },
 ] as const
 
 /** 安全读取并截断指定名称的 URL 查询参数 */
@@ -44,11 +44,11 @@ const page = computed(() => {
   const value = typeof route.query.page === 'string' ? Number(route.query.page) : 1
   return Number.isInteger(value) && value >= 1 && value <= 2_147_483_647 ? value : 1
 })
-const view = computed(() => route.query.view === 'grid' ? 'grid' : 'table')
+const view = computed(() => route.query.view === 'table' ? 'table' : 'grid')
 const explicitPageSize = computed(() => [10, 20, 50].find(size => size === Number(route.query.pageSize)))
 const fittedPageSize = ref(10)
 const fittedGalleryPageSize = ref(10)
-const fitGallery = computed(() => view.value === 'grid' && (explicitPageSize.value ?? 10) <= 10)
+const fitGallery = computed(() => view.value === 'grid' && !explicitPageSize.value)
 const pageSize = computed(() => fitGallery.value ? fittedGalleryPageSize.value : explicitPageSize.value ?? fittedPageSize.value)
 const search = ref(q.value)
 
@@ -107,14 +107,17 @@ async function refreshList() {
 
 defineExpose({ refresh: refreshList })
 
+// Reka Select 以空字符串表示没有选项，全部项使用独立值。
+const allOption = '__all__'
 const categories = computed(() => [
-  { key: '', name: '全部分类' },
-  ...(filters.value?.categories ?? []),
+  { value: allOption, label: '全部分类' },
+  ...(filters.value?.categories ?? []).map(item => ({ value: item.key, label: item.name })),
 ])
 const sources = computed(() => [
-  { key: '', name: '全部来源', count: null },
-  ...(filters.value?.sources ?? []),
+  { value: allOption, label: '全部来源' },
+  ...(filters.value?.sources ?? []).map(item => ({ value: item.key, label: item.name + ' · ' + item.count })),
 ])
+const selectedSource = computed(() => sourceKey.value || filters.value?.sources.find(item => item.name === source.value)?.key || allOption)
 const statusTotals = computed(() => Object.fromEntries(filters.value?.statuses.map(entry => [entry.status, entry.count]) ?? []))
 const totalCases = computed(() => filters.value?.statuses.reduce((sum, entry) => sum + entry.count, 0))
 const hasFilters = computed(() => Boolean(status.value || category.value || source.value || sourceKey.value || q.value))
@@ -128,7 +131,7 @@ function caseLink(id: number, edit = false) {
   }
 }
 
-/** 鼠标悬停或聚焦时预取案例详情接口以降低打开抽屉/弹窗的延迟 */
+/** 鼠标悬停或聚焦时预取案例详情接口以降低打开弹窗的延迟 */
 function preloadCase(id: number) {
   prefetch(`/api/admin/cases/${id}`)
 }
@@ -141,6 +144,8 @@ const pendingAction = ref<CaseListAction>('delete')
 const actionTargets = ref<AdminCaseSummary[]>([])
 const actionBusy = ref(false)
 const rows = computed(() => data.value?.items ?? [])
+const galleryPageSizes = computed(() => [...new Set([fittedGalleryPageSize.value, 20, 50])])
+
 const fillTableRows = computed(() => view.value === 'table' && explicitPageSize.value === undefined
   && rows.value.length === data.value?.pageSize)
 const actionsFor = (status: CaseStatus) => caseReviewActions(status)
@@ -158,7 +163,7 @@ function actionVariant(action: CaseListAction) {
 }
 
 // 筛选条件或分页变化时清空当前勾选，避免误操作上一页遗留的 ID。
-watch([status, category, source, sourceKey, q, page, pageSize], () => { checkedIds.value = new Set() })
+watch([status, category, source, sourceKey, q, page, pageSize, view], () => { checkedIds.value = new Set() })
 
 /** 切换单条案例的勾选状态 */
 function checkRow(id: number, checked: boolean | 'indeterminate') {
@@ -238,99 +243,81 @@ function exportCases(selected?: AdminCaseSummary[]) {
 <template>
   <div class="admin-page-stack admin-table-page case-page">
     <h1 class="sr-only">{{ entryName }}管理</h1>
-    <div class="admin-filterbar case-filters">
-      <div class="case-toolbar">
-        <ShadcnToggleGroup type="single" :model-value="status || 'all'" size="sm" :spacing="1" aria-label="案例状态"
-                           class="admin-segments case-status-filters" @update:model-value="chooseStatus">
-          <ShadcnToggleGroupItem v-for="option in statusOptions" :key="option.value" :value="option.value || 'all'"
-                                 type="button">
-            <component :is="option.icon" class="case-filter-icon" aria-hidden="true" />
-            {{ option.label }}
-            <span v-if="totalCases !== undefined" class="case-filter-count">
-              {{ option.value ? statusTotals[option.value] ?? 0 : totalCases }}
-            </span>
-          </ShadcnToggleGroupItem>
-        </ShadcnToggleGroup>
-        <div class="case-toolbar-controls">
-          <form class="admin-search-field case-search" role="search" :aria-label="`搜索${entryName}`" @submit.prevent="applySearch">
-            <Search aria-hidden="true" />
-            <UiSearchInput v-model="search" maxlength="240" class="flex-1" aria-label="输入标题、模型或提示词"
-                           placeholder="搜索标题、模型或提示词…" :has-applied-query="!!q" @clear="applySearch" />
-          </form>
-          <div class="admin-segments case-views" role="group" aria-label="案例视图">
-            <button type="button" :aria-pressed="view === 'table'" aria-label="表格视图" title="表格视图"
-                    @click="changeQuery({ view: undefined })">
-              <List aria-hidden="true" />
-            </button>
-            <button type="button" :aria-pressed="view === 'grid'" aria-label="画廊视图" title="画廊视图"
-                    @click="changeQuery({ view: 'grid' })">
-              <LayoutGrid aria-hidden="true" />
-            </button>
-          </div>
-          <UiButton type="button" variant="outline" size="sm" :disabled="exporting || loadStatus === 'pending' || !data?.total"
-                    @click="exportCases()"><Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出筛选结果' }}</UiButton>
-          <UiButton v-if="!promptOnly" to="/admin/imports" variant="outline" size="sm"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
-          <UiButton v-if="!promptOnly" type="button" variant="outline" size="sm" aria-haspopup="dialog" @click="xImportOpen = true">
-            <Link2 aria-hidden="true" /> 从 X 导入
-          </UiButton>
-          <UiButton :to="{ path: `${sectionPath}/new`, query: { ...route.query, kind: undefined } }" size="sm" aria-haspopup="dialog">
-            <Plus aria-hidden="true" /> 新增{{ entryName }}
-          </UiButton>
-        </div>
-      </div>
-      <div class="case-secondary-filters">
-        <div class="case-filter-options">
-          <div class="case-chip-group" role="group" aria-label="分类">
-            <UiButton v-for="option in categories" :key="option.key" type="button" variant="ghost" size="sm"
-                      class="case-filter-chip" :aria-pressed="category === option.key" @click="chooseFilter('category', option.key)">
-              <Shapes v-if="!option.key" class="case-filter-icon" aria-hidden="true" />
-              {{ option.name }}
-            </UiButton>
-          </div>
-          <div class="case-chip-group case-chip-group-source" role="group" aria-label="来源">
-            <UiButton v-for="option in sources" :key="option.key" type="button" variant="ghost" size="sm" class="case-filter-chip"
-                      :aria-pressed="sourceKey ? sourceKey === option.key : source ? source === option.name : option.key === ''"
-                      @click="chooseSource(option.key)">
-              <Globe v-if="!option.key" class="case-filter-icon" aria-hidden="true" />
-              {{ option.name }}
-              <span v-if="option.count !== null" class="case-filter-count">{{ option.count }}</span>
-            </UiButton>
-          </div>
-          <span v-if="filterError" class="case-filter-error" role="status">
-            筛选选项加载失败 <button type="button" @click="refreshFilters()">重试</button>
+    <div class="case-toolbar">
+      <ShadcnToggleGroup type="single" :model-value="status || 'all'" size="sm" :spacing="1" :aria-label="entryName + '状态'"
+                         class="case-status-filters" @update:model-value="chooseStatus">
+        <ShadcnToggleGroupItem v-for="option in statusOptions" :key="option.value" :value="option.value || 'all'" type="button">
+          {{ option.label }}
+          <span v-if="totalCases !== undefined" class="case-filter-count">
+            {{ (option.value ? statusTotals[option.value] ?? 0 : totalCases).toLocaleString('zh-CN') }}
           </span>
-        </div>
-        <UiButton type="button" variant="outline" size="sm" :disabled="!hasFilters && !search" @click="clearFilters">
-          <FunnelX aria-hidden="true" /> 清空筛选
+        </ShadcnToggleGroupItem>
+      </ShadcnToggleGroup>
+      <div class="case-toolbar-controls">
+        <UiButton type="button" :variant="promptOnly ? 'outline' : 'ghost'" :disabled="exporting || loadStatus === 'pending' || !data?.total"
+                  @click="exportCases()"><Download aria-hidden="true" /> {{ exporting ? '正在导出…' : promptOnly ? '导出筛选结果' : '导出' }}</UiButton>
+        <UiButton v-if="!promptOnly" to="/admin/imports" variant="outline"><UploadCloud aria-hidden="true" /> 导入素材</UiButton>
+        <UiButton v-if="!promptOnly" type="button" variant="outline" aria-haspopup="dialog" @click="xImportOpen = true">
+          <Link2 aria-hidden="true" /> 从 X 导入
+        </UiButton>
+        <UiButton :to="{ path: `${sectionPath}/new`, query: { ...route.query, kind: undefined } }" aria-haspopup="dialog">
+          <Plus aria-hidden="true" /> 新增{{ entryName }}
         </UiButton>
       </div>
     </div>
+    <div class="case-secondary-filters">
+      <form class="admin-search-field case-search" role="search" :aria-label="`搜索${entryName}`" @submit.prevent="applySearch">
+        <Search aria-hidden="true" />
+        <UiSearchInput v-model="search" maxlength="240" class="flex-1" aria-label="输入标题、模型或提示词"
+                       placeholder="搜索标题、模型或提示词" :has-applied-query="!!q" @clear="applySearch" />
+      </form>
+      <UiSelect class="case-filter-select" label="分类" :options="categories" :model-value="category || allOption"
+                @update:model-value="chooseFilter('category', $event === allOption ? '' : $event)" />
+      <UiSelect class="case-filter-select" label="来源" :options="sources" :model-value="selectedSource"
+                @update:model-value="chooseSource($event === allOption ? '' : $event)" />
+      <UiButton type="button" variant="ghost" :disabled="!hasFilters && !search" @click="clearFilters">
+        <RotateCcw aria-hidden="true" /> 清空筛选
+      </UiButton>
+      <span v-if="filterError" class="case-filter-error" role="status">
+        筛选选项加载失败 <button type="button" @click="refreshFilters()">重试</button>
+      </span>
+      <div class="case-view-controls">
+        <ShadcnLabel v-if="view === 'grid' && rows.length" class="flex items-center gap-2 text-muted-foreground">
+          <ShadcnCheckbox :model-value="allChecked" :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkPage">
+            <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
+          </ShadcnCheckbox>
+          全选本页
+        </ShadcnLabel>
+        <div class="admin-segments case-views" role="group" :aria-label="entryName + '视图'">
+          <button type="button" :aria-pressed="view === 'grid'" aria-label="画廊视图" title="画廊视图"
+                  @click="changeQuery({ view: undefined })">
+            <LayoutGrid aria-hidden="true" />
+          </button>
+          <button type="button" :aria-pressed="view === 'table'" aria-label="表格视图" title="表格视图"
+                  @click="changeQuery({ view: 'table' })">
+            <List aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
 
-    <UiCard class="admin-list-panel case-panel" :aria-busy="loadStatus === 'pending' || !data && !error">
+    <section class="admin-list-panel case-panel" :aria-label="entryName + '内容'" :aria-busy="loadStatus === 'pending' || !data && !error">
       <AdminEmptyState v-if="error" :title="`${entryName}加载失败`" role="alert">
         <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
       <AdminLoading v-else-if="!data" :label="`正在加载${entryName}`" :variant="view === 'grid' ? 'grid' : 'table'" :columns="8" />
       <template v-else-if="data?.items.length">
-        <div class="case-selection-bar" role="group" :aria-label="`${entryName}批量操作`">
-          <ShadcnLabel v-if="view === 'grid'" class="flex items-center gap-2">
-            <ShadcnCheckbox :model-value="allChecked" :disabled="actionBusy || loadStatus === 'pending'" @update:model-value="checkPage">
-              <template v-if="allChecked === 'indeterminate'" #default><Minus class="size-3.5" aria-hidden="true" /></template>
-            </ShadcnCheckbox>
-            全选本页
-          </ShadcnLabel>
+        <div v-if="selectedRows.length" class="case-selection-bar" role="group" :aria-label="entryName + '批量操作'">
           <span class="text-muted-foreground" role="status">已选 {{ selectedRows.length }} 件</span>
-          <UiButton type="button" variant="outline" size="sm" :disabled="exporting || loadStatus === 'pending' || !selectedRows.length"
+          <UiButton type="button" variant="outline" size="sm" :disabled="exporting || loadStatus === 'pending'"
                     @click="exportCases(selectedRows)"><Download aria-hidden="true" /> 导出所选</UiButton>
-          <template v-if="selectedRows.length">
-            <UiButton v-for="item in selectedReviewActions" :key="item.action" type="button" :variant="actionVariant(item.action)" size="sm"
-                      :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction(item.action, item.targets)">
-              {{ caseActionLabel(item.action) }} {{ item.targets.length }} 件
-            </UiButton>
-            <UiButton type="button" variant="destructive-outline" size="sm" :disabled="actionBusy || loadStatus === 'pending'"
-                      @click="confirmAction('delete', selectedRows)"><Trash2 aria-hidden="true" /> 删除所选</UiButton>
-            <UiButton type="button" variant="ghost" size="sm" :disabled="actionBusy" @click="checkPage(false)">取消选择</UiButton>
-          </template>
+          <UiButton v-for="item in selectedReviewActions" :key="item.action" type="button" :variant="actionVariant(item.action)" size="sm"
+                    :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction(item.action, item.targets)">
+            {{ caseActionLabel(item.action) }} {{ item.targets.length }} 件
+          </UiButton>
+          <UiButton type="button" variant="destructive-outline" size="sm" :disabled="actionBusy || loadStatus === 'pending'"
+                    @click="confirmAction('delete', selectedRows)"><Trash2 aria-hidden="true" /> 删除所选</UiButton>
+          <UiButton type="button" variant="ghost" size="sm" :disabled="actionBusy" @click="checkPage(false)">取消选择</UiButton>
         </div>
         <UiTable v-if="view === 'table'" :label="`${entryName}列表`"
                  :class="fillTableRows ? 'case-table case-table-fill' : 'case-table'">
@@ -376,8 +363,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
               <span class="case-model" :title="item.modelName ?? undefined">{{ item.modelName || '—' }}</span>
             </ShadcnTableCell>
             <ShadcnTableCell>
-              <span class="admin-source-chip case-source" :title="item.sourceName">
-                <UploadCloud v-if="item.sourceType === 'IMPORTED'" aria-hidden="true" />
+              <span class="case-source" :title="item.sourceName">
                 <span>{{ item.sourceName || '—' }}</span>
               </span>
             </ShadcnTableCell>
@@ -391,29 +377,23 @@ function exportCases(selected?: AdminCaseSummary[]) {
             </ShadcnTableCell>
             <ShadcnTableCell class="text-right">
               <div class="case-row-actions">
-                <UiButton :to="caseLink(item.id, true)" variant="outline" size="sm" class="h-7 gap-1 px-2"
-                          aria-haspopup="dialog" :aria-label="`编辑 ${item.title}`"
-                          @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)">
-                  <Pencil class="size-3" aria-hidden="true" /> 编辑
-                </UiButton>
-                <UiButton v-for="action in actionsFor(item.status)" :key="action" type="button"
-                          :variant="actionVariant(action)" size="sm" class="h-7 px-2"
-                          :aria-label="`${caseActionLabel(action)} ${item.title}`" :disabled="actionBusy || loadStatus === 'pending'"
-                          @click="confirmAction(action, [item])">
-                  {{ caseActionLabel(action) }}
-                </UiButton>
-                <UiButton type="button" variant="destructive-outline" size="icon" class="size-7" :aria-label="`删除 ${item.title}`"
-                          :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction('delete', [item])">
-                  <Trash2 aria-hidden="true" />
-                </UiButton>
+                <NuxtLink :to="caseLink(item.id, true)" aria-haspopup="dialog" :aria-label="'编辑 ' + item.title"
+                          @pointerenter="preloadCase(item.id)" @focus="preloadCase(item.id)">编辑</NuxtLink>
+                <button v-for="action in actionsFor(item.status)" :key="action" type="button"
+                        :aria-label="caseActionLabel(action) + ' ' + item.title" :disabled="actionBusy || loadStatus === 'pending'"
+                        @click="confirmAction(action, [item])">{{ caseActionLabel(action) }}</button>
+                <button type="button" class="case-delete" :aria-label="'删除 ' + item.title" title="删除"
+                        :disabled="actionBusy || loadStatus === 'pending'" @click="confirmAction('delete', [item])">
+                  <Trash2 :size="16" aria-hidden="true" />
+                </button>
               </div>
             </ShadcnTableCell>
           </ShadcnTableRow>
         </UiTable>
-        <AdminCaseGalleryGrid v-else :items="data.items" :checked-ids="checkedIds" :failed-covers="failedCovers"
+        <AdminCaseGalleryGrid v-else :items="data.items" :prompt-only="promptOnly" :checked-ids="checkedIds" :failed-covers="failedCovers"
                               :disabled="actionBusy || loadStatus === 'pending'" :case-link="caseLink" :cover-url="coverUrl"
                               @toggle="checkRow" @preload="preloadCase" @cover-error="failedCovers.add($event)"
-                              @fit-size="useFittedGalleryPageSize" />
+                              @action="(action, item) => confirmAction(action, [item])" @fit-size="useFittedGalleryPageSize" />
       </template>
       <AdminEmptyState v-else :title="hasFilters ? `暂无符合筛选条件的${entryName}` : `暂无${entryName}`">
         <UiButton v-if="hasFilters" type="button" variant="outline" size="sm" @click="clearFilters">清除筛选</UiButton>
@@ -421,12 +401,12 @@ function exportCases(selected?: AdminCaseSummary[]) {
       </AdminEmptyState>
 
       <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :total="data.total"
-                    :page-sizes="view === 'grid' ? [fittedGalleryPageSize, 20] : undefined"
+                    :page-sizes="view === 'grid' ? galleryPageSizes : undefined"
                     :auto-fit="view === 'table' ? explicitPageSize === undefined : undefined" :fit-paused="selectedRows.length > 0"
                     :fill-rows="fillTableRows"
                     :max-page-size="50" :busy="loadStatus === 'pending'" @page="changePage" @page-size="changePageSize"
                     @auto-size="useFittedPageSize" />
-    </UiCard>
+    </section>
   </div>
   <AdminXPostImport v-if="xImportOpen" v-model:open="xImportOpen" @published="handleActionCompleted([])" />
   <AdminCaseActionDialog v-model:open="actionOpen" :action="pendingAction" :targets="actionTargets"
@@ -435,259 +415,179 @@ function exportCases(selected?: AdminCaseSummary[]) {
 </template>
 
 <style scoped>
-.case-page {
-  height: 100%;
-}
-
-.case-filters {
-  flex: none;
+.admin-table-page.case-page {
+  --case-gap: var(--admin-gap, 20px);
+  --case-control: var(--admin-control-height, 38px);
+  --case-label: clamp(.8125rem, .55rem + .28vw, 1rem);
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
+  gap: var(--case-gap);
+  height: var(--admin-body-height, 100%);
+  min-height: 30rem;
+  container: case-page / inline-size;
 }
 
 .case-toolbar,
 .case-toolbar-controls,
-.case-filter-options,
-.case-chip-group {
+.case-secondary-filters,
+.case-view-controls,
+.case-row-actions,
+.case-selection-bar,
+.case-work {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: .75em;
+}
+
+.case-toolbar,
+.case-secondary-filters,
+.case-toolbar-controls,
+.case-selection-bar {
+  flex-wrap: wrap;
 }
 
 .case-toolbar {
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .case-toolbar-controls {
-  min-width: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  padding-bottom: .95em;
 }
 
-.case-search {
-  width: 256px;
-  max-width: 100%;
-}
-
-.case-views {
-  flex: none;
-}
-
-.case-views button {
-  display: grid;
-  place-items: center;
-  width: 27px;
-  padding-inline: 0;
-}
-
-.case-views svg,
-.case-search svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-
-.case-secondary-filters {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.case-filter-options {
-  flex: 1;
-  flex-wrap: wrap;
-  min-width: 0;
-  min-height: 32px;
-  gap: 8px 12px;
-}
-
-.case-chip-group {
-  --chip-background: var(--admin-blue-bg);
-  --chip-foreground: var(--admin-blue-fg);
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.case-chip-group-source {
-  --chip-background: var(--admin-green-bg);
-  --chip-foreground: var(--admin-green-fg);
+.case-toolbar-controls > *,
+.case-secondary-filters > :is(.case-search, button),
+.case-secondary-filters :deep(.case-filter-select) {
+  min-height: var(--case-control);
+  font-size: var(--case-label);
 }
 
 .case-status-filters {
+  align-self: stretch;
   max-width: 100%;
+  gap: clamp(1rem, 1.65vw, 2.5rem);
+  overflow-x: auto;
+  border-radius: 0;
 }
 
 .case-status-filters :deep([data-slot='toggle-group-item']) {
-  height: 26px;
-}
-
-.case-filters :deep(.case-filter-chip) {
-  height: auto;
-  min-height: 26px;
-  max-width: 100%;
-  gap: 4px;
-  padding: 2px 6px;
-  border: 1px solid transparent;
+  gap: .5em;
+  min-height: calc(var(--case-control) + .95em);
+  height: 100%;
+  padding: 0 1px .85em;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
   color: var(--muted-foreground);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  text-align: start;
+  font-size: inherit;
 }
 
-.case-filters :deep(.case-filter-chip:hover) {
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-.case-filters :deep(.case-filter-chip:is([aria-pressed='true'], [data-state='on'])) {
-  background: var(--chip-background);
-  color: var(--chip-foreground);
-}
-
-.case-filter-icon {
-  width: 13px;
-  height: 13px;
-  color: var(--chip-foreground);
-}
-
-.case-status-filters .case-filter-icon {
-  width: 14px;
-  height: 14px;
-  color: currentColor;
+.case-status-filters :deep([data-slot='toggle-group-item']:hover) { color: var(--primary); }
+.case-status-filters :deep([data-slot='toggle-group-item']:focus-visible) { outline: 2px solid var(--ring); outline-offset: -3px; }
+.case-status-filters :deep([data-state='on']) {
+  color: var(--primary);
+  font-weight: 600;
+  border-bottom-color: currentColor;
 }
 
 .case-filter-count {
-  padding-inline: 3px;
-  border-radius: 4px;
-  background: var(--muted);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+  padding: .08em .46em;
+  font-size: .88em;
   line-height: 1.5;
+  border-radius: 5px;
+  background: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.case-status-filters .case-filter-count {
-  min-width: 16px;
-  padding-inline: 4px;
-  background: color-mix(in srgb, var(--foreground) 6%, transparent);
-  font-size: 11px;
-  text-align: center;
-}
-
-.case-filter-chip:is([aria-pressed='true'], [data-state='on']) .case-filter-count {
-  background: color-mix(in srgb, var(--chip-foreground) 12%, transparent);
-}
-
-.case-filter-error {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.case-filter-error button,
-.case-work-title:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
+[data-state='on'] .case-filter-count { background: var(--selected); }
+.case-search { width: min(100%, clamp(16rem, 17vw, 24rem)); }
+.case-search :deep(input) { font-size: var(--case-label); }
+.case-secondary-filters :deep(.case-filter-select) { min-width: 8em; max-width: min(14em, 100%); }
+.case-view-controls { margin-inline-start: auto; gap: 1.3em; }
+.case-view-controls :deep(label) { font-size: var(--case-label); }
+.case-views { flex: none; padding: 3px; gap: 3px; }
+.case-views button { min-height: calc(var(--case-control) - 8px); padding-inline: .8em; }
+.case-views svg, .case-search svg { flex: none; width: 1.1em; height: 1.1em; }
+.case-filter-error { color: var(--muted-foreground); font-size: var(--case-label); }
+.case-filter-error button, .case-work-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .case-page .case-panel {
-  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 14rem;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.case-panel :deep(.admin-empty) {
-  flex: 1;
-  align-content: center;
+.case-panel :deep(.admin-empty) { flex: 1; align-content: center; }
+.case-panel :deep(.ui-pagination) { margin-top: var(--case-gap); padding: .95em 0 0; }
+.case-panel :deep(.ui-table-scroll) {
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 
 .case-panel :deep(.case-table) {
-  min-width: 1020px;
+  min-width: 1040px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
+  font-size: var(--case-label);
 }
 
 .case-panel :deep(.case-table-fill) { height: 100%; }
 .case-panel :deep(.case-table-fill thead) { height: 0; }
-
-.case-panel :deep(.case-table th) {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-}
-
-.case-panel :deep(.case-table :is(th, td)) {
-  min-width: 0;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-}
-
-.case-panel :deep(.case-table tbody tr:last-child td) {
-  border-bottom: 0;
-}
-
-.case-panel :deep(.case-table th:nth-child(1)) { width: 42px; }
-.case-panel :deep(.case-table th:nth-child(3)) { width: 8%; }
-.case-panel :deep(.case-table th:nth-child(4)) { width: 9%; }
-.case-panel :deep(.case-table th:nth-child(5)) { width: 11%; }
-.case-panel :deep(.case-table th:nth-child(6)) { width: 8%; }
-.case-panel :deep(.case-table th:nth-child(7)) { width: 12%; }
-.case-panel :deep(.case-table th:nth-child(8)) { width: 250px; }
-
+.case-panel :deep(.case-table th) { position: sticky; z-index: 1; top: 0; background: var(--muted); }
+.case-panel :deep(.case-table :is(th, td)) { min-width: 0; padding-inline: 1em; vertical-align: middle; }
+.case-panel :deep(.case-table td) { height: clamp(62px, 3.55vw, 80px); padding-block: .55em; }
+.case-panel :deep(.case-table tbody tr:last-child td) { border-bottom: 0; }
+.case-panel :deep(.case-table th:nth-child(1)) { width: 3.6em; }
+.case-panel :deep(.case-table th:nth-child(3)) { width: 9%; }
+.case-panel :deep(.case-table th:nth-child(4)) { width: 12%; }
+.case-panel :deep(.case-table th:nth-child(5)) { width: 12%; }
+.case-panel :deep(.case-table th:nth-child(6)) { width: 7.8em; }
+.case-panel :deep(.case-table th:nth-child(7)) { width: 12.6em; }
+.case-panel :deep(.case-table th:nth-child(8)) { width: 12.5em; }
 .case-panel :deep(.case-check-cell) { text-align: center; }
 .case-panel :deep(.case-check-cell button) { vertical-align: middle; }
-.case-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.case-row-actions { justify-content: flex-end; color: var(--primary); font-weight: 500; white-space: nowrap; }
+.case-row-actions>* { display: grid; min-height: 30px; min-width: 28px; place-items: center; }
+.case-row-actions button:disabled { opacity: .5; }
+.case-row-actions a:hover, .case-row-actions button:hover { text-decoration: underline; }
+.case-row-actions .case-delete { color: var(--muted-foreground); }
+.case-row-actions .case-delete:hover { color: var(--destructive); }
+
 .case-selection-bar {
-  display: flex;
   flex: none;
-  align-items: center;
-  flex-wrap: wrap;
-  min-height: 49px;
-  gap: 8px 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
+  margin-bottom: 1em;
+  border-radius: 9px;
+  background: var(--selected);
+  padding: .7em 1em;
+  font-size: var(--case-label);
 }
 
-.case-work {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
+.case-selection-bar > span { margin-right: auto; font-weight: 600; color: var(--foreground); }
 .case-thumb {
-  flex: 0 0 40px;
-  height: 40px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  flex: none;
+  width: 3.85em;
+  height: 3em;
+  border-radius: 7px;
   overflow: hidden;
   background: var(--muted);
 }
 
-.case-thumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.case-work-text {
-  min-width: 0;
-}
-
-.case-work-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
+.case-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.case-work-text { min-width: 0; }
+.case-work-title { font-weight: 600; }
+.case-work-title:hover { color: var(--primary); }
 .case-work-title,
 .case-prompt,
 .case-model,
-.case-source span {
+.case-category,
+.case-source {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -695,54 +595,14 @@ function exportCases(selected?: AdminCaseSummary[]) {
   white-space: nowrap;
 }
 
-.case-prompt {
-  margin-top: 2px;
-  color: var(--muted-foreground);
-  font: 11px / 1.5 var(--font-mono, monospace);
-}
-
-.case-category {
-  display: block;
-  width: fit-content;
-  max-width: 100%;
-  padding: 1px 7px;
-  overflow: hidden;
-  border-radius: 5px;
-  background: var(--muted);
-  color: var(--foreground);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.case-model,
-.case-date {
-  font-size: 12px;
-}
-
-.case-date {
-  color: var(--muted-foreground);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.case-source {
-  max-width: 100%;
-}
-
-.case-source svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-
-@media (max-width: 700px) {
-  .case-toolbar-controls {
-    flex: 1 0 100%;
-  }
-
-  .case-search {
-    flex: 1;
-  }
+.case-prompt { margin-top: .25em; color: var(--muted-foreground); font-size: .9em; }
+.case-date { color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@container case-page (width < 900px) {
+  .case-toolbar { gap: .6em; }
+  .case-toolbar-controls { width: 100%; }
+  .case-toolbar-controls > * { padding-inline: .7em; }
+  .case-secondary-filters, .case-toolbar-controls { gap: .5em; }
+  .case-search { flex: 1 1 100%; width: 100%; }
+  .case-secondary-filters :deep(.case-filter-select) { max-width: 46%; }
 }
 </style>

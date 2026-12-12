@@ -104,11 +104,12 @@ export function useReferenceRecipe() {
       const nextSlots: Recipe = { ...slots.value }
       const nextCache: Record<number, ReferenceItem> = { ...itemCache.value }
       for (const response of responses) {
-        if (response.status === 'fulfilled' && response.value.images[0]) {
+        if (response.status === 'fulfilled') {
           const item = response.value
-          if (safe.value && item.sensitive) continue
+          const cover = item.images[0]
+          if (!cover || (safe.value && item.sensitive)) continue
           nextCache[item.id] = item
-          nextSlots[item.library] = { id: item.id, imageUrl: item.images[0].url, sensitive: item.sensitive }
+          nextSlots[item.library] = { id: item.id, imageUrl: cover.url, sensitive: item.sensitive }
           count++
         }
       }

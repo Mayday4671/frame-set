@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileJson, Link2, LoaderCircle, Pause } from '@lucide/vue'
+import { FileJson, Link2, Pause } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 import { onBeforeRouteLeave } from 'vue-router'
 
@@ -24,14 +24,17 @@ const running = ref(false)
 const paused = ref(false)
 const runTotal = ref(0)
 const runProcessed = ref(0)
-const progressPanel = ref<HTMLElement>()
-const resultHeading = ref<HTMLElement>()
+const outcome = ref<HTMLElement>()
 const published = computed(() => items.value.filter(item => item.state === 'published').length)
 const failed = computed(() => items.value.filter(item => item.state === 'failed' || item.state === 'invalid').length)
 const pending = computed(() => items.value.filter(item => item.state === 'pending').length)
 const hasRemaining = computed(() => items.value.some(item => item.state === 'pending' || item.state === 'failed'))
-const resultStatus = computed(() => errorMessage.value ? '导入未完成'
-  : pending.value ? (paused.value ? '导入已暂停' : '导入未完成') : '本批处理完成')
+const resultStatus = computed(() => {
+  if (errorMessage.value) return '导入未完成'
+  if (pending.value) return paused.value ? '导入已暂停' : '导入未完成'
+  if (failed.value) return published.value ? '部分帖子导入失败' : '本批导入失败'
+  return '本批处理完成'
+})
 const itemStatus: Record<ImportItem['state'], string> = {
   pending: '待处理', running: '抓取中…', published: '已上架', failed: '失败', invalid: '失败',
 }
@@ -42,7 +45,7 @@ const template = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSO
 
 onBeforeUnmount(() => { paused.value = true })
 onBeforeRouteLeave(() => !running.value)
-watch(running, value => (value ? progressPanel.value : resultHeading.value)?.focus(), { flush: 'post' })
+watch([running, () => items.value.length], () => outcome.value?.focus(), { flush: 'post' })
 
 if (import.meta.client) {
   const activeWindow = computed(() => running.value ? window : undefined)
@@ -103,6 +106,8 @@ async function loadFile(selected: File[]) {
 }
 
 function editLinks() {
+  runTotal.value = 0
+  runProcessed.value = 0
   items.value = []
   duplicates.value = 0
   errorMessage.value = ''
@@ -175,71 +180,56 @@ async function run() {
 </script>
 
 <template>
-  <UiDialog :open="open" title="批量导入 X 帖子"
-            :panel-class="running ? 'min-h-[min(300px,90dvh)] max-w-[760px]' : 'max-w-[760px]'"
-            :close-on-outside="false" :close-on-esc="!running" :show-close="!running" @update:open="close">
-    <template #decoration>
-      <div v-if="running" class="absolute inset-0 z-20 flex justify-center overflow-y-auto bg-card/90 p-4">
-        <div ref="progressPanel" tabindex="-1" class="my-auto w-full max-w-sm space-y-3 rounded-xl border border-border bg-card p-5 shadow-lg outline-none">
-          <p class="flex items-center gap-2 text-sm font-semibold">
-            <LoaderCircle class="size-4 text-primary motion-safe:animate-spin" aria-hidden="true" />
-            正在导入 X 帖子
-          </p>
-          <div class="space-y-2">
-            <p class="text-xs tabular-nums text-muted-foreground" role="status">本轮已处理 {{ runProcessed }} / {{ runTotal }} 条</p>
-            <div class="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="X 帖子导入进度"
-                 :aria-valuemin="0" :aria-valuemax="runTotal" :aria-valuenow="runProcessed">
-              <div class="h-full rounded-full bg-primary motion-safe:transition-[width]"
-                   :style="{ width: `${100 * runProcessed / runTotal}%` }" />
-            </div>
-            <p class="text-xs tabular-nums text-muted-foreground">已上架 {{ published }} 条 · 失败 {{ failed }} 条</p>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-xs text-muted-foreground">请保持此页面打开。</p>
-            <UiButton type="button" variant="outline" size="sm" :disabled="paused" @click="paused = true">
-              <Pause aria-hidden="true" /> {{ paused ? '当前条目完成后暂停' : '暂停' }}
-            </UiButton>
-          </div>
-        </div>
-      </div>
-    </template>
-    <form v-if="!items.length" :id="formId" class="space-y-3 pb-1" @submit.prevent="start">
+  <UiDialog :open="open" :title="running ? '正在导入 X 帖子' : items.length ? resultStatus : '批量导入 X 帖子'"
+            panel-class="max-w-[44rem]" :close-on-outside="false" :close-on-esc="!running" :show-close="!running" @update:open="close">
+    <form v-if="!items.length" :id="formId" class="batch-form mt-5 space-y-4 pb-1" @submit.prevent="start">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <ShadcnLabel :for="`${formId}-link`">帖子链接或 JSON</ShadcnLabel>
-        <a :href="template" download="x-post-links.json" class="text-xs text-primary hover:underline">下载 JSON 模板</a>
+        <a :href="template" download="x-post-links.json" class="text-sm text-primary hover:underline">下载 JSON 模板</a>
       </div>
       <UiTextarea :id="`${formId}-link`" v-model="input" rows="6" placeholder="每行一个帖子链接，或粘贴含 urls 数组的 JSON"
                   :disabled="reading" required @input="files = []" />
       <InspiraFileUpload :id="`${formId}-upload`" :model-value="files" :icon="FileJson" accept=".json"
                          title="上传帖子链接 JSON" description="只需要 urls 数组"
                          :disabled="reading" @update:model-value="loadFile" @invalid="errorMessage = $event" />
-      <p class="text-xs text-muted-foreground">抓取后直接上架，默认使用人像摄影分类和 ChatGPT 模型。</p>
+      <p class="rounded-lg bg-muted p-3 text-sm text-muted-foreground">抓取后直接上架，默认使用人像摄影分类和 ChatGPT 模型。</p>
     </form>
 
-    <div v-else class="space-y-3 pb-1" :inert="running">
-      <p v-if="!running" ref="resultHeading" tabindex="-1" class="text-sm font-semibold outline-none">{{ resultStatus }}</p>
-      <p class="text-sm tabular-nums" role="status">
-        已上架 {{ published }} / {{ items.length }} 条 · 失败 {{ failed }} 条
-        <span v-if="duplicates"> · 重复链接 {{ duplicates }} 条</span>
-      </p>
-      <ul class="max-h-[48dvh] divide-y divide-border overflow-auto rounded-md border border-border px-3" aria-label="帖子导入结果">
-        <li v-for="(item, index) in items" :key="index" class="flex items-start gap-2 py-2">
+    <div v-else class="mt-5 space-y-3 pb-1">
+      <div ref="outcome" tabindex="-1" class="space-y-2 tabular-nums outline-none">
+        <template v-if="runTotal">
+          <p class="flex items-center justify-between gap-2 font-medium">
+            <span>本轮已处理 {{ runProcessed }} / {{ runTotal }} 条</span>
+            <span class="text-primary">{{ Math.floor(100 * runProcessed / runTotal) }}%</span>
+          </p>
+          <progress class="batch-progress" :value="runProcessed" :max="runTotal" aria-label="X 帖子导入进度" />
+        </template>
+        <p class="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground" role="status">
+          <span>已上架 {{ published }} 条 · 失败 {{ failed }} 条<template v-if="duplicates"> · 重复链接 {{ duplicates }} 条</template></span>
+          <span v-if="running">请保持此页面打开</span>
+        </p>
+      </div>
+      <ul class="max-h-[44dvh] divide-y divide-border overflow-auto border-t border-border" aria-label="帖子导入结果">
+        <li v-for="(item, index) in items" :key="index" class="flex items-center gap-3 py-3">
           <div class="min-w-0 flex-1">
             <p class="break-all text-sm">{{ item.result?.title ?? item.url }}</p>
-            <p v-if="item.error" class="text-xs text-destructive">{{ item.error }}</p>
+            <p v-if="item.error" class="mt-1 break-words text-sm text-destructive">{{ item.error }}</p>
           </div>
+          <UiBadge :variant="item.state === 'published' ? 'success' : item.state === 'running' ? 'default' : item.error ? 'destructive' : 'secondary'">
+            {{ itemStatus[item.state] }}
+          </UiBadge>
           <UiButton v-if="item.result && !running && !pending && !errorMessage" variant="ghost" size="sm"
                     :to="`${item.result.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.result.id}`">查看</UiButton>
-          <span v-else class="mt-0.5 shrink-0 text-xs text-muted-foreground">
-            {{ itemStatus[item.state] }}
-          </span>
         </li>
       </ul>
     </div>
     <p v-if="errorMessage && !running" class="admin-error pb-1" role="alert">{{ errorMessage }}</p>
 
     <template #footer>
-      <template v-if="!running">
+      <UiButton v-if="running" type="button" variant="outline" :disabled="paused" @click="paused = true">
+        <Pause aria-hidden="true" /> {{ paused ? '当前条目完成后暂停' : '暂停' }}
+      </UiButton>
+      <template v-else>
         <UiButton type="button" variant="outline" @click="close(false)">{{ items.length ? '关闭' : '取消' }}</UiButton>
         <UiButton v-if="!items.length" type="submit" :form="formId" :disabled="reading || !input.trim()">
           <Link2 aria-hidden="true" /> 抓取并上架
@@ -252,3 +242,23 @@ async function run() {
     </template>
   </UiDialog>
 </template>
+
+<style scoped>
+.batch-progress {
+  display: block;
+  width: 100%;
+  height: .5rem;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  background: var(--muted);
+  accent-color: var(--primary);
+  overflow: hidden;
+}
+.batch-progress::-webkit-progress-bar { background: var(--muted); }
+.batch-progress::-webkit-progress-value { background: var(--primary); }
+.batch-progress::-moz-progress-bar { background: var(--primary); }
+.batch-form :deep(.inspira-upload) { border-style: dashed; }
+.batch-form :deep(.inspira-upload-icon) { color: var(--primary); }
+.batch-form :deep(.upload-copy) { inline-size: auto; font-size: .94rem; }
+</style>

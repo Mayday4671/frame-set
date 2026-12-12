@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import {
-  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
   LoaderCircle,
   PlugZap,
   RotateCcw,
-  Save,
-  ShieldCheck,
-  Sparkles,
+  Pencil,
 } from '@lucide/vue'
 import { SwitchRoot, SwitchThumb, useToastManager } from 'reka-ui'
 import type { SystemSettingGroup, SystemSettingItem } from '~/types/settings'
@@ -24,9 +21,13 @@ const props = defineProps<{
   values: Record<string, string>
   busy?: boolean
   saving?: boolean
+  open: boolean
+  problem?: string
 }>()
 
 const emit = defineEmits<{
+  'edit': []
+  'close': [keep: boolean]
   'update:value': [key: string, value: string]
   'save': [groupKey: string]
   'reset-defaults': [groupKey: string]
@@ -116,6 +117,8 @@ const providerPresets: ProviderPreset[] = [
   },
 ]
 
+const providerOptions = providerPresets.map(preset => ({ value: preset.id, label: preset.label }))
+const formId = useId()
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 
@@ -171,7 +174,7 @@ const statusBadge = computed(() => {
   if (!enabled.value) return { label: '未启用', variant: 'outline' as const }
   if (!model.value.trim() || !hasConfiguredKey.value) return { label: '待完善参数', variant: 'warning' as const }
   if (activePreset.value.requiresEndpoint && !endpoint.value.trim()) return { label: '待填接口地址', variant: 'warning' as const }
-  return { label: '已就绪', variant: 'secondary' as const }
+  return { label: '已就绪', variant: 'success' as const }
 })
 
 const lastUpdated = computed(() => {
@@ -188,6 +191,20 @@ const lastUpdated = computed(() => {
 const editingSecret = ref(false)
 const revealSecret = ref(false)
 const testing = ref(false)
+const keyOnly = ref(false)
+const secretChanged = computed(() => apiKey.value !== apiKeyServerValue.value)
+
+watch(() => props.open, open => {
+  if (open) return
+  editingSecret.value = false
+  revealSecret.value = false
+  keyOnly.value = false
+})
+function editKey() {
+  emit('edit')
+  keyOnly.value = true
+  if (!secretChanged.value) beginReplaceSecret()
+}
 
 const isSecretLocked = computed(() =>
   Boolean(apiKeyServerValue.value)
@@ -291,232 +308,144 @@ async function testConnection() {
 </script>
 
 <template>
-  <UiCard class="overflow-hidden">
-    <!-- 顶部标题 + 启用开关 -->
-    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-border px-5 py-4">
-      <div class="flex min-w-0 items-start gap-3">
-        <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-          <Sparkles class="size-4" aria-hidden="true" />
-        </span>
-        <div class="min-w-0 space-y-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-base font-semibold tracking-tight">{{ group.label }}</h2>
-            <UiBadge :variant="statusBadge.variant" class="px-2 py-0 text-[11px]">
-              {{ statusBadge.label }}
-            </UiBadge>
-            <UiBadge v-if="dirtyCount" variant="warning" class="px-2 py-0 text-[11px]">
-              未保存 {{ dirtyCount }} 项
-            </UiBadge>
-          </div>
-          <p class="text-xs leading-relaxed text-muted-foreground">
-            为前台「AI 角色合成台」提供多模态提示词一键润色能力；所有密钥仅在服务端调用，绝不暴露给浏览器。
-          </p>
-        </div>
-      </div>
-
-      <div class="flex shrink-0 items-center gap-3 rounded-lg border border-border bg-muted/35 px-3 py-2">
-        <span class="text-xs font-medium" :class="enabled ? 'text-primary' : 'text-muted-foreground'">
-          {{ enabled ? '功能已开启' : '功能已关闭' }}
-        </span>
-        <SwitchRoot :id="`setting-${KEY_ENABLED}`"
-                    :model-value="enabled"
-                    :disabled="busy || testing"
-                    aria-label="启用 AI 提示词优化"
-                    class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-input transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary"
-                    @update:model-value="emit('update:value', KEY_ENABLED, $event ? 'true' : 'false')">
-          <SwitchThumb class="pointer-events-none block size-5 translate-x-0.5 rounded-full bg-background shadow-sm transition-transform data-[state=checked]:translate-x-5" />
-        </SwitchRoot>
+  <section class="ops-panel">
+    <header>
+      <h2>提示词服务</h2>
+      <div class="admin-actions">
+        <UiBadge :variant="statusBadge.variant">{{ statusBadge.label }}</UiBadge>
+        <UiBadge v-if="dirtyCount" variant="warning">未保存 {{ dirtyCount }} 项</UiBadge>
+        <UiButton type="button" :disabled="busy || testing" @click="emit('edit')"><Pencil aria-hidden="true" /> 编辑配置</UiButton>
       </div>
     </header>
-
-    <div class="space-y-5 p-5">
-      <!-- 1. 厂家预设快选 -->
-      <section class="space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-foreground">AI 厂家 / 服务商</span>
-          <span class="text-[11px] text-muted-foreground">切换厂家会自动更新默认端点提示与常用模型推荐</span>
-        </div>
-        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" role="radiogroup" aria-label="选择 AI 厂家">
-          <button v-for="preset in providerPresets"
-                  :key="preset.id"
-                  type="button"
-                  role="radio"
-                  :aria-checked="providerId === preset.id"
-                  :disabled="busy || testing"
-                  class="flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-all disabled:cursor-not-allowed disabled:opacity-55"
-                  :class="providerId === preset.id
-                    ? 'border-primary bg-primary/8 text-foreground shadow-xs ring-1 ring-primary/25'
-                    : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'"
-                  @click="selectProvider(preset.id)">
-            <span class="flex w-full items-center justify-between gap-1 text-xs font-semibold text-foreground">
-              <span class="truncate">{{ preset.label }}</span>
-              <CheckCircle2 v-if="providerId === preset.id" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            </span>
-            <span class="mt-0.5 truncate text-[11px] text-muted-foreground">{{ preset.hint }}</span>
+    <dl class="ops-values">
+      <div><dt>服务商</dt><dd>{{ activePreset.label }}</dd></div>
+      <div><dt>模型 ID</dt><dd>{{ model || '未填写' }}</dd></div>
+      <div><dt>接口地址</dt><dd>{{ endpoint || activePreset.defaultEndpoint || '未填写' }}</dd></div>
+      <div><dt>API 协议</dt><dd>{{ activeProtocol.label }}</dd></div>
+      <div>
+        <dt>API Key</dt>
+        <dd><KeyRound :size="16" aria-hidden="true" /> {{ secretChanged ? '待保存' : apiKeyServerValue ? '已保存' : '未配置' }}</dd>
+        <dd>
+          <button class="ops-link" type="button" :disabled="busy || testing" @click="editKey">
+            {{ apiKeyServerValue ? '更换密钥' : '配置密钥' }}
           </button>
-        </div>
-      </section>
-
-      <!-- 2. 接口地址 & API 协议 -->
-      <section class="grid gap-4 md:grid-cols-12">
-        <div class="space-y-1.5 md:col-span-7">
-          <div class="flex items-center justify-between gap-2">
-            <label :for="`setting-${KEY_ENDPOINT}`" class="text-xs font-medium text-foreground">
-              接口地址 (Base URL)
-              <span class="font-normal text-muted-foreground">
-                {{ activePreset.requiresEndpoint ? '（必填）' : '（可选，留空用官方默认）' }}
-              </span>
-            </label>
-          </div>
-          <UiInput :id="`setting-${KEY_ENDPOINT}`"
-                   v-model="endpointModel"
-                   :disabled="busy || testing"
-                   maxlength="2000"
-                   spellcheck="false"
-                   autocomplete="off"
-                   class="w-full font-mono text-xs"
-                   :placeholder="activePreset.defaultEndpoint
-                     ? `留空默认：${activePreset.defaultEndpoint}`
-                     : '例如 https://api.example.com/v1'" />
-          <p class="text-[11px] leading-relaxed text-muted-foreground">
-            <template v-if="activePreset.defaultEndpoint">
-              默认地址：<code class="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">{{ activePreset.defaultEndpoint }}</code>，填中转地址需以 <code class="font-mono text-[10px]">https://</code> 开头。
-            </template>
-            <template v-else>
-              填写 <code class="font-mono text-[10px]">https://</code> 接口前缀，系统将按右侧所选协议自动拼接路径。
-            </template>
-          </p>
-        </div>
-
-        <div class="space-y-1.5 md:col-span-5">
-          <label :for="`setting-${KEY_PROTOCOL}`" class="text-xs font-medium text-foreground">
-            API 协议
-          </label>
-          <UiSelect :id="`setting-${KEY_PROTOCOL}`"
-                    :model-value="protocol"
-                    :options="protocolOptions"
-                    label="API 协议"
-                    :disabled="busy || testing"
-                    class="w-full"
-                    @update:model-value="emit('update:value', KEY_PROTOCOL, String($event))" />
-          <p class="text-[11px] leading-relaxed text-muted-foreground">
-            自动拼接路径：<code class="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">{{ activeProtocol.pathHint }}</code>
-          </p>
-        </div>
-      </section>
-
-      <!-- 3. 模型名称 -->
-      <section class="space-y-1.5">
-        <label :for="`setting-${KEY_MODEL}`" class="text-xs font-medium text-foreground">
-          模型名称 (Model ID)
-        </label>
-        <UiInput :id="`setting-${KEY_MODEL}`"
-                 v-model="modelIdModel"
-                 :disabled="busy || testing"
-                 maxlength="200"
-                 spellcheck="false"
-                 autocomplete="off"
-                 class="w-full font-mono text-xs"
-                 :placeholder="activePreset.models[0] || '输入模型 ID'" />
-        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-          <span class="text-[11px] text-muted-foreground">常用推荐：</span>
-          <button v-for="suggestedModel in activePreset.models"
-                  :key="suggestedModel"
-                  type="button"
-                  :disabled="busy || testing"
-                  class="rounded-md border px-1.5 py-0.5 font-mono text-[11px] transition-colors disabled:opacity-50"
-                  :class="model.trim() === suggestedModel
-                    ? 'border-primary/40 bg-primary/10 text-primary'
-                    : 'border-border bg-muted/40 text-muted-foreground hover:border-primary/35 hover:text-foreground'"
-                  @click="emit('update:value', KEY_MODEL, suggestedModel)">
-            {{ suggestedModel }}
-          </button>
-        </div>
-      </section>
-
-      <!-- 3. API Key（通栏脱敏/密码控件） -->
-      <section class="space-y-1.5">
-        <label :for="`setting-${KEY_API_KEY}`" class="text-xs font-medium text-foreground">
-          API Key 密钥
-        </label>
-
-        <div v-if="isSecretLocked"
-             class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/35 px-3.5 py-2.5">
-          <div class="flex items-center gap-2 text-xs">
-            <KeyRound class="size-4 text-primary" aria-hidden="true" />
-            <span class="font-medium text-foreground">已安全保存密钥</span>
-            <code class="rounded bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">{{ apiKeyServerValue }}</code>
-          </div>
-          <div class="flex items-center gap-2">
-            <UiButton type="button" variant="outline" size="sm" :disabled="busy || testing" @click="beginReplaceSecret">
-              更换密钥
-            </UiButton>
-            <UiButton type="button" variant="ghost" size="sm" :disabled="busy || testing"
-                      class="text-muted-foreground hover:text-destructive" @click="clearSecret">
-              清空
-            </UiButton>
-          </div>
-        </div>
-
-        <div v-else class="flex flex-wrap items-center gap-2">
-          <div class="relative min-w-0 flex-1">
-            <UiInput :id="`setting-${KEY_API_KEY}`"
-                     v-model="apiKeyModel"
-                     :type="revealSecret ? 'text' : 'password'"
-                     :disabled="busy || testing"
-                     maxlength="512"
-                     spellcheck="false"
-                     autocomplete="new-password"
-                     class="w-full pr-10 font-mono text-xs"
-                     :placeholder="apiKeyServerValue ? '输入新的 API Key（留空保存将清空已有密钥）' : `粘贴 ${activePreset.label} 的 API Key…`" />
-            <button type="button"
-                    class="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                    :aria-label="revealSecret ? '隐藏密钥' : '显示密钥'"
-                    :disabled="busy || testing"
-                    @click="revealSecret = !revealSecret">
-              <EyeOff v-if="revealSecret" class="size-3.5" aria-hidden="true" />
-              <Eye v-else class="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
-          <UiButton v-if="apiKeyServerValue" type="button" variant="ghost" size="sm" :disabled="busy || testing"
-                    @click="cancelReplaceSecret">
-            取消更换
-          </UiButton>
-        </div>
-
-        <p class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <ShieldCheck class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          <span>支持多模态视觉模型（可结合参考图姿势线稿润色）；若使用纯文本模型，服务端会自动无感降级为文本优化。</span>
-        </p>
-      </section>
-    </div>
-
-    <!-- 底部审计与操作栏 -->
-    <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-3">
-      <div class="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-        <span v-if="lastUpdated" class="tabular-nums">
-          最近更新：{{ formatAdminTime(lastUpdated.at) }}{{ lastUpdated.by ? ` · ${lastUpdated.by}` : '' }}
-        </span>
-        <span v-else>尚未保存自定义配置</span>
-        <button v-if="hasNonDefault" type="button"
-                class="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline disabled:opacity-50"
-                :disabled="busy || testing"
-                @click="emit('reset-defaults', group.key)">
-          <RotateCcw class="size-3" aria-hidden="true" /> 恢复默认
-        </button>
+        </dd>
       </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <UiButton type="button" variant="outline" size="sm" :disabled="busy || testing" @click="testConnection">
-          <LoaderCircle v-if="testing" class="size-3.5 animate-spin" aria-hidden="true" />
-          <PlugZap v-else class="size-3.5" aria-hidden="true" />
-          {{ testing ? '测试连接中…' : '测试连接' }}
-        </UiButton>
-        <UiButton type="button" size="sm" :disabled="busy || testing || !dirtyCount" @click="emit('save', group.key)">
-          <Save class="size-3.5" aria-hidden="true" />
-          {{ saving ? '正在保存…' : '保存 AI 配置' }}
-        </UiButton>
-      </div>
+    </dl>
+    <footer>
+      <span v-if="lastUpdated">上次保存于 {{ formatAdminTime(lastUpdated.at) }}{{ lastUpdated.by ? ` · ${lastUpdated.by}` : '' }}</span>
+      <span v-else>尚未保存自定义配置</span>
+      <UiButton type="button" variant="outline" :disabled="busy || testing" @click="testConnection">
+        <LoaderCircle v-if="testing" class="animate-spin" aria-hidden="true" />
+        <PlugZap v-else aria-hidden="true" /> {{ testing ? '测试连接中…' : '测试连接' }}
+      </UiButton>
     </footer>
-  </UiCard>
+  </section>
+  <AdminDrawer :open="open" :title="keyOnly ? '设置密钥 · ' + activePreset.label : '编辑 AI 提示词优化'"
+               :width="keyOnly ? 530 : 710" @update:open="!$event && emit('close', false)">
+    <form :id="formId" class="ops-form" @submit.prevent="dirtyCount && !testing && emit('save', group.key)">
+      <template v-if="!keyOnly">
+        <div class="flex items-center justify-between gap-3">
+          <label :for="formId + '-enabled'" class="font-semibold">启用 AI 提示词优化</label>
+          <SwitchRoot :id="formId + '-enabled'" :model-value="enabled" :disabled="busy || testing"
+                      aria-label="启用 AI 提示词优化"
+                      class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-input transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 data-[state=checked]:bg-primary"
+                      @update:model-value="emit('update:value', KEY_ENABLED, $event ? 'true' : 'false')">
+            <SwitchThumb class="pointer-events-none block size-5 translate-x-0.5 rounded-full bg-background shadow-sm transition-transform data-[state=checked]:translate-x-5" />
+          </SwitchRoot>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="admin-field">
+            <label :for="formId + '-provider'">服务商</label>
+            <UiSelect :id="formId + '-provider'" :model-value="providerId" :options="providerOptions" label="服务商"
+                      :disabled="busy || testing" @update:model-value="selectProvider" />
+            <p class="ops-hint">{{ activePreset.hint }}</p>
+          </div>
+          <div class="admin-field">
+            <label :for="formId + '-protocol'">API 协议</label>
+            <UiSelect :id="formId + '-protocol'" :model-value="protocol" :options="protocolOptions" label="API 协议"
+                      :disabled="busy || testing" @update:model-value="emit('update:value', KEY_PROTOCOL, $event)" />
+            <p class="ops-hint">自动拼接 {{ activeProtocol.pathHint }}</p>
+          </div>
+        </div>
+        <div class="admin-field">
+          <label :for="formId + '-endpoint'">接口地址{{ activePreset.requiresEndpoint ? '（必填）' : '（可选）' }}</label>
+          <UiInput :id="formId + '-endpoint'" v-model="endpointModel" :disabled="busy || testing"
+                   maxlength="2000" spellcheck="false" autocomplete="off" type="url" :required="!!activePreset.requiresEndpoint"
+                   :placeholder="activePreset.defaultEndpoint || 'https://api.example.com/v1'" />
+          <p class="ops-hint">{{ activePreset.defaultEndpoint ? '留空使用官方地址。' : '' }}自定义地址请以 https:// 开头。</p>
+        </div>
+        <div class="admin-field">
+          <label :for="formId + '-model'">模型 ID</label>
+          <UiInput :id="formId + '-model'" v-model="modelIdModel" :disabled="busy || testing" maxlength="200"
+                   spellcheck="false" autocomplete="off" :placeholder="activePreset.models[0] || '输入模型 ID'" />
+          <div class="flex flex-wrap items-center gap-2">
+            <button v-for="suggestion in activePreset.models" :key="suggestion" type="button" class="model-suggestion"
+                    :disabled="busy || testing" :aria-pressed="model.trim() === suggestion"
+                    @click="emit('update:value', KEY_MODEL, suggestion)">{{ suggestion }}</button>
+          </div>
+          <p class="ops-hint">视觉模型可结合参考图优化提示词。纯文本模型仅处理文字。</p>
+        </div>
+      </template>
+      <div class="admin-field">
+        <template v-if="isSecretLocked">
+          <span class="font-medium">API Key</span>
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+            <div class="flex min-w-0 items-center gap-2">
+              <KeyRound class="size-4 text-primary" aria-hidden="true" />
+              <code class="wrap-anywhere text-muted-foreground">{{ apiKeyServerValue }}</code>
+            </div>
+            <div class="flex items-center gap-2">
+              <UiButton type="button" variant="outline" size="sm" :disabled="busy || testing" @click="beginReplaceSecret">更换密钥</UiButton>
+              <UiButton type="button" variant="ghost" size="sm" :disabled="busy || testing" @click="clearSecret">清空</UiButton>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <label :for="formId + '-secret'">API Key</label>
+          <div class="flex items-center gap-2">
+            <div class="relative min-w-0 flex-1">
+              <UiInput :id="formId + '-secret'" v-model="apiKeyModel" :type="revealSecret ? 'text' : 'password'"
+                       :disabled="busy || testing" maxlength="512" spellcheck="false" autocomplete="new-password"
+                       :required="keyOnly" class="pr-10" :placeholder="'输入 ' + activePreset.label + ' 的 API Key'" />
+              <button type="button" class="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground"
+                      :aria-label="revealSecret ? '隐藏密钥' : '显示密钥'" :disabled="busy || testing"
+                      @click="revealSecret = !revealSecret">
+                <EyeOff v-if="revealSecret" :size="16" aria-hidden="true" /><Eye v-else :size="16" aria-hidden="true" />
+              </button>
+            </div>
+            <UiButton v-if="apiKeyServerValue && !keyOnly" type="button" variant="ghost" :disabled="busy || testing" @click="cancelReplaceSecret">取消更换</UiButton>
+          </div>
+          <p v-if="apiKeyServerValue && !keyOnly" class="ops-hint">留空并保存将清空已有密钥。</p>
+          <p v-else-if="keyOnly && dirtyCount > Number(secretChanged)" class="ops-hint">保存时也会一并提交本组保留的草稿。</p>
+        </template>
+      </div>
+      <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
+    </form>
+    <template #footer>
+      <UiButton v-if="!keyOnly" type="button" variant="ghost" class="me-auto" :disabled="busy || testing || !hasNonDefault"
+                @click="emit('reset-defaults', group.key)"><RotateCcw aria-hidden="true" /> 恢复默认</UiButton>
+      <UiButton type="button" variant="outline" :disabled="busy || testing" @click="emit('close', false)">取消</UiButton>
+      <UiButton v-if="!keyOnly && dirtyCount" type="button" variant="outline" :disabled="busy || testing" @click="emit('close', true)">保留草稿</UiButton>
+      <UiButton v-if="!keyOnly" type="button" variant="outline" :disabled="busy || testing" @click="testConnection">
+        {{ testing ? '测试连接中…' : '测试连接' }}
+      </UiButton>
+      <UiButton type="submit" :form="formId" :disabled="busy || testing || !dirtyCount || (keyOnly && !apiKey.trim())">
+        {{ saving ? '正在保存…' : keyOnly ? '保存密钥' : '保存 AI 配置' }}
+      </UiButton>
+    </template>
+  </AdminDrawer>
 </template>
+
+<style scoped>
+.model-suggestion {
+  min-height: 28px;
+  padding: .2em .7em;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: .86em;
+  overflow-wrap: anywhere;
+}
+.model-suggestion:is(:hover, [aria-pressed="true"]) { color: var(--primary); border-color: currentColor; }
+</style>

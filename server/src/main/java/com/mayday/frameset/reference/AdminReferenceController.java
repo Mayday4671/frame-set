@@ -45,16 +45,17 @@ class AdminReferenceController {
     }
 
     /**
-     * 按图库、关键词与发布状态分页查询全部参考素材（含草稿与敏感项）。
+     * 按图库、关键词、发布状态与标签分页查询全部参考素材（含草稿与敏感项）。
      */
     @GetMapping
     AdminPage<References.Item> page(
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
             @RequestParam(required = false) Boolean published,
+            @RequestParam(name = "facet", required = false) @Size(max = 24) List<@Size(max = 113) String> facets,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "15") @Min(1) @Max(48) int pageSize) {
-        return references.browse(adminBrowse(library, q, published), page, pageSize);
+        return references.browse(adminBrowse(library, q, published, facets), page, pageSize);
     }
 
     /**
@@ -65,16 +66,17 @@ class AdminReferenceController {
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
             @RequestParam(required = false) Boolean published,
+            @RequestParam(name = "facet", required = false) @Size(max = 24) List<@Size(max = 113) String> facets,
             @RequestParam(required = false) @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids) throws IOException {
-        references.writeExport(adminBrowse(library, q, published), ids, () -> {
+        references.writeExport(adminBrowse(library, q, published, facets), ids, () -> {
             response.setContentType("application/zip");
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=references.zip");
             return response.getOutputStream();
         });
     }
 
-    private static References.Browse adminBrowse(String library, String q, Boolean published) {
-        return new References.Browse(library, q, "", "", "", false, false, published, List.of(), false);
+    private static References.Browse adminBrowse(String library, String q, Boolean published, List<String> facets) {
+        return new References.Browse(library, q, "", "", "", false, false, published, facets, false);
     }
 
     /**

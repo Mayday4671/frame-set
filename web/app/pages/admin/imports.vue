@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Check, FileCheck2, FileJson, ImagePlus, Link2 } from '@lucide/vue'
+import { useMediaQuery } from '@vueuse/core'
 import type { AdminImportBatch, CaseStatus } from '~/types/admin'
 
 type Batch = AdminImportBatch & { complete: boolean }
@@ -55,6 +56,16 @@ const xBatchOpen = ref(false)
 const problem = ref('')
 const step = computed(() => completed.value ? 3 : result.value ? 2 : 1)
 const stepHeading = ref<HTMLElement>()
+const previewPage = ref(1)
+const twoRows = useMediaQuery('(min-width: 1400px) and (min-height: 1240px)')
+const previewSize = computed(() => twoRows.value ? 8 : 4)
+const previewCases = computed(() => {
+  const start = (previewPage.value - 1) * previewSize.value
+  return result.value?.cases.slice(start, start + previewSize.value) ?? []
+})
+watch(previewSize, (size, previous) => {
+  previewPage.value = Math.floor((previewPage.value - 1) * previous / size) + 1
+})
 const duplicateCount = computed(() => result.value?.cases.filter(item => item.duplicate).length ?? 0)
 
 /** 释放本地图片预览产生的 Blob Object URL，避免内存泄漏 */
@@ -65,6 +76,7 @@ function discardThumbnails() {
 
 /** 返回第一步重新调整上传文件并清除上次预检/完成态 */
 function editFiles() {
+  previewPage.value = 1
   discardThumbnails()
   result.value = undefined
   completed.value = undefined
@@ -124,13 +136,12 @@ async function upload(commit: boolean) {
 
 <template>
   <div class="admin-page-stack admin-table-page import-page">
-    <h1 class="sr-only">素材导入</h1>
-    <UiCard class="import-stepbar">
+    <div class="import-stepbar">
       <ol class="import-steps" aria-label="导入步骤">
-        <li v-for="(label, index) in steps" :key="label" :aria-current="step === index + 1 ? 'step' : undefined">
+        <li v-for="(label, index) in steps" :key="label" :class="{ done: step > index + 1 }" :aria-current="step === index + 1 ? 'step' : undefined">
           <span class="import-step-number" aria-hidden="true">
-            <Check v-if="step > index + 1" :size="12" />
-            <template v-else>0{{ index + 1 }}</template>
+            <Check v-if="step > index + 1" :size="16" />
+            <template v-else>{{ index + 1 }}</template>
           </span>
           {{ label }}
         </li>
@@ -138,9 +149,9 @@ async function upload(commit: boolean) {
       <UiButton type="button" variant="outline" size="sm" :disabled="busy" aria-haspopup="dialog" @click="xBatchOpen = true">
         <Link2 aria-hidden="true" /> 批量导入 X 帖子
       </UiButton>
-    </UiCard>
+    </div>
 
-    <UiCard class="import-flow">
+    <section class="import-flow" :class="{ previewing: result }">
       <template v-if="completed">
         <div class="import-completion">
           <span class="import-result-icon"><Check :size="18" aria-hidden="true" /></span>
@@ -170,18 +181,19 @@ async function upload(commit: boolean) {
           </div>
         </header>
         <ul class="import-preview-grid" tabindex="0" aria-label="预检案例">
-          <li v-for="item in result.cases" :key="item.externalId" class="import-preview-tile">
+          <li v-for="item in previewCases" :key="item.externalId" class="import-preview-tile">
             <img v-if="item.coverUrl || (item.cover && previews[item.cover])"
                  :src="item.coverUrl ?? (item.cover ? previews[item.cover] : undefined)"
-                 :alt="item.title" width="240" height="150" loading="lazy" referrerpolicy="no-referrer">
+                 :alt="item.title" width="480" height="320" referrerpolicy="no-referrer">
+            <div v-else class="import-placeholder"><FileJson class="size-8" aria-hidden="true" /> 纯提示词</div>
             <div class="import-preview-copy">
               <h3>
-                <span>{{ item.title }}</span>
+                <span class="truncate" :title="item.title">{{ item.title }}</span>
                 <UiBadge v-if="item.duplicate" variant="warning">重复</UiBadge>
                 <AdminCaseStatus v-else :status="item.status" />
               </h3>
               <p class="import-help">{{ item.imageCount }} 张图 · {{ item.license ?? '待补授权' }}</p>
-              <p class="import-prompt">{{ item.prompt }}</p>
+              <p class="import-prompt" tabindex="0">{{ item.prompt }}</p>
               <div class="admin-actions">
                 <a :href="item.sourceUrl" target="_blank" rel="noopener noreferrer">原始来源</a>
                 <a v-if="item.evidenceUrl" :href="item.evidenceUrl" target="_blank" rel="noopener noreferrer">授权依据</a>
@@ -189,13 +201,11 @@ async function upload(commit: boolean) {
             </div>
           </li>
         </ul>
+        <UiPagination :page="previewPage" :page-size="previewSize" :total="result.cases.length" :page-sizes="[]" label="预检案例分页" :busy="busy" @page="previewPage = $event" />
       </template>
 
       <template v-else>
-        <header class="import-upload-header">
-          <h2 ref="stepHeading" tabindex="-1">上传新批次</h2>
-          <p class="import-help">支持版本 1 清单</p>
-        </header>
+        <h2 ref="stepHeading" class="sr-only" tabindex="-1">上传新批次</h2>
         <div class="import-upload-grid">
           <InspiraFileUpload id="import-manifest" :model-value="manifests" :icon="FileJson" required
                              title="选择或拖入 manifest.json 清单" description="UTF-8 JSON，最大 3 MiB"
@@ -204,11 +214,12 @@ async function upload(commit: boolean) {
                              title="选择或拖入本地图片" description="JPG / PNG，远程图片可跳过"
                              accept=".jpg,.jpeg,.png" :disabled="busy" @update:model-value="setImages" @invalid="problem = $event" />
         </div>
-        <div v-if="manifest || images.length" class="import-upload-actions admin-actions">
+        <div class="import-upload-actions admin-actions">
+          <span class="import-help mr-auto">支持版本 1 清单</span>
           <UiButton v-if="images.length" type="button" variant="ghost" size="sm" :disabled="busy" @click="setImages([])">
             清除本地图片
           </UiButton>
-          <UiButton v-if="manifest" type="button" size="sm" :disabled="busy" @click="upload(false)">
+          <UiButton type="button" size="sm" :disabled="busy || !manifest" @click="upload(false)">
             <FileCheck2 aria-hidden="true" />
             {{ busy ? '正在校验…' : '校验并预览' }}
           </UiButton>
@@ -216,201 +227,110 @@ async function upload(commit: boolean) {
       </template>
 
       <p v-if="problem" class="admin-error import-problem" role="alert">{{ problem }}</p>
-    </UiCard>
+    </section>
 
-    <AdminImportHistory ref="historyRef" />
-    <AdminXPostBatchImport v-if="xBatchOpen" v-model:open="xBatchOpen" @published="refreshNuxtData('admin-shell-counts')" />
+    <AdminImportHistory v-show="!result" ref="historyRef" />
+    <AdminXPostBatchImport v-if="xBatchOpen" v-model:open="xBatchOpen" @published="refreshNuxtData('admin-shell-counts'); historyRef?.refreshFirstPage()" />
   </div>
 </template>
 
 <style scoped>
-.import-page { height: 100%; }
-
-.import-stepbar,
-.import-flow {
-  flex: none;
-}
-
-.import-stepbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 54px;
-  gap: 10px 14px;
-  padding: 10px 16px;
-}
-
-.import-steps,
-.import-steps li {
+.import-page { container-type: inline-size; }
+.import-stepbar, .import-preview-header, .import-steps, .import-steps li {
   display: flex;
   align-items: center;
+  gap: var(--admin-gap, 1.25rem);
 }
-
+.import-stepbar, .import-preview-header { flex-wrap: wrap; justify-content: space-between; }
 .import-steps {
-  flex-wrap: wrap;
-  gap: 8px clamp(10px, 1.4vw, 20px);
+  justify-content: center;
+  flex: 1 1 32rem;
+  padding: .85em 1em;
+  border-radius: .7rem;
+  background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 12px;
 }
-
-.import-steps li {
-  gap: 8px;
-  white-space: nowrap;
-}
-
+.import-steps li { gap: .6em; font-weight: 500; white-space: nowrap; }
 .import-steps li + li::before {
-  inline-size: clamp(12px, 4vw, 56px);
-  block-size: 1px;
-  margin-inline-end: clamp(2px, 0.8vw, 12px);
+  content: '';
+  width: clamp(2rem, 6vw, 9rem);
+  height: 1px;
+  margin-inline-end: calc(var(--admin-gap, 1.25rem) - .6em);
   background: var(--border);
-  content: "";
 }
-
-.import-steps [aria-current='step'] {
-  color: var(--foreground);
-  font-weight: 650;
-}
-
+.import-steps [aria-current], .import-steps .done { color: var(--primary); }
 .import-step-number {
   display: grid;
   place-items: center;
-  inline-size: 20px;
-  block-size: 20px;
+  width: 1.8em;
+  height: 1.8em;
   border: 1px solid var(--border);
   border-radius: 50%;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+  background: var(--card);
+  font-size: .9em;
 }
-
-[aria-current='step'] .import-step-number {
+:is([aria-current], .done) > .import-step-number {
+  background: var(--primary);
   border-color: var(--primary);
   color: var(--primary-foreground);
-  background: var(--primary);
 }
-
-.import-flow { padding: 16px; }
-
-.import-upload-header,
-.import-preview-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
+.import-flow { display: grid; gap: var(--admin-gap, 1.25rem); }
+.import-page > .import-flow.previewing {
+  flex: 1 1 auto;
+  min-height: 29rem;
+  grid-template-rows: auto minmax(0,1fr) auto;
 }
-
-.import-help,
-.import-preview-summary p,
-.import-completion p {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.import-upload-header > .import-help { font-size: 11px; }
-
-.import-upload-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 14px;
-  margin-block-start: 13px;
-}
-
-.import-upload-actions {
-  justify-content: flex-end;
-  margin-block-start: 12px;
-}
-
-.import-problem {
-  margin-block-start: 12px;
-  font-size: 13px;
-}
-
-.import-preview-header {
-  align-items: center;
-  padding-block-end: 12px;
-  border-block-end: 1px solid var(--border);
-}
-
-.import-preview-summary {
-  flex: 1 1 190px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.import-result-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  border-radius: 9px;
-  color: var(--admin-green-fg);
-  background: var(--admin-green-bg);
-}
-
-.import-preview-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  max-block-size: min(38vh, 26rem);
-  overflow: auto;
-  margin-block-start: 12px;
-}
-
-.import-preview-tile {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
-}
-
-.import-preview-tile img {
-  display: block;
-  inline-size: 100%;
-  block-size: 110px;
-  background: var(--muted);
-  object-fit: cover;
-}
-
-.import-preview-copy { padding: 10px; font-size: 12px; }
-
-.import-preview-copy h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 13px;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-
-.import-preview-copy a {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.import-preview-copy a:hover { color: var(--foreground); }
-
+.import-preview-summary { flex: 1 1 20rem; min-width: 0; overflow-wrap: anywhere; }
+.import-preview-header h2, .import-completion h2 { font-size: 1.2em; font-weight: 600; }
+.import-preview-header p, .import-completion p, .import-help { color: var(--muted-foreground); font-size: .93em; }
+.import-preview-summary p { margin-top: .4em; }
+.import-result-icon { color: var(--primary); }
 .import-completion {
   display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 12px;
+  place-items: center;
+  padding: clamp(1.5rem, 3dvh, 3rem);
+  gap: .75em;
+  background: var(--muted);
+  border-radius: .85rem;
+}
+.import-completion .import-result-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 2px solid; border-radius: 50%; }
+.import-completion .admin-actions { margin-top: .6rem; }
+.import-upload-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--admin-gap, 1.25rem); }
+.import-upload-grid :deep(.inspira-upload) { border-style: dashed; }
+.import-upload-grid :deep(.upload-label) {
+  position: relative;
+  flex-direction: column;
+  min-height: clamp(9rem, 18dvh, 17rem);
+  height: 100%;
   text-align: center;
+  gap: 1em;
 }
-
-.import-completion .import-result-icon { border-radius: 50%; }
-.import-completion .admin-actions { margin-block-start: 6px; }
-
-@media (max-width: 900px) {
-  .import-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.import-upload-grid :deep(.inspira-upload-icon) { position: static; color: var(--primary); background: none; box-shadow: none; border: none; }
+.import-upload-grid :deep(.inspira-upload-icon svg) { width: 2em; height: 2em; }
+.import-upload-grid :deep(.upload-tag) { top: 1rem; right: 1rem; padding: .18em .65em; font-size: .76em; }
+.import-upload-grid :deep(.upload-tag-required) { background: color-mix(in srgb, var(--primary) 8%, transparent); color: var(--primary); }
+.import-upload-grid :deep(.upload-copy) { width: 100%; gap: .45em; font-size: 1em; }
+.import-upload-grid :deep(.upload-hint) { font-size: .92em; }
+.import-preview-grid {
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(21rem, 1fr);
+  gap: var(--admin-gap, 1.25rem);
 }
-
-@media (max-width: 520px) {
+.import-preview-tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 1em; }
+.import-preview-tile > img, .import-placeholder { width: 100%; height: 100%; border-radius: .85rem; object-fit: contain; background: var(--muted); }
+.import-placeholder { display: grid; justify-items: center; align-content: center; gap: .75rem; color: var(--muted-foreground); }
+.import-preview-copy { display: grid; gap: .65em; min-width: 0; }
+.import-preview-copy h3 { display: flex; align-items: center; justify-content: space-between; gap: .6em; min-width: 0; font-weight: 600; }
+.import-preview-copy .admin-actions { justify-content: flex-start; gap: 1.5rem; font-size: .92em; color: var(--primary); }
+.import-preview-copy a:hover { text-decoration: underline; }
+.import-prompt { margin: 0; height: 3.3em; line-height: 1.65; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .93em; }
+@container (width < 960px) { .import-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (width < 680px) {
+  .import-upload-grid, .import-preview-grid { grid-template-columns: minmax(0, 1fr); }
+  .import-steps { gap: .75rem; font-size: .85rem; flex-wrap: wrap; }
   .import-steps li + li::before { display: none; }
-  .import-preview-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

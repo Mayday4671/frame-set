@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Aperture, ChevronDown, ImageOff, SearchX } from '@lucide/vue'
+import { ChevronDown, ImageOff, SearchX } from '@lucide/vue'
 import { useIntersectionObserver, useMounted } from '@vueuse/core'
 import type { CatalogCard, CatalogPage, Facets } from '~/types/catalog'
 
@@ -156,7 +156,7 @@ async function reload() {
   <GalleryToolbar v-slot="{ expand }" :tags-expanded="tagsExpanded" :preview-open="!!previewSlug">
     <div class="gallery-toolbar-top">
       <div class="gallery-toolbar-search">
-        <NuxtLink to="/" class="mobile-brand" aria-label="帧集首页"><Aperture :size="22" aria-hidden="true" /></NuxtLink>
+        <NuxtLink to="/" class="mobile-brand" aria-label="帧集首页"><FrameSetMark class="size-7" /></NuxtLink>
         <GallerySearch appearance="toolbar" @shortcut="expand" />
       </div>
       <UiSegmentedControl :model-value="filters.sort" :options="sortOptions" label="排序"

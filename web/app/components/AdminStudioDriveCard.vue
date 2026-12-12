@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CloudUpload, ExternalLink, RefreshCw } from '@lucide/vue'
+import { Folder, FolderOpen, RefreshCw } from '@lucide/vue'
 import { until, useIntervalFn } from '@vueuse/core'
 
 type Upload = { caseId: number; fileName: string; state: 'pending' | 'synced' | 'failed'; folderId: string; driveFileId?: string; errorMessage?: string }
@@ -49,6 +49,7 @@ const { data, error, refresh } = useFetch<DriveStatus>(base, { server: false, ca
 const folderName = computed(() => data.value?.folderName ?? 'AI后台生成壁纸库')
 const busy = ref(false)
 const problem = ref('')
+const confirming = ref<'authorize' | 'disconnect'>()
 const pickerOpen = ref(false)
 const pickerHost = ref<HTMLIFrameElement>()
 const pickerDocument = shallowRef<Document | null>(null)
@@ -205,6 +206,7 @@ function loadPickerDocument() {
 function disconnect() {
   return perform(async () => {
     await mutate(base, 'DELETE')
+    confirming.value = undefined
     await refresh()
   })
 }
@@ -218,48 +220,83 @@ function retry(caseId: number) {
 </script>
 
 <template>
-  <UiCard class="space-y-4 p-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="space-y-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="flex items-center gap-2"><CloudUpload class="size-4" aria-hidden="true" /> Google 云盘同步</h2>
-          <UiBadge :variant="connectionStatus.variant" role="status">{{ connectionStatus.label }}</UiBadge>
+  <section class="ops-panel">
+    <header>
+      <h2>同步文件夹</h2>
+      <UiBadge :variant="connectionStatus.variant" role="status">{{ connectionStatus.label }}</UiBadge>
+    </header>
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex min-w-0 items-center gap-4">
+        <span class="folder-icon"><Folder :size="26" aria-hidden="true" /></span>
+        <div class="min-w-0">
+          <a v-if="data?.folderId" :href="`https://drive.google.com/drive/folders/${data.folderId}`" target="_blank" rel="noopener noreferrer"
+             class="wrap-anywhere font-semibold hover:underline">{{ folderName }}</a>
+          <span v-else class="font-semibold">Google 云盘</span>
+          <p class="mt-1 text-muted-foreground">保存合成案例时，将成图自动上传到所选文件夹。</p>
         </div>
-        <p class="text-xs text-muted-foreground">保存合成案例时，把成图上传到所选云盘文件夹。</p>
       </div>
-      <div v-if="data?.configured" class="flex flex-wrap gap-2">
+      <div v-if="data?.configured" class="admin-actions">
         <template v-if="data.folderId">
-          <UiButton size="sm" type="button" :disabled="busy" @click="selectFolder">更换文件夹</UiButton>
-          <UiButton variant="outline" size="sm" type="button" :disabled="busy" @click="authorize">重新授权</UiButton>
-          <UiButton variant="ghost" size="sm" type="button" :disabled="busy" @click="disconnect">断开连接</UiButton>
+          <UiButton variant="outline" type="button" :disabled="busy" @click="selectFolder"><FolderOpen aria-hidden="true" /> 更换文件夹</UiButton>
+          <UiButton variant="outline" type="button" :disabled="busy" @click="confirming = 'authorize'">重新授权</UiButton>
+          <UiButton variant="ghost" type="button" :disabled="busy" @click="confirming = 'disconnect'">断开连接</UiButton>
         </template>
-        <UiButton v-else-if="data.choosingFolder" size="sm" type="button" :disabled="busy" @click="selectFolder">选择云盘文件夹</UiButton>
-        <UiButton v-else size="sm" type="button" :disabled="busy" @click="authorize">连接 Google 云盘</UiButton>
+        <UiButton v-else-if="data.choosingFolder" type="button" :disabled="busy" @click="selectFolder">选择云盘文件夹</UiButton>
+        <UiButton v-else type="button" :disabled="busy" @click="authorize">连接 Google 云盘</UiButton>
       </div>
     </div>
-    <p v-if="notice && !pickerOpen" class="admin-error" role="alert">{{ notice }}</p>
-    <p v-if="data?.choosingFolder && !data.folderId" class="text-xs text-muted-foreground">请选择壁纸同步文件夹以开启自动上传。</p>
-    <p v-else-if="data?.choosingFolder && route.query.drive === 'pick'" class="text-xs text-muted-foreground">Google 授权已完成，请选择同步文件夹以保存此次授权。</p>
-    <p v-if="data && !data.configured" class="text-xs text-muted-foreground">请先在服务器配置 Google OAuth 客户端、回调地址和 Picker API Key。</p>
-    <a v-if="data?.folderId" :href="`https://drive.google.com/drive/folders/${data.folderId}`" target="_blank" rel="noopener noreferrer"
-       class="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">当前文件夹 · {{ folderName }} <ExternalLink class="size-3" aria-hidden="true" /></a>
-    <ul v-if="data?.uploads.length" class="divide-y divide-border rounded-md border border-border px-3" aria-label="最近的壁纸同步任务">
-      <li v-for="upload in data.uploads" :key="upload.caseId" class="flex items-center gap-3 py-2">
-        <div class="min-w-0 flex-1 text-xs">
-          <p class="truncate">{{ upload.fileName }}</p>
-          <p v-if="upload.errorMessage" class="text-muted-foreground">{{ upload.errorMessage }}</p>
+    <div v-if="notice && !pickerOpen && !confirming" class="admin-actions mt-4" role="alert">
+      <span class="admin-error">{{ notice }}</span>
+      <UiButton v-if="error" variant="outline" type="button" :disabled="busy" @click="refresh()">重试</UiButton>
+    </div>
+    <p v-if="data?.choosingFolder && !data.folderId" class="mt-4 text-muted-foreground">请选择壁纸同步文件夹以开启自动上传。</p>
+    <p v-else-if="data?.choosingFolder && route.query.drive === 'pick'" class="mt-4 text-muted-foreground">Google 授权已完成，请选择同步文件夹以保存此次授权。</p>
+    <p v-if="data && !data.configured" class="mt-4 text-muted-foreground">请先在服务器配置 Google OAuth 客户端、回调地址和 Picker API Key。</p>
+  </section>
+
+  <section v-if="data" class="ops-panel">
+    <header>
+      <h2>最近同步任务</h2>
+      <NuxtLink class="ops-link" to="/admin/studio">前往合成台</NuxtLink>
+    </header>
+    <ul v-if="data.uploads.length" class="divide-y divide-border" aria-label="最近的壁纸同步任务">
+      <li v-for="upload in data.uploads" :key="upload.caseId" class="drive-upload">
+        <div class="flex min-w-0 items-center gap-3">
+          <img :src="`/api/admin/cases/${upload.caseId}/media/1`" alt="" width="56" height="42" loading="lazy"
+               class="aspect-4/3 rounded-md bg-muted object-cover" />
+          <div class="min-w-0">
+            <NuxtLink :to="`/admin/cases/${upload.caseId}`" class="block truncate hover:underline">{{ upload.fileName }}</NuxtLink>
+            <p v-if="upload.errorMessage" class="wrap-anywhere text-sm text-muted-foreground">{{ upload.errorMessage }}</p>
+          </div>
         </div>
-        <a v-if="upload.state === 'synced' && upload.driveFileId" :href="`https://drive.google.com/open?id=${upload.driveFileId}`" target="_blank" rel="noopener noreferrer"
-           class="shrink-0 text-xs text-primary hover:underline">云盘文件</a>
-        <span v-else class="shrink-0 text-xs text-muted-foreground">
-          {{ upload.state === 'pending' && upload.folderId !== data.folderId ? '等待连接目标文件夹' : statusNames[upload.state] }}
-        </span>
-        <UiButton v-if="upload.state === 'failed' && upload.folderId === data.folderId" variant="outline" size="sm" type="button" :disabled="busy" @click="retry(upload.caseId)">
-          <RefreshCw aria-hidden="true" /> 重试
-        </UiButton>
+        <div>
+          <UiBadge :variant="upload.state === 'pending' ? 'warning' : upload.state === 'synced' ? 'success' : 'destructive'">
+            {{ upload.state === 'pending' && upload.folderId !== data.folderId ? '等待连接目标文件夹' : statusNames[upload.state] }}
+          </UiBadge>
+        </div>
+        <div class="text-end">
+          <a v-if="upload.state === 'synced' && upload.driveFileId" :href="`https://drive.google.com/open?id=${upload.driveFileId}`"
+             target="_blank" rel="noopener noreferrer" class="ops-link">云盘文件</a>
+          <UiButton v-else-if="upload.state === 'failed' && upload.folderId === data.folderId" variant="outline"
+                    type="button" :disabled="busy" @click="retry(upload.caseId)">
+            <RefreshCw aria-hidden="true" /> 重试
+          </UiButton>
+        </div>
       </li>
     </ul>
-  </UiCard>
+    <p v-else class="py-6 text-center text-muted-foreground">暂无同步任务</p>
+  </section>
+
+  <AdminDrawer :open="!!confirming" :title="confirming === 'disconnect' ? '断开 Google 云盘连接' : '重新授权 Google 云盘'"
+               :width="490" @update:open="!$event && !busy && (confirming = undefined)">
+    <p>{{ confirming === 'disconnect' ? '断开后，新的成图将停止同步，已上传的文件将保留在云盘中。' : '即将前往 Google 授权页面，请先保存当前的配置修改。' }}</p>
+    <p v-if="problem" class="admin-error mt-3" role="alert">{{ problem }}</p>
+    <template #footer>
+      <UiButton type="button" variant="outline" :disabled="busy" @click="confirming = undefined">取消</UiButton>
+      <UiButton v-if="confirming === 'disconnect'" type="button" variant="destructive" :disabled="busy" @click="disconnect">断开连接</UiButton>
+      <UiButton v-else type="button" :disabled="busy" @click="authorize">重新授权</UiButton>
+    </template>
+  </AdminDrawer>
 
   <UiDialog v-model:open="pickerOpen" title="选择壁纸同步文件夹"
             panel-class="max-w-[960px]" :close-on-outside="false">
@@ -276,3 +313,28 @@ function retry(caseId: number) {
     </div>
   </UiDialog>
 </template>
+
+<style scoped>
+.folder-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3.4em;
+  height: 3.4em;
+  border-radius: 12px;
+  color: var(--primary);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.drive-upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 18%) minmax(max-content, 12%);
+  align-items: center;
+  gap: 1em;
+  min-height: var(--admin-row-height);
+  padding-block: .7em;
+}
+@media (max-width: 680px) {
+  .drive-upload { grid-template-columns: 1fr auto; }
+  .drive-upload > :first-child { grid-column: 1 / -1; }
+}
+</style>

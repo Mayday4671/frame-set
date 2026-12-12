@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Image as ImageIcon, Plus, X } from '@lucide/vue'
+import { Plus, X } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { ReferenceDictionaryOption, ReferenceImage, ReferenceInput, ReferenceVariant, ReferenceView } from '~/types/reference'
 
@@ -8,7 +8,7 @@ const input = defineModel<ReferenceInput>({ required: true })
 const emit = defineEmits<{ save: []; close: [] }>()
 const formId = useId()
 const tab = ref('basic')
-const activeImage = ref('0')
+const activeImage = ref(0)
 const group = ref(referenceFacetGroups[input.value.library][0].key as string)
 const tagKey = ref('_none')
 const groups = computed(() => referenceFacetGroups[input.value.library].map(item => ({ value: item.key, label: item.label })))
@@ -36,13 +36,13 @@ function addTag() {
 function addImage() {
   if (input.value.images.length >= 20) return
   input.value.images.push({ url: '', variant: input.value.library === 'pose' ? 'mannequin' : 'reference' })
-  activeImage.value = String(input.value.images.length - 1)
+  activeImage.value = input.value.images.length - 1
 }
 
 /** 移除指定下标的参考图并调整当前激活标签下标 */
 function removeImage(index: number) {
   input.value.images.splice(index, 1)
-  activeImage.value = String(Math.min(index, input.value.images.length - 1))
+  activeImage.value = Math.min(index, input.value.images.length - 1)
 }
 
 /** 将宽高输入框文本转换为数值或 null */
@@ -60,7 +60,7 @@ async function submit(event: Event) {
   }
   tab.value = invalid.closest<HTMLElement>('[data-reference-tab]')?.dataset.referenceTab ?? 'basic'
   const image = invalid.closest<HTMLElement>('[data-reference-image]')?.dataset.referenceImage
-  if (image) activeImage.value = image
+  if (image) activeImage.value = Number(image)
   await nextTick()
   invalid.reportValidity()
   invalid.focus()
@@ -68,20 +68,18 @@ async function submit(event: Event) {
 </script>
 
 <template>
-  <UiDialog :open="true" :title="editing ? '编辑参考素材' : '新增参考素材'" panel-class="admin-reference-editor admin-case-dialog-editor"
-            :close-on-outside="false" :close-on-esc="false" wide @update:open="value => { if (!value && !props.busy) emit('close') }">
-    <UiCard :id="formId" as="form" class="admin-case-editor-form" novalidate @submit.prevent="submit">
-      <TabsRoot v-model="tab">
-        <div class="admin-case-editor-header">
-          <h2 class="font-semibold">{{ editing ? '编辑参考素材' : '新增参考素材' }}</h2>
-          <TabsList class="admin-case-editor-tabs" aria-label="参考素材编辑分区">
-            <TabsTrigger v-for="item in tabItems" :key="item.value" :value="item.value" type="button" class="admin-case-editor-tab">
-              {{ item.label }}
-            </TabsTrigger>
-          </TabsList>
-        </div>
-        <p v-if="error" class="admin-error mx-5 mt-3" role="alert">{{ error }}</p>
-        <TabsContent v-show="tab === 'basic'" value="basic" force-mount data-reference-tab="basic" class="admin-case-editor-section">
+  <UiDialog :open="true" :title="editing ? '编辑参考素材' : '新增参考素材'" panel-class="admin-reference-editor max-w-[min(80rem,94vw)]"
+            :close-on-outside="false" :close-on-esc="!busy" :show-close="!busy" @update:open="value => { if (!value && !props.busy) emit('close') }">
+    <form :id="formId" class="reference-editor" novalidate @submit.prevent="submit">
+      <AdminReferenceImages v-model="activeImage" :images="input.images" :title="input.title" editing />
+      <TabsRoot v-model="tab" class="min-w-0">
+        <TabsList class="reference-tabs" aria-label="参考素材编辑分区">
+          <TabsTrigger v-for="item in tabItems" :key="item.value" :value="item.value" type="button" class="reference-tab">
+            {{ item.label }}
+          </TabsTrigger>
+        </TabsList>
+        <p v-if="error" class="admin-error mt-3" role="alert">{{ error }}</p>
+        <TabsContent v-show="tab === 'basic'" value="basic" force-mount data-reference-tab="basic" class="reference-section">
           <div class="admin-form-grid">
             <ShadcnLabel class="admin-field grid">标题 <UiInput v-model="input.title" maxlength="180" required /></ShadcnLabel>
             <ShadcnLabel class="admin-field grid">图库
@@ -99,7 +97,7 @@ async function submit(event: Event) {
               <UiInput :model-value="input.popularityRank?.toString() || ''" type="number" min="1" max="10"
                        @update:model-value="input.popularityRank = $event ? Number($event) : null" />
             </ShadcnLabel>
-            <div class="admin-check self-end py-2">
+            <div class="admin-check self-end py-2" :class="{ 'col-span-full': input.library !== 'portrait' }">
               <ShadcnCheckbox :id="formId + '-sensitive'" :model-value="input.sensitive" @update:model-value="input.sensitive = $event === true" />
               <ShadcnLabel :for="formId + '-sensitive'">敏感素材（安全模式隐藏）</ShadcnLabel>
             </div>
@@ -107,7 +105,7 @@ async function submit(event: Event) {
             <ShadcnLabel class="admin-field grid">提示词 <UiTextarea v-model="input.prompt" maxlength="12000" rows="4" /></ShadcnLabel>
           </div>
         </TabsContent>
-        <TabsContent v-show="tab === 'facets'" value="facets" force-mount data-reference-tab="facets" class="admin-case-editor-section admin-stack">
+        <TabsContent v-show="tab === 'facets'" value="facets" force-mount data-reference-tab="facets" class="reference-section admin-stack">
           <div v-if="input.facets.length" class="reference-chips">
             <UiBadge v-for="(facet, index) in input.facets" :key="facet.group + ':' + facet.key" variant="outline">
               {{ groups.find(item => item.value === facet.group)?.label }} · {{ facet.label }}
@@ -130,51 +128,60 @@ async function submit(event: Event) {
             </p>
           </div>
         </TabsContent>
-        <TabsContent v-show="tab === 'images'" value="images" force-mount data-reference-tab="images" class="admin-case-editor-section">
-          <TabsRoot v-model="activeImage">
-            <div class="admin-case-image-tabbar">
-              <TabsList class="admin-case-image-tabs" aria-label="参考图列表">
-                <TabsTrigger v-for="(image, index) in input.images" :key="index" :value="String(index)" type="button" class="admin-case-image-tab">
-                  <ImageIcon class="size-4" aria-hidden="true" /> {{ index === 0 ? '封面' : '图片 ' + (index + 1) }}
-                </TabsTrigger>
-              </TabsList>
-              <UiButton type="button" size="sm" variant="outline" :disabled="input.images.length >= 20" @click="addImage"><Plus aria-hidden="true" /> 添加图片</UiButton>
+        <TabsContent v-show="tab === 'images'" value="images" force-mount data-reference-tab="images" class="reference-section">
+          <div class="mb-4 flex flex-wrap items-center gap-2">
+            <strong class="mr-auto">{{ activeImage === 0 ? '封面' : '图片 ' + (activeImage + 1) }} · 共 {{ input.images.length }} 张</strong>
+            <UiButton type="button" size="sm" variant="outline" :disabled="busy || input.images.length >= 20" @click="addImage"><Plus aria-hidden="true" /> 添加图片</UiButton>
+            <UiButton v-if="input.images.length > 1" type="button" size="sm" variant="destructive-outline" :disabled="busy" @click="removeImage(activeImage)">移除图片</UiButton>
+          </div>
+          <div v-for="(image, index) in input.images" v-show="activeImage === index" :key="index"
+               :data-reference-image="index" class="admin-form-grid">
+            <ShadcnLabel class="admin-field grid sm:col-span-2">图片地址 <UiInput v-model="image.url" type="url" maxlength="2048" required /></ShadcnLabel>
+            <ShadcnLabel class="admin-field grid sm:col-span-2">缩略图地址
+              <UiInput :model-value="image.thumbnailUrl || ''" type="url" maxlength="2048" @update:model-value="image.thumbnailUrl = $event || null" />
+            </ShadcnLabel>
+            <div class="admin-field">图片类型
+              <UiSelect :model-value="image.variant" :options="referenceVariantOptions" :label="'图片 ' + (index + 1) + ' 类型'" portal-to=".admin-reference-editor" class="w-full"
+                        @update:model-value="image.variant = $event as ReferenceVariant" />
             </div>
-            <TabsContent v-for="(image, index) in input.images" v-show="activeImage === String(index)" :key="index" :value="String(index)"
-                         :data-reference-image="String(index)" force-mount class="admin-case-image-panel">
-              <div class="admin-stack">
-                <figure class="admin-case-image-preview">
-                  <img v-if="/^https?:[/][/]/.test(image.url)" :src="image.thumbnailUrl || image.url" :alt="image.alt || ''" loading="lazy" referrerpolicy="no-referrer">
-                  <ImageIcon v-else class="size-8 text-muted-foreground" aria-hidden="true" />
-                </figure>
-                <UiButton v-if="input.images.length > 1" type="button" size="sm" variant="destructive-outline" @click="removeImage(index)">移除图片</UiButton>
-              </div>
-              <div class="admin-form-grid">
-                <ShadcnLabel class="admin-field grid sm:col-span-2">图片地址 <UiInput v-model="image.url" type="url" maxlength="2048" required /></ShadcnLabel>
-                <ShadcnLabel class="admin-field grid sm:col-span-2">缩略图地址
-                  <UiInput :model-value="image.thumbnailUrl || ''" type="url" maxlength="2048" @update:model-value="image.thumbnailUrl = $event || null" />
-                </ShadcnLabel>
-                <div class="admin-field">图片类型
-                  <UiSelect :model-value="image.variant" :options="referenceVariantOptions" :label="'图片 ' + (index + 1) + ' 类型'" portal-to=".admin-reference-editor" class="w-full"
-                            @update:model-value="image.variant = $event as ReferenceVariant" />
-                </div>
-                <div class="admin-field">镜头角度
-                  <UiSelect :model-value="image.view || '_none'" :options="[{ value: '_none', label: '未标注' }, ...referenceViewOptions]"
-                            :label="'图片 ' + (index + 1) + ' 角度'" portal-to=".admin-reference-editor" class="w-full"
-                            @update:model-value="image.view = $event === '_none' ? null : $event as ReferenceView" />
-                </div>
-                <ShadcnLabel class="admin-field grid">宽度 <UiInput :model-value="image.width?.toString() || ''" type="number" min="1" max="20000" :required="Boolean(image.height)" @update:model-value="dimension(image, 'width', $event)" /></ShadcnLabel>
-                <ShadcnLabel class="admin-field grid">高度 <UiInput :model-value="image.height?.toString() || ''" type="number" min="1" max="20000" :required="Boolean(image.width)" @update:model-value="dimension(image, 'height', $event)" /></ShadcnLabel>
-                <ShadcnLabel class="admin-field grid sm:col-span-2">图片说明 <UiInput :model-value="image.alt || ''" maxlength="180" @update:model-value="image.alt = $event || null" /></ShadcnLabel>
-              </div>
-            </TabsContent>
-          </TabsRoot>
+            <div class="admin-field">镜头角度
+              <UiSelect :model-value="image.view || '_none'" :options="[{ value: '_none', label: '未标注' }, ...referenceViewOptions]"
+                        :label="'图片 ' + (index + 1) + ' 角度'" portal-to=".admin-reference-editor" class="w-full"
+                        @update:model-value="image.view = $event === '_none' ? null : $event as ReferenceView" />
+            </div>
+            <ShadcnLabel class="admin-field grid">宽度 <UiInput :model-value="image.width?.toString() || ''" type="number" min="1" max="20000" :required="Boolean(image.height)" @update:model-value="dimension(image, 'width', $event)" /></ShadcnLabel>
+            <ShadcnLabel class="admin-field grid">高度 <UiInput :model-value="image.height?.toString() || ''" type="number" min="1" max="20000" :required="Boolean(image.width)" @update:model-value="dimension(image, 'height', $event)" /></ShadcnLabel>
+            <ShadcnLabel class="admin-field grid sm:col-span-2">图片说明 <UiInput :model-value="image.alt || ''" maxlength="180" @update:model-value="image.alt = $event || null" /></ShadcnLabel>
+          </div>
         </TabsContent>
       </TabsRoot>
-    </UiCard>
+    </form>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="emit('close')">取消</UiButton>
       <UiButton type="submit" :form="formId" :disabled="busy">{{ busy ? '正在保存…' : '保存素材' }}</UiButton>
     </template>
   </UiDialog>
 </template>
+
+<style scoped>
+.reference-editor {
+  display: grid;
+  grid-template-columns: minmax(0, .75fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 2vw, 2.5rem);
+  align-items: start;
+  margin-block-start: 1.25rem;
+}
+.reference-tabs { display: flex; flex-wrap: wrap; gap: 1.75em; border-bottom: 1px solid var(--border); }
+.reference-tab {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  padding-block: .1em .8em;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+}
+.reference-tab:hover, .reference-tab[data-state=active] { color: var(--primary); }
+.reference-tab[data-state=active] { border-color: currentColor; font-weight: 600; }
+.reference-section { padding-block-start: 1.2rem; }
+.reference-section :deep(input[readonly]) { color: var(--muted-foreground); background: var(--muted); }
+@media (width < 810px) { .reference-editor { grid-template-columns: minmax(0, 1fr); } }
+</style>

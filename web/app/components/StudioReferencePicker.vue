@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus, RotateCcw } from '@lucide/vue'
+import { Plus, RotateCcw } from '@lucide/vue'
 import { useRafFn, watchDebounced } from '@vueuse/core'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceFacets, ReferenceImage, ReferenceItem, ReferenceLibrary } from '~/types/reference'
@@ -81,13 +81,14 @@ function showPreview(item: ReferenceItem, image: ReferenceImage) {
 </script>
 
 <template>
-  <UiDialog :open="true" :title="`选择${libraryInfo.short}`" panel-class="studio-reference-picker h-[90dvh] max-w-5xl"
+  <UiDialog :open="true" :title="`选择${libraryInfo.short}`"
+            :panel-class="preview ? 'studio-reference-picker max-w-5xl' : 'studio-reference-picker h-[90dvh] max-w-5xl'"
             @update:open="value => { if (!value) emit('close') }">
     <div ref="list-top" class="space-y-4 pt-2 pb-5">
       <template v-if="preview">
         <div class="flex flex-wrap items-center gap-2">
           <UiButton type="button" variant="ghost" size="sm" @click="preview = undefined">
-            <ArrowLeft aria-hidden="true" /> 返回图库
+            返回图库
           </UiButton>
           <span class="min-w-0 flex-1 break-words text-sm font-medium">{{ preview.item.title }}</span>
           <UiButton type="button" size="sm" @click="emit('pick', preview.item, preview.image)">
