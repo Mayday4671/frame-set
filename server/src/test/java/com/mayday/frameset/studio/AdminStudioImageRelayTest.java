@@ -34,12 +34,17 @@ class AdminStudioImageRelayTest {
         String body = "fixture multipart body";
         var settings = mock(StudioImageSettings.class);
         when(settings.get("openai")).thenReturn(new StudioImageSettings.Credential("openai", endpoint, "example-model", key));
-        var relay = new AdminStudioImageRelay(new ObjectMapper(), settings);
+        var mapper = new ObjectMapper();
+        var factory = mapper.getFactory();
+        factory.setStreamReadConstraints(factory.streamReadConstraints().rebuild().maxStringLength(1000).build());
+        var relay = new AdminStudioImageRelay(mapper, settings);
+        assertEquals(1000, factory.streamReadConstraints().getMaxStringLength());
         var client = mock(CloseableHttpClient.class);
         ((CloseableHttpClient) ReflectionTestUtils.getField(relay, "officialClient")).close();
         ReflectionTestUtils.setField(relay, "officialClient", client);
         try {
-            var responseBody = new String[] {"{\"data\":[{\"b64_json\":\"example\"}]}"};
+            var base64 = "AAAA".repeat(5000);
+            var responseBody = new String[] {"{\"data\":[{\"b64_json\":\"" + base64 + "\"}]}"};
             when(client.execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class))).thenAnswer(invocation -> {
                 ClassicHttpRequest outgoing = invocation.getArgument(0);
                 assertEquals(endpoint + "/images/edits", outgoing.getUri().toString());
@@ -54,7 +59,14 @@ class AdminStudioImageRelayTest {
             var incoming = new MockHttpServletRequest();
             incoming.setContent(body.getBytes(StandardCharsets.UTF_8));
             var payload = relay.relay("openai", endpoint + "/images/edits", "POST", "multipart/form-data; boundary=fixture", incoming);
-            assertEquals("example", payload.path("data").path(0).path("b64_json").asText());
+            assertEquals(base64, payload.path("data").path(0).path("b64_json").asText());
+
+            responseBody[0] = "<html>Bad Gateway</html>";
+            var malformed = new MockHttpServletRequest();
+            malformed.setContent(body.getBytes(StandardCharsets.UTF_8));
+            var invalid = assertThrows(ResponseStatusException.class,
+                    () -> relay.relay("openai", endpoint + "/images/edits", "POST", "multipart/form-data; boundary=fixture", malformed));
+            assertEquals("生图服务返回的数据格式异常。", invalid.getReason());
 
             responseBody[0] = "{\"debug\":\"" + key + "\"}";
             var replay = new MockHttpServletRequest();

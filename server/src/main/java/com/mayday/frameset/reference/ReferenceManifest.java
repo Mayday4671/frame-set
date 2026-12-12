@@ -17,7 +17,7 @@ import java.util.Set;
 record ReferenceManifest(
         @NotNull @Min(1) @Max(1) Integer version,
         Boolean publish,
-        @NotNull @Size(min = 1, max = 200) List<@NotNull @Valid Item> items) {
+        @NotNull @Size(min = 1, max = 1000) List<@NotNull @Valid Item> items) {
 
     /** 支持的三大参考图库标识 */
     static final String LIBRARY = "pose|costume|portrait";

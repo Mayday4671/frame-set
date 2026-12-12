@@ -148,27 +148,39 @@
     ORDER BY c.published_at DESC, c.id DESC LIMIT 4
   </select>
 
+  <!-- 按分类或模型索引找到第一条公开图文即可，避免 MariaDB 将 EXISTS 物化为全量案例扫描。 -->
   <select id="findCategories" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT cat.slug, cat.name FROM tbl_dict_category cat
     WHERE cat.enabled = TRUE
-      AND EXISTS (SELECT 1 FROM tbl_case_item c WHERE c.category_id = cat.id AND c.prompt_only = FALSE AND <include refid="visiblePublished"/>)
+      AND (SELECT 1 FROM tbl_case_item c WHERE c.category_id = cat.id AND c.prompt_only = FALSE
+           AND <include refid="visiblePublished"/> LIMIT 1) IS NOT NULL
     ORDER BY cat.sort_order, cat.id
   </select>
 
   <select id="findModels" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
     SELECT mo.slug, mo.name FROM tbl_dict_model mo
     WHERE mo.enabled = TRUE
-      AND EXISTS (SELECT 1 FROM tbl_case_item c WHERE c.model_id = mo.id AND c.prompt_only = FALSE AND <include refid="visiblePublished"/>)
+      AND (SELECT 1 FROM tbl_case_item c WHERE c.model_id = mo.id AND c.prompt_only = FALSE
+           AND <include refid="visiblePublished"/> LIMIT 1) IS NOT NULL
     ORDER BY mo.sort_order, mo.name, mo.id
   </select>
 
   <select id="findTags" resultType="com.mayday.frameset.catalog.CatalogModels$TagFacet">
-    SELECT t.slug, t.name, COUNT(*) AS case_count FROM tbl_dict_tag t
-    JOIN tbl_case_tag ct ON ct.tag_id = t.id
-    JOIN tbl_case_item c ON c.id = ct.case_id
-    WHERE t.enabled = TRUE AND c.prompt_only = FALSE AND <include refid="visiblePublished"/>
-    GROUP BY t.id, t.slug, t.name, t.sort_order
-    ORDER BY case_count DESC, t.sort_order, t.name, t.id
+    SELECT t.slug, t.name, counts.case_count
+    FROM (
+      SELECT ct.tag_id, COUNT(*) AS case_count
+      FROM tbl_case_item c JOIN tbl_case_tag ct ON ct.case_id = c.id
+      <if test="!slugs.isEmpty()">
+        JOIN tbl_dict_tag selected ON selected.id = ct.tag_id AND selected.slug IN
+        <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
+      </if>
+      WHERE c.prompt_only = FALSE AND <include refid="visiblePublished"/>
+      GROUP BY ct.tag_id
+      HAVING COUNT(*) &gt;= #{minCases}
+    ) counts JOIN tbl_dict_tag t ON t.id = counts.tag_id
+    WHERE t.enabled = TRUE
+    ORDER BY counts.case_count DESC, t.sort_order, t.name, t.id
+    <if test="limit != null">LIMIT #{limit}</if>
   </select>
 
   <select id="findMedia" resultType="com.mayday.frameset.catalog.CatalogModels$StoredImage">

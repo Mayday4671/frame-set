@@ -19,17 +19,15 @@ const { add, slots } = useReferenceRecipe()
 const { isFavorited, ready: favReady, busy: favBusy, problem: favProblem, toggleReference } = useReferenceFavorites()
 const { add: notify } = useToastManager()
 const pixelSize = ref({ width: 0, height: 0 })
-const openingImage = ref(current.value)
-const openingRatio = ref(openingImage.value.width && openingImage.value.height ? openingImage.value.width / openingImage.value.height : undefined)
+const imageRatio = computed(() => {
+  const { width, height } = pixelSize.value.width ? pixelSize.value : current.value
+  return width && height ? width / height : .75
+})
 const downloading = ref(false)
 let downloadRequest: AbortController | undefined
 
 watch(() => [props.item.id, props.start], () => {
   imageIndex.value = props.start
-  const next = props.item.images[props.start] ?? props.item.images[0]!
-  openingImage.value = next
-  pixelSize.value = { width: 0, height: 0 }
-  openingRatio.value = next.width && next.height ? next.width / next.height : undefined
 })
 onBeforeUnmount(() => downloadRequest?.abort())
 
@@ -78,10 +76,9 @@ function selectImage(image: ReferenceImage) {
   imageIndex.value = props.item.images.indexOf(image)
 }
 
-/** 接收预览器回传的自然像素尺寸，并初始化首图宽高比 */
+/** 预览器切图时先发出零尺寸，再回传新图的实际尺寸。 */
 function setImageSize(width: number, height: number) {
   pixelSize.value = { width, height }
-  if (!openingRatio.value && current.value === openingImage.value && width && height) openingRatio.value = width / height
 }
 
 /** 切换动作库的图像模式（如白模 / 骨架 / 线稿），优先保留当前视角角度 */
@@ -153,11 +150,11 @@ async function download() {
 </script>
 
 <template>
-  <UiDialog :open="true" :title="item.title" wide panel-class="reference-preview-dialog"
-            :panel-style="{ '--reference-preview-ratio': openingRatio }"
+  <UiDialog :open="true" :title="item.title" wide panel-class="reference-preview-dialog reference-detail-dialog"
+            :panel-style="{ '--reference-preview-ratio': imageRatio }"
             overlay-class="bg-foreground/20 dark:bg-black/55" @update:open="value => { if (!value) emit('close') }">
     <div ref="content" class="reference-preview-layout">
-      <ReferenceImageViewer :src="current.url" :alt="current.alt || item.title"
+      <ReferenceImageViewer :src="current.url" :alt="current.alt || item.title" fill
                             :can-previous="canPrevious" :can-next="canNext"
                             @step="step" @size="setImageSize" />
       <div class="reference-preview-info">

@@ -193,7 +193,9 @@ function chooseCard(card: CatalogCard) {
           <button type="button" class="gallery-card-link focus-visible:outline-2 focus-visible:outline-primary"
                   :disabled="selecting" @click="select(signal => loadImage(detail!.summary, media, signal))">
             <span class="gallery-card-cover">
-              <img :src="media.url" alt="" loading="lazy" decoding="async" class="aspect-[4/5] object-cover">
+              <ReferencePicture :image="media" alt="" loading="lazy" decoding="async" class="aspect-[4/5] w-full object-cover text-xs">
+                图片暂不可用
+              </ReferencePicture>
             </span>
             <span class="card-copy"><span class="card-title">选用第 {{ index + 1 }} 张</span></span>
           </button>
@@ -213,7 +215,9 @@ function chooseCard(card: CatalogCard) {
             <button type="button" class="gallery-card-link focus-visible:outline-2 focus-visible:outline-primary"
                     :disabled="selecting" @click="chooseCard(card)">
               <span class="gallery-card-cover">
-                <img :src="card.cover.url" alt="" loading="lazy" decoding="async" class="aspect-[4/5] object-cover">
+                <ReferencePicture :image="card.cover" alt="" loading="lazy" decoding="async" class="aspect-[4/5] w-full object-cover text-xs">
+                  封面暂不可用
+                </ReferencePicture>
               </span>
               <span class="card-copy"><span class="card-title truncate" :title="card.title">{{ card.title }}</span></span>
             </button>

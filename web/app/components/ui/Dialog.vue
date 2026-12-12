@@ -4,7 +4,7 @@ import { cn } from '~/lib/utils'
 
 const open = defineModel<boolean>('open', { default: false })
 withDefaults(defineProps<{
-  title: string; description?: string; wide?: boolean; bodyKey?: string; panelClass?: string; centeredTitle?: boolean; overlayClass?: string
+  title: string; description?: string; wide?: boolean; bodyKey?: string; bodyClass?: string; panelClass?: string; centeredTitle?: boolean; overlayClass?: string
   closeOnOutside?: boolean; closeOnEsc?: boolean; showClose?: boolean; panelStyle?: StyleValue
 }>(), { closeOnOutside: true, closeOnEsc: true, showClose: true })
 const titleId = useId()
@@ -33,7 +33,7 @@ const descriptionId = useId()
           <p v-if="description" :id="descriptionId" :class="wide ? 'sr-only' : 'mt-1 text-sm text-muted-foreground'">{{ description }}</p>
         </header>
         <InspiraAnimatedModalContent :key="bodyKey" :padded="false" class="min-h-0"
-                                    :class="wide ? 'wide-dialog-body' : 'overflow-y-auto px-6 empty:hidden'">
+                                    :class="cn(wide ? 'wide-dialog-body' : 'overflow-y-auto px-6 empty:hidden', bodyClass)">
           <slot />
         </InspiraAnimatedModalContent>
         <InspiraAnimatedModalFooter v-if="$slots.footer" class="mt-5 shrink-0 gap-2.5 bg-muted dark:bg-muted">

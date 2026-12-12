@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookOpen, FileText, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Shirt, SlidersHorizontal, Sparkles, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
+import { Aperture, BookOpen, FileText, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Shirt, SlidersHorizontal, Sparkles, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
 const { identity, logout } = useAdminAuth()
@@ -10,7 +10,7 @@ const themePreference = useCookie<'light' | 'dark'>('frameset-admin-theme', {
 })
 const collapsed = useCookie<boolean>('frameset-admin-sidebar', { default: () => false, maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
 const theme = computed({
-  get: () => themePreference.value === 'dark' ? 'dark' as const : 'light' as const,
+  get: () => themePreference.value === 'dark' || themePreference.value == null && isLogin.value ? 'dark' as const : 'light' as const,
   set: value => { themePreference.value = value },
 })
 useHead(() => ({ htmlAttrs: { 'data-admin-theme': theme.value } }))
@@ -83,13 +83,25 @@ async function signOut() {
 
 <template>
   <div v-if="isLogin" class="admin-shell admin-login-shell">
+    <InspiraFlickeringGrid class="admin-login-scene" aria-hidden="true" :square-size="22" :grid-gap="2"
+                           :density="0.018" :max-opacity="0.24" :flicker-chance="0.16" :grid-line-opacity="0.085"
+                           :color="theme === 'dark' ? '#d2d2d2' : '#353535'" />
     <header class="admin-login-actions">
-      <div class="admin-login-brand"><FrameSetMark /><span>帧集</span><small>管理后台</small></div>
-      <UiThemeToggle v-model="theme" />
+      <div class="admin-login-brand"><Aperture aria-hidden="true" /><span>帧集</span></div>
+      <UiThemeToggle v-model="theme"
+                        class="size-11 rounded-full border-[var(--login-line)] bg-[var(--login-chip)] text-[var(--login-muted)] transition-[border-color,box-shadow] hover:border-[var(--login-focus)] hover:bg-[var(--login-hover)] hover:text-[var(--login-ink)] aria-pressed:border-[var(--login-line)] aria-pressed:bg-[var(--login-chip)] aria-pressed:text-[var(--login-muted)] focus-visible:ring-[var(--login-focus)]" />
     </header>
-    <main class="admin-login-main"><slot /></main>
-    <footer class="admin-login-footer">© {{ new Date().getFullYear() }} 帧集</footer>
-    <AdminLoginArtwork />
+    <main class="admin-login-main">
+      <AdminLoginArtwork />
+      <slot />
+    </main>
+    <footer class="admin-login-footer">
+      <div class="admin-login-tagline">
+        <p>灵感自成体系</p>
+        <p>提示词与影像资产库</p>
+      </div>
+      <small>© {{ new Date().getFullYear() }} 帧集</small>
+    </footer>
   </div>
   <div v-else class="admin-shell admin-workspace" :class="{ 'admin-collapsed': collapsed }">
     <a class="skip-link" href="#admin-main">跳到主要内容</a>
@@ -105,12 +117,12 @@ async function signOut() {
           <span class="admin-sidebar-label">{{ workspaceLink.label }}</span>
         </NuxtLink>
         <div v-for="group in groups" :key="group.id">
-          <button type="button" class="admin-nav-group-toggle" :aria-label="group.label" :title="group.label"
+          <UiButton unstyled type="button" class="admin-nav-group-toggle" :aria-label="group.label" :title="group.label"
                   :aria-expanded="openGroups.has(group.id)" :aria-controls="`admin-${group.id}-nav`"
                   :data-active="current?.group.id === group.id" @click="toggleGroup(group.id)">
             <span class="admin-sidebar-label">{{ group.label }}</span>
             <span class="admin-group-state" aria-hidden="true">{{ openGroups.has(group.id) ? '−' : '+' }}</span>
-          </button>
+          </UiButton>
           <div v-show="collapsed || openGroups.has(group.id)" :id="`admin-${group.id}-nav`" class="admin-nav-children" role="group" :aria-label="group.label">
             <NuxtLink v-for="link in group.links" :key="link.to" :to="link.to" :aria-current="current?.to === link.to ? 'page' : undefined"
                       :title="link.label" :aria-label="link.label">

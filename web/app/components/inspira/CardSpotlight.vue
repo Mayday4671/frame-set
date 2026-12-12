@@ -53,6 +53,7 @@ const backgroundStyle = computed(() => {
     :class="
       cn(
         'group/spotlight',
+        flat && 'isolate',
         !flat && 'relative flex w-full overflow-hidden rounded-xl border border-border bg-card text-foreground',
         $props.class,
       )
@@ -64,7 +65,9 @@ const backgroundStyle = computed(() => {
     <div v-else :class="cn(`relative z-10`, props.slotClass)">
       <slot />
     </div>
+    <!-- 平铺卡片的光斑只照亮底色，不能覆盖照片和文字。 -->
     <div
+      :class="{ '-z-10': flat }"
       class="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-hover/spotlight:opacity-100 motion-reduce:transition-none"
       aria-hidden="true"
       :style="{

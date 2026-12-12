@@ -2,22 +2,27 @@ package com.mayday.frameset.reference;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mayday.frameset.config.GlobalExceptionHandler;
+import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 控制器参数校验 MockMvc 回归测试：确保非法查询参数返回 400 Bad Request 而非 500。
+ * 参考图库查询参数和批量导入上限的控制器回归测试。
  */
 class ControllerValidationMockMvcTest {
 
@@ -74,5 +79,32 @@ class ControllerValidationMockMvcTest {
         return MockMvcBuilders.standaloneSetup(new AdminReferenceController(references, json, mock(Validator.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1000, 200", "1001, 400"})
+    void validatesReferenceImportBatchLimit(int itemCount, int expectedStatus) throws Exception {
+        var json = new ObjectMapper();
+        var manifest = json.createObjectNode().put("version", 1);
+        var entries = manifest.putArray("items");
+        for (int i = 0; i < itemCount; i++) {
+            var item = entries.addObject().put("library", "pose").put("externalId", "pose-" + i).put("title", "Pose");
+            item.putObject("source").put("key", "archive").put("name", "Archive").put("url", "https://example.com/poses");
+            item.putArray("images").addObject().put("url", "https://example.com/pose.jpg").put("variant", "reference");
+        }
+
+        var references = mock(References.class);
+        when(references.ingest(any())).thenReturn(new References.ImportResult(itemCount, 0));
+        try (var validator = Validation.buildDefaultValidatorFactory()) {
+            MockMvc mvc = MockMvcBuilders
+                    .standaloneSetup(new AdminReferenceController(references, json, validator.getValidator()))
+                    .setControllerAdvice(new GlobalExceptionHandler())
+                    .build();
+
+            mvc.perform(post("/api/admin/references/import")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(manifest.toString()))
+                    .andExpect(status().is(expectedStatus));
+        }
     }
 }

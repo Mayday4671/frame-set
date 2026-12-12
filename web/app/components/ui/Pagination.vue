@@ -17,6 +17,17 @@ const last = computed(() => Math.min(props.page * props.pageSize, props.total))
 const footer = useTemplateRef<HTMLElement>('footer')
 const tableArea = shallowRef<HTMLElement>()
 const fittedSize = ref<number>()
+const visiblePageSizes = computed(() => {
+  if (props.autoFit === undefined) return props.pageSizes
+
+  // 仅提供大于一屏容量的档位。窗口变大时保留用户已选的固定条数。
+  const capacity = props.autoFit ? props.pageSize : fittedSize.value ?? 0
+  const sizes = new Set([...props.pageSizes, props.maxPageSize])
+  if (!props.autoFit) sizes.add(props.pageSize)
+  return [...sizes]
+    .filter(size => size <= props.maxPageSize && (size > capacity || (!props.autoFit && size === props.pageSize)))
+    .sort((a, b) => a - b)
+})
 
 function fitPage() {
   if (props.autoFit === undefined || props.busy || props.fitPaused) return
@@ -48,10 +59,10 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
       <template v-if="total">显示 {{ first }}–{{ last }} / </template>共 {{ total }} 条
     </p>
     <div v-if="autoFit !== undefined || pageSizes.length" class="admin-segments ui-pagination-sizes" role="group" aria-label="每页条数">
-      <button v-if="autoFit !== undefined" type="button" :aria-pressed="autoFit" :disabled="busy || fitPaused || !fittedSize"
-              @click="fittedSize && emit('autoSize', fittedSize)">自动<template v-if="autoFit"> · {{ pageSize }} 条/页</template></button>
-      <button v-for="size in pageSizes" :key="size" type="button" :aria-pressed="!autoFit && size === pageSize" :disabled="busy"
-              @click="(autoFit || size !== pageSize) && emit('pageSize', size)">{{ size }} 条/页</button>
+      <UiButton unstyled v-if="autoFit !== undefined" type="button" :aria-pressed="autoFit" :disabled="busy || fitPaused || !fittedSize"
+              @click="fittedSize && emit('autoSize', fittedSize)">自动<template v-if="autoFit"> · {{ pageSize }} 条/页</template></UiButton>
+      <UiButton unstyled v-for="size in visiblePageSizes" :key="size" type="button" :aria-pressed="!autoFit && size === pageSize" :disabled="busy"
+              @click="(autoFit || size !== pageSize) && emit('pageSize', size)">{{ size }} 条/页</UiButton>
     </div>
     <div class="ui-pagination-controls">
       <ShadcnPagination :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"
@@ -65,8 +76,8 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
           </ShadcnPaginationPrevious>
           <template v-for="(item, index) in items" :key="item.type === 'page' ? item.value : `ellipsis-${index}`">
             <ShadcnPaginationItem v-if="item.type === 'page'" as-child :value="item.value">
-              <UiButton type="button" :variant="item.value === page ? 'default' : 'outline'" size="sm"
-                        class="min-w-8 px-1.5 tabular-nums" :aria-label="`第 ${item.value} 页`">
+              <UiButton type="button" :variant="item.value === page ? 'default' : 'outline'" size="icon"
+                        class="size-8 w-auto min-w-8 px-1.5 text-xs tabular-nums" :aria-label="`第 ${item.value} 页`">
                 {{ item.value }}
               </UiButton>
             </ShadcnPaginationItem>

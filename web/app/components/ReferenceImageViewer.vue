@@ -6,7 +6,7 @@ import { useElementSize } from '@vueuse/core'
  * 参考图高清预览与交互缩放组件。
  * 支持滚轮/双指捏合缩放、按舞台边界限幅拖拽平移，以及铺满/原图自适应布局。
  */
-const props = defineProps<{ src: string; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean; fill?: boolean }>()
+const props = defineProps<{ src: string; fallbackSrc?: string | null; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean; fill?: boolean }>()
 const emit = defineEmits<{ step: [direction: -1 | 1]; size: [width: number, height: number] }>()
 const stage = useTemplateRef<HTMLElement>('stage')
 const imageEl = useTemplateRef<HTMLImageElement>('imageEl')
@@ -15,7 +15,8 @@ const imageSize = ref({ width: 0, height: 0 })
 const zoom = ref(1)
 const pan = ref({ x: 0, y: 0 })
 const dragging = ref(false)
-const failed = ref(false)
+const source = ref(props.src)
+const failed = computed(() => !source.value)
 const pointers = new Map<number, { x: number; y: number }>()
 
 const fittedScale = computed(() => {
@@ -63,7 +64,7 @@ function resetView() {
 }
 
 watch(() => props.src, () => {
-  failed.value = false
+  source.value = props.src
   imageSize.value = { width: 0, height: 0 }
   resetView()
   emit('size', 0, 0)
@@ -83,10 +84,16 @@ function readSize(event: Event) {
 /** 兜底同步已从浏览器缓存加载完毕的图片尺寸（避免缓存命中时错过 load 事件） */
 function syncLoadedImage() {
   const image = imageEl.value
+  if (image?.complete && !image.naturalWidth) loadFallback(image)
   if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && !imageSize.value.width) {
     imageSize.value = { width: image.naturalWidth, height: image.naturalHeight }
     emit('size', image.naturalWidth, image.naturalHeight)
   }
+}
+
+function loadFallback(image: HTMLImageElement) {
+  if (image.getAttribute('src') !== source.value) return
+  source.value = source.value === props.src && props.fallbackSrc !== props.src ? props.fallbackSrc || '' : ''
 }
 
 onMounted(syncLoadedImage)
@@ -139,10 +146,13 @@ function pointerEnd(event: PointerEvent) {
     <div ref="stage" class="reference-preview-stage" :data-pannable="canPan" :data-dragging="dragging"
          @wheel.prevent="wheel" @pointerdown="pointerDown" @pointermove="pointerMove"
          @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
-      <img v-if="plain || !failed" :key="src" ref="imageEl" :src="src" :alt="alt" draggable="false" :referrerpolicy="plain ? undefined : 'no-referrer'"
+      <img v-if="source" :key="source" ref="imageEl" :src="source" :alt="alt" draggable="false" referrerpolicy="no-referrer"
            :style="{ width: `${fittedSize.width}px`, height: `${fittedSize.height}px`, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
-           @load="readSize" @error="failed = true">
-      <p v-else class="text-sm text-muted-foreground" role="status">图片加载失败，可尝试打开原图。</p>
+           @load="readSize" @error="loadFallback($event.currentTarget as HTMLImageElement)">
+      <div v-else class="grid justify-items-center gap-3 text-sm text-muted-foreground" role="status" @pointerdown.stop>
+        图片加载失败
+        <UiButton type="button" size="sm" variant="outline" @click="source = src">重新加载图片</UiButton>
+      </div>
     </div>
     <UiButton v-if="!plain && (canPrevious || canNext)" type="button" variant="outline" size="icon"
               class="absolute left-2 top-1/2 size-8 -translate-y-1/2 rounded-full bg-card shadow-sm"
@@ -151,7 +161,7 @@ function pointerEnd(event: PointerEvent) {
               class="absolute right-2 top-1/2 size-8 -translate-y-1/2 rounded-full bg-card shadow-sm"
               :disabled="!canNext" aria-label="下一张图片" @click="emit('step', 1)"><ChevronRight aria-hidden="true" /></UiButton>
 
-    <div v-if="!plain" class="reference-preview-toolbar">
+    <div v-if="!plain && !failed" class="reference-preview-toolbar">
       <p class="text-xs text-muted-foreground">
         <span class="reference-preview-hint-wide">滚轮或双指缩放，拖动查看</span>
         <span class="reference-preview-hint-short">缩放 · 拖动</span>

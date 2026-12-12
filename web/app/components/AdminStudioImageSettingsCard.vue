@@ -95,9 +95,9 @@ async function save() {
           <dt>API Key</dt>
           <dd><KeyRound :size="16" aria-hidden="true" /> {{ saved ? '已加密保存' : '未配置' }}</dd>
           <dd>
-            <button class="ops-link" type="button" :disabled="busy" @click="edit(!!saved)">
+            <UiButton unstyled class="ops-link" type="button" :disabled="busy" @click="edit(!!saved)">
               {{ saved ? '更换密钥' : '配置密钥' }}
-            </button>
+            </UiButton>
           </dd>
         </div>
       </dl>

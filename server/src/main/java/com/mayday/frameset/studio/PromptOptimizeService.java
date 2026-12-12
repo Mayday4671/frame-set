@@ -490,7 +490,10 @@ public class PromptOptimizeService {
 
     private ResponseStatusException mapUpstreamError(int status, String responseBody) {
         String upstreamMessage = extractUpstreamErrorMessage(responseBody);
-        log.warn("Prompt optimize upstream returned HTTP {}: {}", status, upstreamMessage);
+        log.warn("Prompt optimize upstream returned HTTP {}", status);
+        if (status == 403 && upstreamMessage.toLowerCase(Locale.ROOT).contains("model is not available in your region")) {
+            return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "当前地区无法使用所选的提示词优化模型。");
+        }
         String detailSuffix = upstreamMessage.isBlank() ? "" : "（上游返回：" + upstreamMessage + "）";
         if (status == 401 || status == 403) {
             return new ResponseStatusException(HttpStatus.BAD_GATEWAY,

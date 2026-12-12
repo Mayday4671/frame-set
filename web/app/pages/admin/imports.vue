@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Check, FileCheck2, FileJson, ImagePlus, Link2 } from '@lucide/vue'
+import { Check, FileCheck2, FileJson, ImageOff, ImagePlus, Link2 } from '@lucide/vue'
+import { StepperIndicator, StepperItem, StepperRoot, StepperTitle } from 'reka-ui'
 import { useMediaQuery } from '@vueuse/core'
 import type { AdminImportBatch, CaseStatus } from '~/types/admin'
 
-type Batch = AdminImportBatch & { complete: boolean }
+type Batch = AdminImportBatch & { complete: boolean; previousImportedCases?: number }
 
 /**
  * 后台素材批量导入页面。
@@ -59,17 +60,34 @@ const stepHeading = ref<HTMLElement>()
 const previewPage = ref(1)
 const twoRows = useMediaQuery('(min-width: 1400px) and (min-height: 1240px)')
 const previewSize = computed(() => twoRows.value ? 8 : 4)
+const failedCovers = reactive(new Set<string>())
+const coverOpen = ref(false)
+const coverPreview = shallowRef<{ src: string; title: string; ratio: number }>()
 const previewCases = computed(() => {
   const start = (previewPage.value - 1) * previewSize.value
-  return result.value?.cases.slice(start, start + previewSize.value) ?? []
+  return result.value?.cases.slice(start, start + previewSize.value).map(item => ({
+    ...item,
+    src: item.coverUrl || (item.cover ? previews.value[item.cover] : undefined),
+  })) ?? []
 })
+watch(previewCases, () => failedCovers.clear())
 watch(previewSize, (size, previous) => {
   previewPage.value = Math.floor((previewPage.value - 1) * previous / size) + 1
 })
 const duplicateCount = computed(() => result.value?.cases.filter(item => item.duplicate).length ?? 0)
 
+function showCover(event: MouseEvent, title: string) {
+  const image = (event.currentTarget as HTMLButtonElement).querySelector('img')
+  if (!image?.naturalHeight) return
+  const ratio = Math.min(2.4, Math.max(.4, image.naturalWidth / image.naturalHeight))
+  coverPreview.value = { src: image.src, title, ratio }
+  coverOpen.value = true
+}
+
 /** 释放本地图片预览产生的 Blob Object URL，避免内存泄漏 */
 function discardThumbnails() {
+  coverOpen.value = false
+  coverPreview.value = undefined
   for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
   previews.value = {}
 }
@@ -137,26 +155,41 @@ async function upload(commit: boolean) {
 <template>
   <div class="admin-page-stack admin-table-page import-page">
     <div class="import-stepbar">
-      <ol class="import-steps" aria-label="导入步骤">
-        <li v-for="(label, index) in steps" :key="label" :class="{ done: step > index + 1 }" :aria-current="step === index + 1 ? 'step' : undefined">
-          <span class="import-step-number" aria-hidden="true">
-            <Check v-if="step > index + 1" :size="16" />
+      <StepperRoot :model-value="step" class="import-steps" aria-label="导入步骤">
+        <StepperItem v-for="(label, index) in steps" :key="label" v-slot="{ state }" :step="index + 1"
+                     class="import-step" :completed="!!completed" :aria-current="step === index + 1 ? 'step' : undefined">
+          <StepperIndicator as="span" class="import-step-number" aria-hidden="true">
+            <Check v-if="state === 'completed'" :size="15" />
             <template v-else>{{ index + 1 }}</template>
-          </span>
-          {{ label }}
-        </li>
-      </ol>
-      <UiButton type="button" variant="outline" size="sm" :disabled="busy" aria-haspopup="dialog" @click="xBatchOpen = true">
-        <Link2 aria-hidden="true" /> 批量导入 X 帖子
-      </UiButton>
+          </StepperIndicator>
+          <StepperTitle as="span">{{ label }}</StepperTitle>
+        </StepperItem>
+      </StepperRoot>
+      <div class="import-actions">
+        <UiButton type="button" variant="outline" size="sm" :disabled="busy" aria-haspopup="dialog" @click="xBatchOpen = true">
+          <Link2 aria-hidden="true" /> 批量导入 X 帖子
+        </UiButton>
+        <template v-if="!result && !completed">
+          <UiButton type="button" size="sm" :disabled="busy || !manifest" @click="upload(false)">
+            <FileCheck2 aria-hidden="true" />
+            {{ busy ? '正在校验…' : '校验并预览' }}
+          </UiButton>
+          <UiButton v-if="images.length" type="button" variant="outline" size="sm" :disabled="busy" @click="setImages([])">
+            清除本地图片
+          </UiButton>
+        </template>
+      </div>
     </div>
 
     <section class="import-flow" :class="{ previewing: result }">
       <template v-if="completed">
         <div class="import-completion">
           <span class="import-result-icon"><Check :size="18" aria-hidden="true" /></span>
-          <h2 ref="stepHeading" tabindex="-1">批次入库完成</h2>
-          <p role="status">已导入 {{ completed.importedCases }} 条案例，跳过 {{ completed.totalCases - completed.importedCases }} 条重复记录。</p>
+          <h2 ref="stepHeading" tabindex="-1">{{ completed.previousImportedCases != null ? '该批次已处理' : '批次入库完成' }}</h2>
+          <p v-if="completed.previousImportedCases != null" role="status">
+            本次未重复导入。原批次 #{{ completed.id }} 新增 {{ completed.previousImportedCases }} 条案例，跳过 {{ completed.totalCases - completed.previousImportedCases }} 条重复记录。
+          </p>
+          <p v-else role="status">已导入 {{ completed.importedCases }} 条案例，跳过 {{ completed.totalCases - completed.importedCases }} 条重复记录。</p>
           <div class="admin-actions">
             <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="reset">继续导入</UiButton>
             <UiButton size="sm" to="/admin/cases">前往案例管理</UiButton>
@@ -182,9 +215,14 @@ async function upload(commit: boolean) {
         </header>
         <ul class="import-preview-grid" tabindex="0" aria-label="预检案例">
           <li v-for="item in previewCases" :key="item.externalId" class="import-preview-tile">
-            <img v-if="item.coverUrl || (item.cover && previews[item.cover])"
-                 :src="item.coverUrl ?? (item.cover ? previews[item.cover] : undefined)"
-                 :alt="item.title" width="480" height="320" referrerpolicy="no-referrer">
+            <button v-if="item.src && !failedCovers.has(item.externalId)" type="button" class="import-thumbnail"
+                    :disabled="busy" :aria-label="'查看完整封面 ' + item.title" aria-haspopup="dialog" title="查看完整封面"
+                    @click="showCover($event, item.title)">
+              <AdminMediaGlow />
+              <img :src="item.src" :alt="item.title" width="480" height="320" referrerpolicy="no-referrer"
+                   @error="failedCovers.add(item.externalId)">
+            </button>
+            <div v-else-if="item.imageCount" class="import-placeholder"><ImageOff class="size-8" aria-hidden="true" /> 封面加载失败</div>
             <div v-else class="import-placeholder"><FileJson class="size-8" aria-hidden="true" /> 纯提示词</div>
             <div class="import-preview-copy">
               <h3>
@@ -214,65 +252,102 @@ async function upload(commit: boolean) {
                              title="选择或拖入本地图片" description="JPG / PNG，远程图片可跳过"
                              accept=".jpg,.jpeg,.png" :disabled="busy" @update:model-value="setImages" @invalid="problem = $event" />
         </div>
-        <div class="import-upload-actions admin-actions">
-          <span class="import-help mr-auto">支持版本 1 清单</span>
-          <UiButton v-if="images.length" type="button" variant="ghost" size="sm" :disabled="busy" @click="setImages([])">
-            清除本地图片
-          </UiButton>
-          <UiButton type="button" size="sm" :disabled="busy || !manifest" @click="upload(false)">
-            <FileCheck2 aria-hidden="true" />
-            {{ busy ? '正在校验…' : '校验并预览' }}
-          </UiButton>
-        </div>
       </template>
 
       <p v-if="problem" class="admin-error import-problem" role="alert">{{ problem }}</p>
     </section>
 
     <AdminImportHistory v-show="!result" ref="historyRef" />
+    <UiDialog v-if="coverPreview" v-model:open="coverOpen" wide :title="coverPreview.title"
+              panel-class="reference-preview-dialog studio-lightbox-dialog"
+              :panel-style="{ '--studio-lightbox-ratio': String(coverPreview.ratio) }">
+      <div class="studio-lightbox-body">
+        <ReferenceImageViewer :src="coverPreview.src" :alt="coverPreview.title" fill />
+      </div>
+    </UiDialog>
     <AdminXPostBatchImport v-if="xBatchOpen" v-model:open="xBatchOpen" @published="refreshNuxtData('admin-shell-counts'); historyRef?.refreshFirstPage()" />
   </div>
 </template>
 
 <style scoped>
 .import-page { container-type: inline-size; }
-.import-stepbar, .import-preview-header, .import-steps, .import-steps li {
+.import-preview-header, .import-steps, .import-step {
   display: flex;
   align-items: center;
-  gap: var(--admin-gap, 1.25rem);
 }
-.import-stepbar, .import-preview-header { flex-wrap: wrap; justify-content: space-between; }
+.import-preview-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--admin-gap);
+}
+.import-stepbar, .import-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.import-actions { margin-inline-start: auto; }
 .import-steps {
-  justify-content: center;
-  flex: 1 1 32rem;
-  padding: .85em 1em;
-  border-radius: .7rem;
+  flex: 1 0 min(100%, 360px);
+  min-width: 0;
+  height: var(--admin-control-height);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--muted);
+  font-size: var(--admin-label);
   color: var(--muted-foreground);
 }
-.import-steps li { gap: .6em; font-weight: 500; white-space: nowrap; }
-.import-steps li + li::before {
-  content: '';
-  width: clamp(2rem, 6vw, 9rem);
-  height: 1px;
-  margin-inline-end: calc(var(--admin-gap, 1.25rem) - .6em);
-  background: var(--border);
+.import-step {
+  position: relative;
+  flex: 1 1 0;
+  height: 100%;
+  justify-content: center;
+  gap: .6em;
+  background: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
 }
-.import-steps [aria-current], .import-steps .done { color: var(--primary); }
+/* 分隔箭头继承所在步骤的底色，随工具栏高度缩放。 */
+.import-step:has(+ .import-step)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  height: 75%;
+  aspect-ratio: 1;
+  transform: translateX(28%) rotate(45deg);
+  background: inherit;
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  pointer-events: none;
+}
+.import-step[data-state="active"] {
+  background: var(--admin-blue-bg);
+  color: var(--admin-blue-fg);
+  font-weight: 650;
+}
+.import-step[data-state="completed"] {
+  color: var(--admin-green-fg);
+  background: var(--admin-green-bg);
+}
 .import-step-number {
   display: grid;
   place-items: center;
-  width: 1.8em;
-  height: 1.8em;
-  border: 1px solid var(--border);
+  width: 1.65em;
+  aspect-ratio: 1;
   border-radius: 50%;
   background: var(--card);
-  font-size: .9em;
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-:is([aria-current], .done) > .import-step-number {
+.import-step[data-state="active"] .import-step-number {
   background: var(--primary);
-  border-color: var(--primary);
   color: var(--primary-foreground);
+  box-shadow: 0 0 0 3px var(--admin-control-glow);
+}
+.import-step[data-state="completed"] .import-step-number {
+  background: var(--admin-green-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .import-step-number, .import-step { transition: background-color .2s, box-shadow .2s; }
 }
 .import-flow { display: grid; gap: var(--admin-gap, 1.25rem); }
 .import-page > .import-flow.previewing {
@@ -319,8 +394,10 @@ async function upload(commit: boolean) {
   grid-auto-rows: minmax(21rem, 1fr);
   gap: var(--admin-gap, 1.25rem);
 }
-.import-preview-tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 1em; }
-.import-preview-tile > img, .import-placeholder { width: 100%; height: 100%; border-radius: .85rem; object-fit: contain; background: var(--muted); }
+.import-preview-tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; gap: 1em; }
+.import-thumbnail, .import-placeholder { min-width: 0; min-height: 0; border-radius: .85rem; background: var(--muted); }
+.import-thumbnail { position: relative; overflow: hidden; cursor: zoom-in; border-radius: 12px; }
+.import-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
 .import-placeholder { display: grid; justify-items: center; align-content: center; gap: .75rem; color: var(--muted-foreground); }
 .import-preview-copy { display: grid; gap: .65em; min-width: 0; }
 .import-preview-copy h3 { display: flex; align-items: center; justify-content: space-between; gap: .6em; min-width: 0; font-weight: 600; }
@@ -330,7 +407,15 @@ async function upload(commit: boolean) {
 @container (width < 960px) { .import-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (width < 680px) {
   .import-upload-grid, .import-preview-grid { grid-template-columns: minmax(0, 1fr); }
-  .import-steps { gap: .75rem; font-size: .85rem; flex-wrap: wrap; }
-  .import-steps li + li::before { display: none; }
+  .import-stepbar, .import-actions { gap: .65em; }
+  .import-actions { width: 100%; }
+  .import-actions > button { flex: 1 0 auto; }
+  .import-steps { flex-basis: 100%; }
+  .import-steps { font-size: var(--admin-small); }
+  .import-step { gap: .4em; }
+}
+@container (width < 340px) {
+  .import-step:has(+ .import-step)::after { display: none; }
+  .import-step + .import-step { border-left: 1px solid var(--border); }
 }
 </style>

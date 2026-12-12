@@ -39,6 +39,19 @@ function fileExtension(blob: Blob) {
   return blob.type === 'image/jpeg' ? 'jpg' : blob.type.slice(6)
 }
 
+// 仅标注读取素材的错误，保留后续上传、生图和取消操作各自的错误语义。
+async function readReference<T>(role: StudioReferenceRole, request: Promise<T>): Promise<T> {
+  try {
+    return await request
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    const label = role === 'base' ? '主图' : getReferenceLibrary(role).short + '参考图'
+    const reason = error instanceof TypeError ? '无法连接图片服务，请检查网络或上传本地图片。'
+      : error instanceof Error && !(error instanceof DOMException) ? error.message : '请重新选择素材。'
+    throw new Error(`${label}读取失败，${reason}`, { cause: error })
+  }
+}
+
 /**
  * 校验并解析 ComfyUI 导出的 API 格式工作流 JSON（须为非空节点映射且每节点含 `class_type` 与 `inputs`）。
  */
@@ -66,7 +79,7 @@ async function generateComfy(config: GenerationConnection, prompt: string, refer
     throw new Error('工作流需要 {{prompt}} 和已选图对应的 {{base_image}}、{{pose_image}}、{{costume_image}} 或 {{portrait_image}} 占位符。')
   }
   const files = await Promise.all(replacements.map(async ref => {
-    const blob = await referenceImageBlob(ref.url, config.signal)
+    const blob = await readReference(ref.library, referenceImageBlob(ref.url, config.signal))
     const body = new FormData()
     body.set('image', blob, 'frameset-' + crypto.randomUUID() + '.' + fileExtension(blob))
     const file = await requestImageApi<{ name: string; subfolder?: string }>(config, config.endpoint + '/upload/image', body)
@@ -100,7 +113,7 @@ async function generatePixAi(config: GenerationConnection, prompt: string, refer
   if (config.model !== '2024383379556065549') throw new Error('PixAI 参考图生成请选择支持多图的 Tsubaki.3。')
   const mediaEndpoint = config.endpoint.replace(/\/v2$/, '/v1') + '/media/upload'
   const ids = await Promise.all(references.map(async ref => {
-    const blob = await referenceImageBlob(ref.url, config.signal)
+    const blob = await readReference(ref.library, referenceImageBlob(ref.url, config.signal))
     const media = await requestImageApi<{ id: string }>(config, mediaEndpoint, blob)
     if (!media.id) throw new Error('PixAI 没有返回参考图编号。')
     return media.id
@@ -151,11 +164,12 @@ export async function generateProviderImage(config: GenerationConnection, prompt
     body.set('prompt', prompt)
     body.set('size', openAiImageSize(model, outputSize))
     if (model.startsWith('gpt-image')) body.set('moderation', 'low')
-    const images = await Promise.all(references.map(ref => referenceImageBlob(ref.url, signal)))
+    const images = await Promise.all(references.map(ref => readReference(ref.library, referenceImageBlob(ref.url, signal))))
     for (const image of images) body.append('image[]', image, 'reference.' + fileExtension(image))
     return imageEditResult(await requestImageApi<StandardImageResponse>(config, endpoint + '/images/edits', body))
   }
-  const images = await Promise.all(references.map(ref => referenceImageInput(ref.url, signal, transfer === 'file' || provider === 'gemini')))
+  const images = await Promise.all(references.map(ref => readReference(ref.library,
+    referenceImageInput(ref.url, signal, transfer === 'file' || provider === 'gemini'))))
   if (provider === 'gemini') {
     const aspectRatio = closestStudioAspect(outputSize, geminiAspects)
     const longerEdge = Math.max(outputSize.width, outputSize.height)

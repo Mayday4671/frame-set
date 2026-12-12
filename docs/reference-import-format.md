@@ -1,6 +1,6 @@
 # 帧集参考图库导入格式 v1
 
-交付 UTF-8 JSON 文件。每个文件放 1–200 条记录，姿势、服装、人像可以混装。请使用 [JSON Schema](reference-import.schema.json) 校验，并参考 [三类素材示例](reference-import.sample.json)。
+交付 UTF-8 JSON 文件。每个文件放 1–1000 条记录，姿势、服装、人像可以混装。请使用 [JSON Schema](reference-import.schema.json) 校验，并参考 [三类素材示例](reference-import.sample.json)。
 
 ```json
 {
@@ -35,7 +35,7 @@
 - `title` 用于卡片显示。可提供 `description`、`prompt`、`author`、`license`、`sensitive` 和 `popularityRank`。仅在来源明确时填写授权及热榜名次。敏感素材须标记 `sensitive: true`。
 - `source.url` 填素材对应原页面的 HTTP(S) 地址。`images[].url` 填浏览器可直接打开的图片地址。可提供 `thumbnailUrl`、`alt`、`width`、`height`。宽高要同时填写。
 - 同一姿势的多角度和白模、深度图放在同一条记录的 `images` 下。数组顺序控制展示顺序。图片类型 `variant` 可填 `reference`、`mannequin`、`depth`，角度 `view` 可填 `front`、`top`、`low`、`side`、`three-quarter`、`back`。未知角度可省略。
-- 筛选项写入 `facets` 数组。每项包含 `group`、`key`、`label`，例如 `{"group":"hair-length","key":"short","label":"短发"}`。同库、同组、同编码使用统一名称。来源和热榜名次由独立字段提供。
+- 筛选项写入 `facets` 数组。每项包含 `group`、`key`、`label`，例如 `{"group":"hair-length","key":"short","label":"短发"}`。同库、同组、同编码使用统一名称。动作、穿搭和发型等分类按导入文件的标签入库。省略 `facets` 的素材发布后也可通过「全部」或「素材来源」查找。来源和热榜名次由独立字段提供。
 - [参考站分类字典 CSV](reference-dictionary.csv) 列出了预置名称和对应编码。已有选项按字典编码匹配，重复导入会保留管理员维护的名称。CSV 中服装的 `source` 行对应导入文件里的 `source.key` 和 `source.name`。
 
 | 图库 | `facets[].group` |
@@ -46,7 +46,7 @@
 
 ## 导入方式
 
-登录后台，展开「参考图库」，进入任意子图库后点击「导入 JSON」。素材按文件中的 `library` 字段归入对应图库。也可调用带管理员会话和 CSRF 校验的 `POST /api/admin/references/import`，请求类型为 `application/json`。
+登录后台，展开「参考图库」，进入任意子图库后点击「导入 JSON」。点击上传区域选择文件，或将一个 JSON 文件拖入该区域。后台页面接受最大 24 MiB 的文件，素材按文件中的 `library` 字段归入对应图库。也可调用带管理员会话和 CSRF 校验的 `POST /api/admin/references/import`，请求类型为 `application/json`。
 
 `publish` 缺省为 `false`，新记录入草稿，已存在记录保留发布状态。`publish: true` 会发布整批记录。重导会完整替换该记录的元数据、图片和筛选项。批内身份重复或存在无效项时整批回滚。成功响应包含 `processed` 和 `published`（本次按文件要求发布的数量）。
 

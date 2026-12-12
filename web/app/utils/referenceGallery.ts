@@ -1,8 +1,8 @@
-import type { ReferenceImage, ReferenceLibrary, ReferenceVariant, ReferenceView } from '~/types/reference'
+import type { ReferenceFacets, ReferenceImage, ReferenceLibrary, ReferenceVariant, ReferenceView } from '~/types/reference'
 
 /** 三大参考图库元信息配置（导航、标题、引导文案共用） */
 export const referenceLibraries = [
-  { key: 'pose', name: '动作姿势', navLabel: '动作姿势库', short: '姿势', description: '按动作和镜头角度检索，切换白模和深度图。' },
+  { key: 'pose', name: '动作姿势', navLabel: '动作姿势库', short: '姿势', description: '按动作和镜头角度检索，查看参考图、白模和深度图。' },
   { key: 'costume', name: '服装穿搭', navLabel: '服装穿搭库', short: '服装', description: '按风格、场景、单品和配色挑选一套造型。' },
   { key: 'portrait', name: '人像发型', navLabel: '人像颜值库', short: '人像', description: '从正脸参考和造型人像中挑选发长与发型。' },
 ] as const
@@ -30,6 +30,21 @@ export const referenceViewOptions = Object.entries(referenceViewNames).map(([val
 /** 按图库标识查找对应的元信息配置 */
 export function getReferenceLibrary(key: ReferenceLibrary) {
   return referenceLibraries.find(item => item.key === key)!
+}
+
+export function referenceSourceOptions(sources: ReferenceFacets['sources'] = []) {
+  return [{ value: '_all', label: '全部来源' }, ...sources.map(({ sourceKey, name }) => ({ value: sourceKey, label: name }))]
+}
+
+export function referenceCoverImage(library: ReferenceLibrary, images: ReferenceImage[]) {
+  return (library === 'pose' ? images.find(image => image.variant === 'mannequin') : undefined) ?? images[0]
+}
+
+export function referenceImageSources(image?: Pick<ReferenceImage, 'url' | 'thumbnailUrl'>, thumbnail = false) {
+  if (!image) return []
+  const { url, thumbnailUrl } = image
+  const urls = thumbnail ? [thumbnailUrl, url] : [url, thumbnailUrl]
+  return [...new Set(urls.filter((src): src is string => !!src && /^(https?:\/\/|\/(?!\/))/i.test(src)))]
 }
 
 /** 拼接单张参考图的“变体 · 机位视角”展示标签 */

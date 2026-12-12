@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { RotateCcw, Save, Search, SlidersHorizontal } from '@lucide/vue'
+import { RotateCcw, Save, SlidersHorizontal } from '@lucide/vue'
+import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import { AdminAiOptimizerCard, AdminSettingGroupCard } from '#components'
 import '~/assets/css/admin-ops.css'
@@ -25,9 +26,18 @@ function routeGroup(group: unknown) {
 const activeGroup = ref(routeGroup(route.query.group))
 watch(() => route.query.group, group => {
   activeGroup.value = routeGroup(group)
-  keyword.value = ''
+  clearSearch()
 })
+const search = ref('')
 const keyword = ref('')
+function applySearch() {
+  keyword.value = search.value.trim()
+}
+function clearSearch() {
+  search.value = ''
+  keyword.value = ''
+}
+watch(search, useDebounceFn(applySearch, 180))
 const draftValues = reactive<Record<string, string>>({})
 const savingGroup = ref<string | null>(null)
 const problem = ref('')
@@ -199,18 +209,16 @@ async function saveSettings(groupKey?: string) {
     <h1 class="sr-only">全局配置</h1>
     <div class="ops-toolbar">
       <div class="ops-tabs" role="group" aria-label="配置分组">
-        <button v-for="item in groupOptions" :key="item.value" type="button" :aria-pressed="activeGroup === item.value"
-                @click="activeGroup = item.value">{{ item.label }}</button>
+        <UiButton unstyled v-for="item in groupOptions" :key="item.value" type="button" :aria-pressed="activeGroup === item.value"
+                @click="activeGroup = item.value">{{ item.label }}</UiButton>
       </div>
-      <div class="admin-search-field">
-        <Search :size="16" aria-hidden="true" />
-        <UiSearchInput v-model="keyword" maxlength="100" class="flex-1" aria-label="搜索配置项"
-                       placeholder="搜索配置名称、键名或说明" :has-applied-query="!!keyword.trim()" />
-      </div>
+      <InspiraHaloSearch v-model="search" appearance="toolbar" class="admin-search-field" label="搜索配置项"
+                         :maxlength="100" placeholder="搜索配置名称、键名或说明" :has-applied-query="!!keyword"
+                         @submit="applySearch" @clear="clearSearch" />
     </div>
     <div v-if="totalDirty" class="admin-actions justify-end">
       <span class="me-auto text-muted-foreground" role="status">有 {{ totalDirty }} 项修改尚未保存</span>
-      <UiButton type="button" variant="ghost" :disabled="busy" @click="discardChanges">
+      <UiButton type="button" variant="outline" :disabled="busy" @click="discardChanges">
         <RotateCcw aria-hidden="true" /> 放弃修改
       </UiButton>
       <UiButton type="button" :disabled="busy" @click="saveSettings()">
@@ -225,7 +233,7 @@ async function saveSettings(groupKey?: string) {
     <AdminLoading v-else-if="!data" label="正在加载全局配置" variant="table" :columns="3" />
     <AdminEmptyState v-else-if="!visibleGroups.length && !showStudioSettings && !showDriveSettings" :icon="SlidersHorizontal" title="没有匹配的配置项">
       <UiButton v-if="keyword || activeGroup !== 'all'" type="button" variant="outline" size="sm"
-                @click="keyword = ''; activeGroup = 'all'">
+                @click="clearSearch(); activeGroup = 'all'">
         清空筛选
       </UiButton>
     </AdminEmptyState>

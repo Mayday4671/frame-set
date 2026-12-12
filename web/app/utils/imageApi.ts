@@ -35,7 +35,7 @@ export function isLocalImageDataUrl(value: string) {
   return LOCAL_DATA_URL_RE.test(value)
 }
 
-function decodeLocalImageBlob(value: string, maxBytes = MAX_REFERENCE_IMAGE_BYTES): Blob {
+export function decodeLocalImageBlob(value: string, maxBytes = MAX_REFERENCE_IMAGE_BYTES): Blob {
   const match = LOCAL_DATA_URL_RE.exec(value)
   if (!match) throw new Error('请选择 PNG、JPEG 或 WebP 格式的本地图片')
   const mime = match[1]!.toLowerCase()
@@ -60,12 +60,21 @@ export async function referenceImageBlob(value: string, signal: AbortSignal, max
   const source = isHostedReferenceImage(url) ? '/api/studio/reference-image?' + new URLSearchParams({ url: url.href })
     : sameLocalApp ? current.origin + url.pathname + url.search : url.href
 
-  const response = await fetch(source, { signal, credentials: 'omit', redirect: 'error' })
-  if (!response.ok) throw new Error('参考图读取失败')
-  const blob = await response.blob()
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type) || blob.size > maxBytes) {
-    throw new Error(`请选择不超过 ${maxBytes / (1024 * 1024)} MiB 的 PNG、JPEG 或 WebP 图片`)
+  // 与 ReferencePicture 的预览请求一致，避免外部图床因页面来源拒绝原图读取。
+  const response = await fetch(source, { signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' })
+  if (!response.ok) {
+    if (response.status === 429) throw new Error('图片服务访问过于频繁，请稍后重试或更换素材。')
+    if (response.status === 403 || response.status === 401) throw new Error('没有原图访问权限，请更换素材或上传本地图片。')
+    if (response.status === 404 || response.status === 410) throw new Error('原图已失效，请更换素材。')
+    if (response.status === 413) throw new Error(`图片大小超过 ${maxBytes / (1024 * 1024)} MiB，请压缩后上传。`)
+    if (response.status === 504) throw new Error('获取原图超时，请稍后重试。')
+    throw new Error('图片服务暂时无法提供原图，请稍后重试或更换素材。')
   }
+  const blob = await response.blob()
+  if (!blob.size || !['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) {
+    throw new Error('未获取到有效的 PNG、JPEG 或 WebP 图片，请更换素材。')
+  }
+  if (blob.size > maxBytes) throw new Error(`图片大小超过 ${maxBytes / (1024 * 1024)} MiB，请压缩后上传。`)
   return blob
 }
 
@@ -83,7 +92,7 @@ export async function referenceImageInput(value: string, signal: AbortSignal, us
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(new Error('参考图读取失败'))
+    reader.onerror = () => reject(new Error('浏览器无法读取图片文件，请重新选择素材。'))
     reader.readAsDataURL(blob)
   })
 }

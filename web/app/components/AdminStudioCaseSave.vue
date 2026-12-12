@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Save } from '@lucide/vue'
+import { useObjectUrl } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminOption } from '~/types/admin'
 import type { StudioGeneratedImage } from '~/types/studio'
@@ -18,6 +19,9 @@ const title = ref('')
 const category = ref('')
 const casePrompt = ref('')
 const imageFile = shallowRef<File>()
+const fileUrl = useObjectUrl(computed(() => imageFile.value ?? target.value?.file))
+const previewSrc = computed(() => fileUrl.value || target.value?.src)
+const preview = useImagePreviewSize(() => ({ src: previewSrc.value, ...target.value?.size }))
 const needsFile = ref(false)
 const errorMessage = ref('')
 const formId = useId()
@@ -55,6 +59,7 @@ function chooseFile(event: Event) {
 
 async function readResult(entry: StudioGeneratedImage, signal: AbortSignal) {
   if (imageFile.value) return imageFile.value
+  if (entry.file) return entry.file
   try {
     if (isLocalImageDataUrl(entry.src)) return await referenceImageBlob(entry.src, signal, maxGeneratedImageBytes)
     const response = await fetch(entry.src, { signal, credentials: 'omit' })
@@ -172,34 +177,37 @@ async function save() {
     <Save aria-hidden="true" /> 保存到案例库
   </UiButton>
 
-  <UiDialog :open="open" title="保存到案例库" description="将成图和下方提示词保存为案例草稿。"
-            panel-class="admin-studio-save-dialog max-w-[46rem]" :show-close="!busy" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
-    <form v-if="target" :id="formId" class="mt-5 grid gap-4 pb-1" @submit.prevent="save">
-      <div class="flex items-center gap-4 rounded-lg bg-muted p-3">
-        <img :src="target.src" alt="本次生成的角色图" referrerpolicy="no-referrer"
-             class="size-20 shrink-0 rounded-md object-contain">
-        <div class="min-w-0 break-words">
-          <p class="font-medium">{{ target.model || target.providerLabel }}</p>
-          <p class="mt-1 text-sm text-muted-foreground">{{ target.providerLabel }} · {{ target.createdAt }}</p>
+  <UiDialog :open="open" wide title="保存到案例库" description="将成图和提示词保存为案例草稿。"
+            panel-class="admin-studio-save-dialog admin-media-dialog" :panel-style="preview.style.value"
+            :show-close="!busy" :close-on-outside="false" :close-on-esc="!busy" @update:open="close">
+    <div v-if="target" class="admin-media-split">
+      <div class="admin-media-art">
+        <ReferenceImageViewer v-if="previewSrc" :src="previewSrc" alt="本次生成的角色图" plain @size="preview.measure" />
+      </div>
+      <form :id="formId" class="admin-media-fields flex flex-col gap-4" @submit.prevent="save">
+        <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <strong class="mr-auto text-foreground">{{ target.model || target.providerLabel }}</strong>
+          <span v-if="preview.size.value">{{ preview.size.value.width }} × {{ preview.size.value.height }}</span>
+          <span>{{ target.createdAt }}</span>
         </div>
-      </div>
-      <ShadcnLabel class="grid gap-1.5">案例标题
-        <UiInput v-model="title" maxlength="180" required :disabled="busy" />
-      </ShadcnLabel>
-      <div class="grid gap-1.5 text-sm">分类
-        <UiSelect v-model="category" label="分类" :options="categoryOptions" placeholder="选择分类"
-                  portal-to=".admin-studio-save-dialog" class="w-full" :disabled="busy" />
-        <UiButton v-if="categoryError" type="button" size="sm" variant="outline" @click="refreshCategories()">重新加载分类</UiButton>
-      </div>
-      <ShadcnLabel class="grid gap-1.5">案例提示词
-        <UiTextarea v-model="casePrompt" rows="5" required :disabled="busy" />
-      </ShadcnLabel>
-      <ShadcnLabel v-if="needsFile" class="grid gap-1.5">选择下载的原图
-        <UiInput type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" required @change="chooseFile" />
-      </ShadcnLabel>
-      <p class="text-sm text-muted-foreground">如已连接 Google 云盘，保存草稿后会同步壁纸。</p>
-      <p v-if="errorMessage" role="alert" class="text-sm text-destructive">{{ errorMessage }}</p>
-    </form>
+        <ShadcnLabel class="grid gap-1.5">案例标题
+          <UiInput v-model="title" maxlength="180" required :disabled="busy" />
+        </ShadcnLabel>
+        <div class="grid gap-1.5 text-sm">分类
+          <UiSelect v-model="category" label="分类" :options="categoryOptions" placeholder="选择分类"
+                    portal-to=".admin-studio-save-dialog" class="w-full" :disabled="busy" />
+          <UiButton v-if="categoryError" type="button" size="sm" variant="outline" @click="refreshCategories()">重新加载分类</UiButton>
+        </div>
+        <ShadcnLabel class="flex min-h-40 flex-1 flex-col items-stretch gap-1.5">案例提示词
+          <UiTextarea v-model="casePrompt" class="flex-1 leading-relaxed" rows="5" required :disabled="busy" />
+        </ShadcnLabel>
+        <ShadcnLabel v-if="needsFile" class="grid gap-1.5">选择下载的原图
+          <UiInput type="file" accept="image/png,image/jpeg,image/webp" :disabled="busy" required @change="chooseFile" />
+        </ShadcnLabel>
+        <p class="text-sm text-muted-foreground">如已连接 Google 云盘，保存草稿后会同步壁纸。</p>
+        <p v-if="errorMessage" role="alert" class="text-sm text-destructive">{{ errorMessage }}</p>
+      </form>
+    </div>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>
       <UiButton type="submit" :form="formId" :disabled="busy || !title.trim() || !category || !casePrompt.trim() || (needsFile && !imageFile)">

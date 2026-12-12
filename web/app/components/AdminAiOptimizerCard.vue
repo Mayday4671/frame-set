@@ -326,9 +326,9 @@ async function testConnection() {
         <dt>API Key</dt>
         <dd><KeyRound :size="16" aria-hidden="true" /> {{ secretChanged ? '待保存' : apiKeyServerValue ? '已保存' : '未配置' }}</dd>
         <dd>
-          <button class="ops-link" type="button" :disabled="busy || testing" @click="editKey">
+          <UiButton unstyled class="ops-link" type="button" :disabled="busy || testing" @click="editKey">
             {{ apiKeyServerValue ? '更换密钥' : '配置密钥' }}
-          </button>
+          </UiButton>
         </dd>
       </div>
     </dl>
@@ -380,9 +380,9 @@ async function testConnection() {
           <UiInput :id="formId + '-model'" v-model="modelIdModel" :disabled="busy || testing" maxlength="200"
                    spellcheck="false" autocomplete="off" :placeholder="activePreset.models[0] || '输入模型 ID'" />
           <div class="flex flex-wrap items-center gap-2">
-            <button v-for="suggestion in activePreset.models" :key="suggestion" type="button" class="model-suggestion"
+            <UiButton unstyled v-for="suggestion in activePreset.models" :key="suggestion" type="button" class="model-suggestion"
                     :disabled="busy || testing" :aria-pressed="model.trim() === suggestion"
-                    @click="emit('update:value', KEY_MODEL, suggestion)">{{ suggestion }}</button>
+                    @click="emit('update:value', KEY_MODEL, suggestion)">{{ suggestion }}</UiButton>
           </div>
           <p class="ops-hint">视觉模型可结合参考图优化提示词。纯文本模型仅处理文字。</p>
         </div>
@@ -397,7 +397,7 @@ async function testConnection() {
             </div>
             <div class="flex items-center gap-2">
               <UiButton type="button" variant="outline" size="sm" :disabled="busy || testing" @click="beginReplaceSecret">更换密钥</UiButton>
-              <UiButton type="button" variant="ghost" size="sm" :disabled="busy || testing" @click="clearSecret">清空</UiButton>
+              <UiButton type="button" variant="destructive-outline" size="sm" :disabled="busy || testing" @click="clearSecret">清空</UiButton>
             </div>
           </div>
         </template>
@@ -408,13 +408,13 @@ async function testConnection() {
               <UiInput :id="formId + '-secret'" v-model="apiKeyModel" :type="revealSecret ? 'text' : 'password'"
                        :disabled="busy || testing" maxlength="512" spellcheck="false" autocomplete="new-password"
                        :required="keyOnly" class="pr-10" :placeholder="'输入 ' + activePreset.label + ' 的 API Key'" />
-              <button type="button" class="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground"
+              <UiButton variant="ghost" size="icon" type="button" class="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground"
                       :aria-label="revealSecret ? '隐藏密钥' : '显示密钥'" :disabled="busy || testing"
                       @click="revealSecret = !revealSecret">
                 <EyeOff v-if="revealSecret" :size="16" aria-hidden="true" /><Eye v-else :size="16" aria-hidden="true" />
-              </button>
+              </UiButton>
             </div>
-            <UiButton v-if="apiKeyServerValue && !keyOnly" type="button" variant="ghost" :disabled="busy || testing" @click="cancelReplaceSecret">取消更换</UiButton>
+            <UiButton v-if="apiKeyServerValue && !keyOnly" type="button" variant="outline" :disabled="busy || testing" @click="cancelReplaceSecret">取消更换</UiButton>
           </div>
           <p v-if="apiKeyServerValue && !keyOnly" class="ops-hint">留空并保存将清空已有密钥。</p>
           <p v-else-if="keyOnly && dirtyCount > Number(secretChanged)" class="ops-hint">保存时也会一并提交本组保留的草稿。</p>
@@ -423,7 +423,7 @@ async function testConnection() {
       <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
     </form>
     <template #footer>
-      <UiButton v-if="!keyOnly" type="button" variant="ghost" class="me-auto" :disabled="busy || testing || !hasNonDefault"
+      <UiButton v-if="!keyOnly" type="button" variant="outline" class="me-auto" :disabled="busy || testing || !hasNonDefault"
                 @click="emit('reset-defaults', group.key)"><RotateCcw aria-hidden="true" /> 恢复默认</UiButton>
       <UiButton type="button" variant="outline" :disabled="busy || testing" @click="emit('close', false)">取消</UiButton>
       <UiButton v-if="!keyOnly && dirtyCount" type="button" variant="outline" :disabled="busy || testing" @click="emit('close', true)">保留草稿</UiButton>

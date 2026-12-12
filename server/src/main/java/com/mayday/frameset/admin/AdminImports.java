@@ -16,6 +16,8 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.mayday.frameset.entity.ImportBatchEntity;
 import com.mayday.frameset.entity.ModelDictEntity;
 import com.mayday.frameset.entity.PromptCaseEntity;
@@ -85,16 +87,20 @@ class AdminImports {
     }
 
     /**
-     * 执行幂等批次导入：按清单 SHA-256 指纹加排他锁，已完成批次直接返回原记录，否则逐条入库并回填新增数。
+     * 按清单指纹加排他锁。重复提交已完成的批次时，本次新增为零，保留原批次统计供超时重试时核对。
      */
     @Transactional
-    Batch save(ImportFiles.Batch input, String username) {
+    ImportResult save(ImportFiles.Batch input, String username) {
         var manifest = input.manifest();
         validate(manifest);
         var source = manifest.source();
         importBatchMapper.insertIgnore(input.fingerprint(), source.key(), source.name(), manifest.cases().size(), username);
         var batch = importBatchMapper.lockByFingerprint(input.fingerprint());
-        if (batch.complete()) return batch;
+        if (batch.complete()) {
+            var replay = new Batch(batch.id(), batch.sourceName(), batch.totalCases(), 0, true,
+                    batch.createdBy(), batch.createdAt());
+            return new ImportResult(replay, batch.importedCases());
+        }
 
         String sourceName = dictionaries.registerSource(source);
         var categoryIds = new HashMap<String, Long>();
@@ -109,7 +115,8 @@ class AdminImports {
                 .set(ImportBatchEntity::getImportedCases, imported)
                 .set(ImportBatchEntity::getComplete, true)
                 .eq(ImportBatchEntity::getId, batch.id()));
-        return new Batch(batch.id(), sourceName, batch.totalCases(), imported, true, username, batch.createdAt());
+        var completed = new Batch(batch.id(), sourceName, batch.totalCases(), imported, true, username, batch.createdAt());
+        return new ImportResult(completed, null);
     }
 
     /**
@@ -284,6 +291,8 @@ class AdminImports {
     record ImportedCase(long id, Long importBatchId) {}
     record Batch(long id, String sourceName, int totalCases, int importedCases, boolean complete,
                  String createdBy, LocalDateTime createdAt) {}
+    record ImportResult(@JsonUnwrapped Batch batch,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer previousImportedCases) {}
     record Preview(String sourceName, List<PreviewItem> cases) {}
     record PreviewItem(String externalId, String title, String sourceUrl, String license, String evidenceUrl,
                        String prompt, String cover, String coverUrl, int imageCount, String status, boolean duplicate) {}

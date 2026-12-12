@@ -43,7 +43,8 @@ interface CatalogMapper extends BaseMapper<PromptCaseEntity> {
 
     List<Facet> findModels();
 
-    List<TagFacet> findTags();
+    List<TagFacet> findTags(@Param("minCases") int minCases, @Param("limit") Integer limit,
+                            @Param("slugs") List<String> slugs);
 
     StoredImage findMedia(@Param("slug") String slug, @Param("position") int position);
 

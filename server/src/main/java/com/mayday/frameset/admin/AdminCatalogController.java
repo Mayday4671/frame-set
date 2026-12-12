@@ -80,8 +80,8 @@ class AdminCatalogController {
      * 执行素材批量导入并按清单指纹保证幂等。
      */
     @PostMapping(value = "/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    AdminImports.Batch importCases(@RequestPart("manifest") MultipartFile manifest,
-                                 @RequestPart(value = "images", required = false) List<MultipartFile> images, Principal user) {
+    AdminImports.ImportResult importCases(@RequestPart("manifest") MultipartFile manifest,
+                                        @RequestPart(value = "images", required = false) List<MultipartFile> images, Principal user) {
         return imports.save(files.read(manifest, images, false), user.getName());
     }
 

@@ -9,7 +9,7 @@ type Batch = AdminImportBatch & { complete: boolean }
  * 独立管理分页、自适应每页行数与历史 CSV 导出，并向外暴露 `refreshFirstPage()` 供导入完成后回刷第一页。
  */
 const { download, exporting } = useAdminExport()
-const options = ref({ page: 1, pageSize: 6 })
+const options = ref({ page: 1, pageSize: 10 })
 const autoPageSize = ref(true)
 const { data: batches, error: listError, status: listStatus, refresh } = useAdminRead<AdminPage<Batch>>('/api/admin/imports', options)
 
@@ -31,7 +31,8 @@ defineExpose({ refreshFirstPage })
         <Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出历史' }}
       </UiButton>
     </header>
-    <UiTable v-if="batches?.items.length && !listError" label="导入历史记录" class="import-history-table">
+    <UiTable v-if="batches?.items.length && !listError" label="导入历史记录"
+             :class="autoPageSize && batches.items.length === batches.pageSize ? 'import-history-table table-fill' : 'import-history-table'">
       <template #header>
         <ShadcnTableRow>
           <ShadcnTableHead scope="col">批次编号</ShadcnTableHead>
@@ -65,7 +66,7 @@ defineExpose({ refreshFirstPage })
     <AdminLoading v-else-if="!batches" label="正在加载导入记录" :columns="7" />
     <AdminEmptyState v-else :icon="History" title="暂无导入记录" />
     <UiPagination v-if="batches?.total && !listError" :page="batches.page" :page-size="batches.pageSize" :total="batches.total"
-                  :busy="listStatus === 'pending'" :page-sizes="[6, 12]" :auto-fit="autoPageSize" :max-page-size="50"
+                  :busy="listStatus === 'pending'" :auto-fit="autoPageSize" fill-rows :max-page-size="50"
                   @page="options.page = $event" @page-size="autoPageSize = false; options = { page: 1, pageSize: $event }"
                   @auto-size="autoPageSize = true; options = { page: Math.floor((batches.page - 1) * batches.pageSize / $event) + 1, pageSize: $event }" />
   </UiCard>

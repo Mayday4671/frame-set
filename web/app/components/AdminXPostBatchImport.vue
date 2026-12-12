@@ -218,7 +218,7 @@ async function run() {
           <UiBadge :variant="item.state === 'published' ? 'success' : item.state === 'running' ? 'default' : item.error ? 'destructive' : 'secondary'">
             {{ itemStatus[item.state] }}
           </UiBadge>
-          <UiButton v-if="item.result && !running && !pending && !errorMessage" variant="ghost" size="sm"
+          <UiButton v-if="item.result && !running && !pending && !errorMessage" variant="outline" size="sm"
                     :to="`${item.result.promptOnly ? '/admin/prompts' : '/admin/cases'}/${item.result.id}`">查看</UiButton>
         </li>
       </ul>

@@ -24,8 +24,7 @@ const { add: notify } = useToastManager()
 const search = ref('')
 const term = ref('')
 const source = ref('_all')
-const defaultVariant = library === 'pose' ? 'mannequin' : '_all'
-const variant = ref<string>(defaultVariant)
+const variant = ref('_all')
 const view = ref('_all')
 const popular = ref(false)
 const displayMode = ref('group')
@@ -55,10 +54,9 @@ const { isSupported: canObserve } = useIntersectionObserver(sentinel, ([entry]) 
 const items = computed(() => [...(results.value?.items ?? []), ...pages.value].filter(item => !safe.value || !item.sensitive))
 const total = computed(() => latestTotal.value ?? results.value?.total ?? 0)
 const hasMore = computed(() => !!results.value && page.value * results.value.pageSize < total.value)
-const hasFilters = computed(() => Boolean(term.value || filters.value.length || variant.value !== defaultVariant
+const hasFilters = computed(() => Boolean(term.value || filters.value.length || variant.value !== '_all'
   || view.value !== '_all' || popular.value || source.value !== '_all'))
-const sourceOptions = computed(() => [{ value: '_all', label: '全部来源' },
-  ...(facets.value?.sources ?? []).map(item => ({ value: item.sourceKey, label: item.name }))])
+const sourceOptions = computed(() => referenceSourceOptions(facets.value?.sources))
 const primaryOptions = computed(() => primaryGroups.flatMap(group => optionsFor(group)))
 const activePrimary = computed(() => filters.value.some(value => primaryGroups.some(group => value.startsWith(group + ':'))))
 const styleOptions = computed(() => optionsFor('style'))
@@ -112,7 +110,7 @@ function reset() {
   search.value = ''
   term.value = ''
   source.value = '_all'
-  variant.value = defaultVariant
+  variant.value = '_all'
   view.value = '_all'
   popular.value = false
   filters.value = []
@@ -121,7 +119,7 @@ function reset() {
 const cards = computed(() => items.value.flatMap(item => {
   const matching = item.images.filter(image =>
     (variant.value === '_all' || image.variant === variant.value) && (view.value === '_all' || image.view === view.value))
-  const image = matching[0]
+  const image = referenceCoverImage(library, matching)
   if (!image) return []
   if (single.value) return matching.map(image => ({ item, image, related: [], key: item.id + '-' + item.images.indexOf(image) }))
   return [{ item, image, related: library === 'pose' ? matching : [], key: String(item.id) }]
@@ -203,21 +201,19 @@ async function loadMore() {
       <div class="reference-search-panel">
         <InspiraHaloSearch v-model="search" appearance="toolbar" class="reference-search" :maxlength="120" :has-applied-query="!!term"
                            label="搜索参考素材" placeholder="搜索标题、编号、标签…" @submit="term = search.trim()" @clear="term = ''" />
-        <template v-if="library === 'pose'">
-          <UiSelect :model-value="selected('action')" size="sm" appearance="filter" :options="actionOptions" label="动作分类"
+        <div class="reference-select-pair">
+          <UiSelect v-model="source" size="sm" appearance="filter" :options="sourceOptions" label="素材来源" class="reference-select" />
+          <UiSelect v-if="library === 'pose'" :model-value="selected('action')" size="sm" appearance="filter" :options="actionOptions" label="动作分类"
                     class="reference-select" @update:model-value="setFacet(['action'], $event)" />
-          <div class="reference-chips">
-            <UiSegmentedControl v-model="view" label="镜头视角" appearance="sort" class="gallery-sort reference-angle-selector"
-                                :options="[{ value: '_all', label: '全部视角' }, ...referenceViewOptions]" />
-          </div>
-        </template>
-        <div v-else-if="library === 'costume'" class="reference-select-pair">
-          <UiSelect v-model="source" size="sm" appearance="filter" :options="sourceOptions" label="服装来源" class="reference-select" />
-          <UiSelect :model-value="outfitTag" size="sm" appearance="filter" :options="outfitTagOptions" label="单品与颜色标签"
+          <UiSelect v-else-if="library === 'costume'" :model-value="outfitTag" size="sm" appearance="filter" :options="outfitTagOptions" label="单品与颜色标签"
                     class="reference-select" @update:model-value="setFacet(['garment', 'color'], $event)" />
+          <UiSelect v-else :model-value="selected('hairstyle')" size="sm" appearance="filter" :options="hairstyleOptions" label="发型"
+                    class="reference-select" @update:model-value="setFacet(['hairstyle'], $event)" />
         </div>
-        <UiSelect v-else :model-value="selected('hairstyle')" size="sm" appearance="filter" :options="hairstyleOptions" label="发型"
-                  class="reference-select" @update:model-value="setFacet(['hairstyle'], $event)" />
+        <div v-if="library === 'pose'" class="reference-chips">
+          <UiSegmentedControl v-model="view" label="镜头视角" appearance="sort" class="gallery-sort reference-angle-selector"
+                              :options="[{ value: '_all', label: '全部视角' }, ...referenceViewOptions]" />
+        </div>
         <UiButton v-if="hasFilters || search" type="button" size="sm" variant="ghost" @click="reset"><RotateCcw aria-hidden="true" /> 重置</UiButton>
         <UiButton :to="{ path: '/favorites', query: { tab: library } }" size="sm" variant="outline" class="ms-auto gap-1.5">
           <Bookmark class="size-3.5" aria-hidden="true" />
@@ -247,7 +243,7 @@ async function loadMore() {
         <template #actions>
           <div v-if="library === 'pose'" class="reference-nav-actions">
             <UiSegmentedControl v-model="variant" label="姿势图像类型" class="reference-variant-selector"
-                                :options="[{ value: 'mannequin', label: '素体白模' }, { value: 'depth', label: '深度图' }]" />
+                                :options="[{ value: '_all', label: '全部图像' }, ...referenceVariantOptions]" />
             <UiSegmentedControl v-model="displayMode" label="展示方式" appearance="sort" class="gallery-sort"
                                 :options="[{ value: 'group', label: '分组' }, { value: 'single', label: '单张' }]" />
           </div>

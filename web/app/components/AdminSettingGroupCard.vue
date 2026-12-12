@@ -139,8 +139,8 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
             <span v-if="item.updatedAt" class="tabular-nums">
               更新于 {{ formatAdminTime(item.updatedAt) }}{{ item.updatedBy ? ` · ${item.updatedBy}` : '' }}
             </span>
-            <button v-if="differsFromDefault(item)" type="button" class="ops-link" :disabled="busy"
-                    @click="emit('update:value', item.key, item.defaultValue)">恢复默认</button>
+            <UiButton unstyled v-if="differsFromDefault(item)" type="button" class="ops-link" :disabled="busy"
+                    @click="emit('update:value', item.key, item.defaultValue)">恢复默认</UiButton>
           </div>
         </div>
         <div class="flex min-w-0 items-center gap-2">
@@ -176,8 +176,7 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
                         @click="beginReplaceSecret(item)">
                 更换密钥
               </UiButton>
-              <UiButton type="button" variant="ghost" size="sm" :disabled="busy"
-                        class="text-muted-foreground hover:text-destructive"
+              <UiButton type="button" variant="destructive-outline" size="sm" :disabled="busy"
                         @click="emit('update:value', item.key, '')">
                 清空
               </UiButton>
@@ -193,16 +192,16 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
                          :model-value="currentValue(item)"
                          class="w-full pr-9 font-mono text-sm"
                          @update:model-value="emit('update:value', item.key, String($event))" />
-                <button type="button"
+                <UiButton variant="ghost" size="icon" type="button"
                         class="absolute right-2 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
                         :aria-label="revealedSecrets[item.key] ? '隐藏密钥' : '显示密钥'"
                         :disabled="busy"
                         @click="revealedSecrets[item.key] = !revealedSecrets[item.key]">
                   <EyeOff v-if="revealedSecrets[item.key]" class="size-3.5" aria-hidden="true" />
                   <Eye v-else class="size-3.5" aria-hidden="true" />
-                </button>
+                </UiButton>
               </div>
-              <UiButton v-if="item.value" type="button" variant="ghost" size="sm" :disabled="busy"
+              <UiButton v-if="item.value" type="button" variant="outline" size="sm" :disabled="busy"
                         @click="cancelReplaceSecret(item)">
                 取消
               </UiButton>
@@ -217,7 +216,7 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
       <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
     </form>
     <template #footer>
-      <UiButton type="button" variant="ghost" class="me-auto" :disabled="busy || !hasNonDefault"
+      <UiButton type="button" variant="outline" class="me-auto" :disabled="busy || !hasNonDefault"
                 @click="emit('reset-defaults', group.key)"><RotateCcw aria-hidden="true" /> 恢复默认</UiButton>
       <UiButton type="button" variant="outline" :disabled="busy" @click="emit('close', false)">取消</UiButton>
       <UiButton v-if="dirtyItems.length && !hasSecret" type="button" variant="outline" :disabled="busy" @click="emit('close', true)">保留草稿</UiButton>

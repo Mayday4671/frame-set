@@ -108,11 +108,13 @@ class CatalogController {
     }
 
     /**
-     * 获取公开图库可用的全量筛选项（分类、模型、标签及作品计数），附加短时公共缓存头降低重复聚合开销。
+     * 默认保留全量契约。图库首屏只取热门标签和链接中选中的标签。
      */
     @GetMapping("/facets")
-    ResponseEntity<Facets> facets() {
-        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets());
+    ResponseEntity<Facets> facets(
+            @RequestParam(defaultValue = "false") boolean compact,
+            @RequestParam(defaultValue = "") @Size(max = 20) List<@Size(max = 80) String> tag) {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.facets(compact, facets(tag)));
     }
 
     /**
@@ -135,8 +137,8 @@ class CatalogController {
      * 获取公开可用标签列表及关联案例数。
      */
     @GetMapping("/tags")
-    ResponseEntity<List<TagFacet>> tags() {
-        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.tags());
+    ResponseEntity<List<TagFacet>> tags(@RequestParam(defaultValue = "1") @Min(1) int minCases) {
+        return ResponseEntity.ok().cacheControl(PUBLIC_FACETS_CACHE).body(catalog.tags(minCases));
     }
 
     /**

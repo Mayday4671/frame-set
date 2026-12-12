@@ -11,13 +11,10 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 interface AdminDictionaryMapper {
 
-    List<AdminDictionaries.Option> listCategories();
+    Summary summary(@Param("section") String section);
 
-    List<AdminDictionaries.Option> listSources();
-
-    List<AdminDictionaries.Option> listModels();
-
-    List<AdminDictionaries.Option> listTags();
+    List<AdminDictionaries.Option> options(@Param("section") String section, @Param("limit") Integer limit,
+                                          @Param("offset") long offset);
 
     List<AdminCases.Dictionary> searchCaseTags(@Param("query") String query);
 
@@ -34,6 +31,8 @@ interface AdminDictionaryMapper {
     SourceLock findSourceForShare(@Param("slug") String slug);
 
     String findEditableSourceForShare(@Param("slug") String slug);
+
+    record Summary(long total, int maxSortOrder) {}
 
     record CategoryLock(long id, boolean enabled) {}
 

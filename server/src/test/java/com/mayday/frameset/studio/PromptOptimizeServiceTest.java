@@ -96,6 +96,27 @@ class PromptOptimizeServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void explainsRegionRestrictionWithoutExposingUpstreamMetadata() throws Exception {
+        var settings = mock(SystemSettings.class);
+        when(settings.promptOptimizeConfig()).thenReturn(
+                new SystemSettings.PromptOptimizeConfig(true, "openrouter", "openai_chat", "https://1.1.1.1/v1", "model", "sk-test"));
+        var client = mock(HttpClient.class);
+        HttpResponse<String> refused = mock(HttpResponse.class);
+        when(refused.statusCode()).thenReturn(403);
+        when(refused.body()).thenReturn("""
+                {"error":{"message":"Provider returned error","metadata":{"raw":"This model is not available in your region. Request ID abc"}}}
+                """);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(refused);
+        var service = new PromptOptimizeService(settings, objectMapper, client);
+        var request = new PromptOptimizeService.OptimizeRequest("草稿", "摄影", "自然", List.of());
+        assertThatThrownBy(() -> service.optimize(request))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex ->
+                        assertThat(ex.getReason()).isEqualTo("当前地区无法使用所选的提示词优化模型。"));
+        verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void fallsBackToTextOnlyWhenUpstreamRejectsVisionPayload() throws Exception {
         var settings = mock(SystemSettings.class);
         when(settings.promptOptimizeConfig()).thenReturn(

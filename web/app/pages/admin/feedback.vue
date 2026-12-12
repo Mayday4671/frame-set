@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, MessageSquare, RotateCcw, Search } from '@lucide/vue'
+import { Check, MessageSquare, RotateCcw } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import '~/assets/css/admin-ops.css'
@@ -44,15 +44,14 @@ const statusOptions = [
   { value: 'RESOLVED', label: '已解决' },
 ] as const
 const statusLabels = { OPEN: '待处理', RESOLVED: '已解决' }
-const pageSizes = [10, 20]
 const autoPageSize = ref(true)
 const search = ref('')
 const query = ref({ page: 1, pageSize: 10, status: 'ALL', q: '' })
-const updateSearch = useDebounceFn((value: string) => {
-  const q = value.trim()
+function applySearch() {
+  const q = search.value.trim()
   if (q !== query.value.q) query.value = { ...query.value, page: 1, q }
-}, 180)
-watch(search, updateSearch)
+}
+watch(search, useDebounceFn(applySearch, 180))
 
 /** 重置反馈状态与搜索关键词筛选 */
 function clearFilters() {
@@ -109,18 +108,16 @@ async function resolve() {
     <h1 class="sr-only">问题反馈</h1>
     <div class="ops-toolbar">
       <div class="ops-tabs" role="group" aria-label="反馈状态">
-        <button v-for="option in statusOptions" :key="option.value" type="button"
+        <UiButton unstyled v-for="option in statusOptions" :key="option.value" type="button"
                 :aria-pressed="query.status === option.value"
                 @click="query = { ...query, page: 1, status: option.value }">
           {{ option.label }} <span v-if="counts[option.value] !== undefined">{{ counts[option.value] }}</span>
-        </button>
+        </UiButton>
       </div>
-      <div class="admin-search-field">
-        <Search :size="14" aria-hidden="true" />
-        <UiSearchInput v-model="search" maxlength="200" class="flex-1" aria-label="搜索反馈"
-                       placeholder="搜索编号、案例或反馈内容…" :has-applied-query="!!query.q" />
-      </div>
-      <UiButton type="button" variant="ghost" size="sm" :disabled="!search && !query.q && query.status === 'ALL'"
+      <InspiraHaloSearch v-model="search" appearance="toolbar" class="admin-search-field" label="搜索反馈"
+                         :maxlength="200" placeholder="搜索编号、案例或反馈内容…" :has-applied-query="!!query.q"
+                         @submit="applySearch" @clear="applySearch" />
+      <UiButton type="button" variant="outline" size="sm" :disabled="!search && !query.q && query.status === 'ALL'"
                 @click="clearFilters"><RotateCcw aria-hidden="true" /> 清空筛选</UiButton>
     </div>
 
@@ -130,7 +127,7 @@ async function resolve() {
         <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
       <AdminLoading v-else-if="!data" label="正在加载反馈" :columns="7" />
-      <UiTable v-else-if="data?.items.length" :class="autoPageSize && data.items.length === data.pageSize ? 'ops-fill' : ''" label="反馈列表">
+      <UiTable v-else-if="data?.items.length" :class="autoPageSize && data.items.length === data.pageSize ? 'table-fill' : ''" label="反馈列表">
         <template #header>
           <tr>
             <th scope="col">编号</th>
@@ -153,16 +150,16 @@ async function resolve() {
           <td><span class="ops-chip" :data-status="item.status === 'OPEN' ? 'pending' : 'success'">{{ statusLabels[item.status] }}</span></td>
           <td><time :datetime="item.createdAt" class="tabular-nums text-muted-foreground">{{ formatAdminTime(item.createdAt) }}</time></td>
           <td>
-            <button type="button" class="ops-link" :disabled="busy || status === 'pending'"
+            <UiButton unstyled type="button" class="ops-link" :disabled="busy || status === 'pending'"
                     :aria-label="`${item.status === 'OPEN' ? '处理' : '查看'}反馈 #${item.id}`" @click.stop="viewFeedback(item)">
               {{ item.status === 'OPEN' ? '处理' : '查看' }}
-            </button>
+            </UiButton>
           </td>
         </tr>
       </UiTable>
       <AdminEmptyState v-else :icon="MessageSquare"
                        :title="query.q ? '没有匹配的反馈' : query.status === 'OPEN' ? '暂无待处理反馈' : query.status === 'RESOLVED' ? '暂无已解决反馈' : '暂无问题反馈'" />
-      <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :page-sizes="pageSizes"
+      <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :max-page-size="50"
                     :total="data.total" :busy="status === 'pending' || busy" :auto-fit="autoPageSize" fill-rows @page="query.page = $event"
                     @page-size="autoPageSize = false; query = { ...query, page: 1, pageSize: $event }"
                     @auto-size="autoPageSize = true; query = { ...query, page: 1, pageSize: $event }" />

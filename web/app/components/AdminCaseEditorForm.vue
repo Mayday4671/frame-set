@@ -11,9 +11,10 @@ const props = defineProps<{
   requireRights?: boolean
   allowBlankOriginal?: boolean
   promptOnly?: boolean
+  inline?: boolean
 }>()
 const activeImage = defineModel<string>('image', { required: true })
-const emit = defineEmits<{ save: [] }>()
+const emit = defineEmits<{ save: []; size: [width: number, height: number] }>()
 const { add: notify } = useToastManager()
 const activeTab = ref('basic')
 const activeIndex = computed(() => props.imageTabs.findIndex(item => item.key === activeImage.value))
@@ -55,23 +56,19 @@ async function validate(event: Event) {
 </script>
 
 <template>
-  <form :id="formId" class="admin-case-editor-form" :aria-label="title" novalidate @submit.prevent="validate">
-    <div v-if="!promptOnly" class="admin-editor-preview">
-      <div class="admin-editor-stage">
-        <img v-if="preview" :src="preview" :alt="values.title || '图片预览'" referrerpolicy="no-referrer">
-        <slot v-else name="empty-preview">
-          <UiButton type="button" variant="outline" @click="activeTab = 'images'">检查图片链接</UiButton>
-        </slot>
-      </div>
-      <div class="admin-editor-preview-caption">
-        <strong>图片预览</strong>
-        <span>第 {{ activeIndex + 1 }} 张 / 共 {{ imageTabs.length }} 张</span>
-      </div>
-      <AdminCaseImageTabList v-model="activeImage" :items="imageTabs">
+  <form :id="formId" class="admin-case-editor-form" :class="{ 'admin-media-split': !inline }" :aria-label="title" novalidate @submit.prevent="validate">
+    <div v-if="!promptOnly && !inline" class="admin-editor-stage admin-media-art">
+      <ReferenceImageViewer v-if="preview" :src="preview" :alt="values.title || '图片预览'" plain
+                            @size="(width, height) => emit('size', width, height)" />
+      <slot v-else name="empty-preview">
+        <UiButton type="button" variant="outline" @click="activeTab = 'images'">检查图片链接</UiButton>
+      </slot>
+    </div>
+    <TabsRoot class="admin-editor-fields" :class="{ 'admin-media-fields': !inline }" :model-value="activeTab" @update:model-value="activeTab = String($event)">
+      <AdminCaseImageTabList v-if="!promptOnly && (imageTabs.length > 1 || $slots['image-actions'])"
+                             v-model="activeImage" :items="imageTabs">
         <slot name="image-actions" />
       </AdminCaseImageTabList>
-    </div>
-    <TabsRoot class="admin-editor-fields" :model-value="activeTab" @update:model-value="activeTab = String($event)">
       <div class="admin-case-editor-header">
         <TabsList aria-label="案例编辑分区" class="admin-case-editor-tabs">
           <TabsTrigger v-for="tab in tabs" :key="tab.value" :value="tab.value" type="button" class="admin-case-editor-tab">

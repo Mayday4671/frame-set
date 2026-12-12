@@ -12,7 +12,7 @@ const floating = computed(() => {
   }
   return hash < 0
 })
-const floatingProps = { rotateDepth: 5, translateDepth: 5, hoverLift: 7, hoverScale: 1.012, glareOpacity: 0.18 }
+const floatingProps = { rotateDepth: 5, translateDepth: 5, hoverLift: 7, hoverScale: 1.012, glareOpacity: 0 }
 const glowColors = ['#A07CFE', '#FE8FB5', '#FFBE7B']
 </script>
 

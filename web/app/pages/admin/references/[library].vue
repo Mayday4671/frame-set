@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Search, Trash2, UploadCloud } from '@lucide/vue'
+import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceDictionaryOption, ReferenceImportResult, ReferenceInput, ReferenceItem, ReferenceLibrary } from '~/types/reference'
@@ -28,9 +28,11 @@ const search = ref('')
 const q = ref('')
 const page = ref(1)
 const gallery = ref(true)
-const gallerySize = ref(4)
+const fittedGallerySize = ref(16)
+const manualGallerySize = ref<number>()
+const gallerySizes = computed(() => [...new Set([fittedGallerySize.value, 24, 48])])
 const tableSize = ref(15)
-const pageSize = computed(() => gallery.value ? gallerySize.value : tableSize.value)
+const pageSize = computed(() => gallery.value ? manualGallerySize.value ?? fittedGallerySize.value : tableSize.value)
 const detail = shallowRef<ReferenceItem>()
 const galleryList = useTemplateRef<HTMLElement>('gallery-list')
 const autoPageSize = ref(true)
@@ -47,22 +49,34 @@ const selected = computed(() => rows.value.filter(item => checked.has(item.id)))
 const allChecked = computed(() => selected.value.length === 0 ? false : selected.value.length === rows.value.length ? true : 'indeterminate')
 const canPublish = computed(() => selected.value.filter(item => !item.published))
 const canWithdraw = computed(() => selected.value.filter(item => item.published))
-watch([filters, pageSize], () => { page.value = 1 })
+const rowHeight = useAdminGalleryFit(galleryList, {
+  paused: () => !!checked.size,
+  minHeight: () => 215,
+  maxRows: 4,
+  onFit(size) {
+    if (size === fittedGallerySize.value) return
+    if (!manualGallerySize.value) page.value = Math.floor((page.value - 1) * fittedGallerySize.value / size) + 1
+    fittedGallerySize.value = size
+  },
+})
+watch([filters, gallery, manualGallerySize, tableSize], () => { page.value = 1 })
 watch([filters, page, pageSize], () => checked.clear())
 watch([page, pageSize, filters], () => galleryList.value?.scrollTo(0, 0))
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 const draft = ref<ReferenceInput>()
 const editingId = ref<number>()
+const editingImage = ref(0)
 const editError = ref('')
 const deleteTargets = ref<ReferenceItem[]>([])
 const busy = ref(false)
 const { download, exporting } = useAdminExport()
 const listBusy = computed(() => busy.value || status.value === 'pending')
 const problem = ref('')
+const maxImportItems = 1000
+const maxImportMiB = 24
 const importOpen = ref(false)
-const importFile = useTemplateRef<HTMLInputElement>('import-file')
-const fileName = ref('')
+const importFiles = shallowRef<File[]>([])
 const manifest = ref<{ version: number; publish?: boolean; items: unknown[] }>()
 const publishOnImport = ref(false)
 const importError = ref('')
@@ -109,6 +123,7 @@ function exportReferences(items?: ReferenceItem[]) {
 /** 初始化新增参考素材草稿并打开编辑弹窗 */
 function create() {
   editingId.value = undefined
+  editingImage.value = 0
   editError.value = ''
   draft.value = {
     library,
@@ -118,9 +133,10 @@ function create() {
 }
 
 /** 深拷贝待编辑参考素材并打开编辑弹窗 */
-function edit(item: ReferenceItem) {
+function edit(item: ReferenceItem, index = 0) {
   detail.value = undefined
   editingId.value = item.id
+  editingImage.value = index
   editError.value = ''
   const { id, published, ...input } = JSON.parse(JSON.stringify(item)) as ReferenceItem
   draft.value = input
@@ -182,32 +198,36 @@ async function remove() {
 
 /** 重置导入表单状态并打开 JSON 导入弹窗 */
 function showImport() {
-  fileName.value = ''
-  manifest.value = undefined
-  publishOnImport.value = false
-  importError.value = ''
+  resetImportSelection()
   importOpen.value = true
 }
 
-/** 读取并校验用户选择的 v1 参考素材 JSON 文件（单批限 24 MiB、1–200 条） */
-async function readFile(event: Event) {
-  const control = event.target as HTMLInputElement
-  const file = control.files?.[0]
-  if (!file) return
+function resetImportSelection(files: File[] = [], error = '') {
+  importFiles.value = files
   manifest.value = undefined
-  importError.value = ''
-  fileName.value = file.name
+  publishOnImport.value = false
+  importError.value = error
+}
+
+/** 点击选择和拖入文件共用同一套清单校验 */
+async function readImportFile(files: File[]) {
+  const [file] = files
+  if (!file) return
+  resetImportSelection(files)
   try {
-    if (file.size > 24 * 1024 * 1024) throw new Error('文件超过 24 MiB，请拆成多个批次。')
-    const payload = JSON.parse((await file.text()).replace(/^\uFEFF/, ''))
-    if (control.files?.[0] !== file) return
-    if (payload?.version !== 1 || !Array.isArray(payload.items) || payload.items.length < 1 || payload.items.length > 200) {
-      throw new Error('请选择 v1 格式的 JSON 文件，每批应包含 1–200 条素材。')
+    if (file.size > maxImportMiB * 1024 * 1024) throw new Error(`文件超过 ${maxImportMiB} MiB，请拆成多个批次。`)
+    const contents = await file.text()
+    if (importFiles.value !== files || !importOpen.value) return
+    const payload = JSON.parse(contents.replace(/^\uFEFF/, ''))
+    if (payload?.version !== 1 || !Array.isArray(payload.items) || payload.items.length < 1 || payload.items.length > maxImportItems) {
+      throw new Error(`请选择 v1 格式的 JSON 文件，每批应包含 1–${maxImportItems} 条素材。`)
     }
     manifest.value = payload
     publishOnImport.value = payload.publish === true
   } catch (error) {
-    if (control.files?.[0] === file) importError.value = error instanceof SyntaxError ? 'JSON 格式有误。' : (error as Error).message
+    if (importFiles.value === files && importOpen.value) {
+      importError.value = error instanceof SyntaxError ? 'JSON 格式有误。' : (error as Error).message
+    }
   }
 }
 
@@ -234,30 +254,30 @@ async function ingest() {
   <div class="admin-page-stack admin-table-page">
     <h1 class="sr-only">{{ libraryName }}</h1>
     <div class="admin-filterbar reference-filters">
-      <form class="flex flex-wrap items-center gap-2" role="search" @submit.prevent="q = search.trim()">
-        <UiSearchInput v-model="search" appearance="field" maxlength="120" class="w-72 max-w-full" aria-label="搜索参考素材"
-                       placeholder="搜索标题、来源或编号" :has-applied-query="!!q" @clear="q = ''" />
+      <div class="reference-filter-controls flex min-w-0 flex-wrap items-center gap-3">
+        <InspiraHaloSearch v-model="search" appearance="toolbar" class="admin-search-field" label="搜索参考素材"
+                           :maxlength="120" placeholder="搜索标题、来源或编号" :has-applied-query="!!q"
+                           @submit="q = search.trim()" @clear="q = ''" />
         <UiSelect v-model="publication" label="发布状态筛选" size="sm" class="min-w-32"
                   :options="[{ value: '_all', label: '全部发布状态' }, { value: 'true', label: '已发布' }, { value: 'false', label: '未发布' }]" />
         <UiButton v-if="dictionaryError" type="button" size="sm" variant="outline" @click="retryDictionary()">
           重新加载{{ group.label }}筛选
         </UiButton>
         <UiSelect v-else v-model="facet" :label="group.label + '筛选'" :options="facetOptions" size="sm" class="w-32" lazy-options />
-        <UiButton type="submit" variant="outline" size="sm"><Search aria-hidden="true" /> 搜索</UiButton>
-        <UiButton type="button" variant="ghost" size="sm" :disabled="!hasFilters" @click="clearFilters">
+        <UiButton type="button" variant="outline" size="sm" :disabled="!hasFilters" @click="clearFilters">
           <RotateCcw aria-hidden="true" /> 清空筛选
         </UiButton>
-      </form>
+      </div>
       <div class="admin-actions">
         <div class="admin-segments" role="group" aria-label="素材展示方式">
-          <button type="button" :aria-pressed="gallery" aria-label="画廊视图" title="画廊视图" @click="gallery = true">
+          <UiButton unstyled type="button" :aria-pressed="gallery" aria-label="画廊视图" title="画廊视图" @click="gallery = true">
             <LayoutGrid class="size-4" aria-hidden="true" />
-          </button>
-          <button type="button" :aria-pressed="!gallery" aria-label="表格视图" title="表格视图" @click="gallery = false">
+          </UiButton>
+          <UiButton unstyled type="button" :aria-pressed="!gallery" aria-label="表格视图" title="表格视图" @click="gallery = false">
             <List class="size-4" aria-hidden="true" />
-          </button>
+          </UiButton>
         </div>
-        <UiButton type="button" variant="ghost" size="sm" :disabled="listBusy || exporting || !data?.total" @click="exportReferences()">
+        <UiButton type="button" variant="outline" size="sm" :disabled="listBusy || exporting || !data?.total" @click="exportReferences()">
           <Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出筛选结果' }}
         </UiButton>
         <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="showImport"><UploadCloud aria-hidden="true" /> 导入 JSON</UiButton>
@@ -287,37 +307,44 @@ async function ingest() {
                     @click="confirmDelete(selected)"><Trash2 aria-hidden="true" /> 删除所选</UiButton>
           <UiButton type="button" variant="outline" size="sm" :disabled="listBusy || exporting || !selected.length"
                     @click="exportReferences(selected)"><Download aria-hidden="true" /> 导出所选</UiButton>
-          <UiButton type="button" variant="ghost" size="sm" :disabled="listBusy || !selected.length" @click="checkPage(false)">取消选择</UiButton>
+          <UiButton type="button" variant="outline" size="sm" :disabled="listBusy || !selected.length" @click="checkPage(false)">取消选择</UiButton>
         </div>
-        <ul v-if="gallery" ref="gallery-list" class="admin-reference-grid" :aria-label="libraryName + '素材画廊'">
-          <li v-for="(item, index) in data.items" :key="item.id" class="reference-tile">
-            <div class="reference-cover" :class="{ selected: checked.has(item.id) }">
+        <ul v-if="gallery" ref="gallery-list" class="admin-reference-grid" :aria-label="libraryName + '素材画廊'"
+            :style="{ '--row-height': rowHeight ? rowHeight + 'px' : undefined }">
+          <UiCard v-for="(item, index) in data.items" :key="item.id" as="li" class="reference-tile admin-media-card border-0"
+                  :data-selected="checked.has(item.id)">
+            <AdminMediaGlow />
+            <div class="reference-cover" :data-library="library" :data-source="item.source.key">
               <button type="button" class="block size-full" :aria-label="'查看 ' + item.title" @click="detail = item">
-                <img v-if="item.images[0]" :src="item.images[0].thumbnailUrl || item.images[0].url"
-                     :alt="item.images[0].alt || item.title" :loading="index < 4 ? 'eager' : 'lazy'" referrerpolicy="no-referrer">
-                <span v-else class="text-muted-foreground">暂无图片</span>
+                <!-- 姿势图需要保留头脚，用同一缩略图延伸底色，前景保持清晰。 -->
+                <ReferencePicture v-if="library === 'pose'" :image="item.images[0]" thumbnail alt="" aria-hidden="true"
+                                  loading="lazy" class="pointer-events-none absolute inset-0 size-full scale-125 object-cover blur-xl" />
+                <ReferencePicture :image="item.images[0]" thumbnail :alt="item.images[0]?.alt || item.title"
+                                  :loading="index < fittedGallerySize ? 'eager' : 'lazy'" class="reference-thumbnail relative size-full">
+                  暂无图片
+                </ReferencePicture>
               </button>
               <ShadcnCheckbox class="reference-check" :model-value="checked.has(item.id)" :disabled="listBusy"
                               :aria-label="'选择 ' + item.title" @update:model-value="checkRow(item.id, $event)" />
             </div>
-            <div class="flex items-center gap-2">
+            <div class="reference-heading">
               <button type="button" class="mr-auto truncate text-left font-semibold hover:text-primary" :title="item.title"
                       @click="detail = item">{{ item.title }}</button>
               <UiBadge v-if="item.sensitive" variant="warning">敏感</UiBadge>
-              <UiBadge :variant="item.published ? 'success' : 'outline'">{{ item.published ? '已发布' : '未发布' }}</UiBadge>
             </div>
             <div class="reference-caption">
               <span class="truncate">{{ item.facets.map(tag => tag.label).join(' · ') || item.source.name }}</span>
-              <span class="shrink-0">{{ item.images.length }} 张图片</span>
+              <span class="mr-auto shrink-0">· {{ item.images.length }}张</span>
+              <UiBadge :variant="item.published ? 'success' : 'outline'">{{ item.published ? '已发布' : '未发布' }}</UiBadge>
             </div>
             <div class="reference-tile-footer">
-              <span class="mr-auto truncate text-muted-foreground" :title="item.externalId">{{ item.externalId }}</span>
-              <button type="button" @click="detail = item">详情</button>
-              <button type="button" :disabled="listBusy" @click="edit(item)">编辑</button>
+              <span class="mr-auto truncate text-left text-muted-foreground" dir="rtl" :title="item.externalId"><bdi dir="ltr">{{ item.externalId }}</bdi></span>
+              <UiButton unstyled type="button" @click="detail = item">详情</UiButton>
+              <UiButton unstyled type="button" :disabled="listBusy" @click="edit(item)">编辑</UiButton>
             </div>
-          </li>
+          </UiCard>
         </ul>
-        <UiTable v-else :label="libraryName + '素材列表'">
+        <UiTable v-else :label="libraryName + '素材列表'" :class="autoPageSize && data.items.length === data.pageSize ? 'table-fill' : ''">
           <template #header>
             <ShadcnTableRow>
               <ShadcnTableHead scope="col" class="w-12 text-center">
@@ -340,8 +367,8 @@ async function ingest() {
             </ShadcnTableCell>
             <ShadcnTableCell>
               <button type="button" class="flex max-w-[24rem] items-center gap-2 text-left hover:text-primary" :disabled="listBusy" @click="detail = item">
-                <img v-if="item.images[0]" :src="item.images[0].thumbnailUrl || item.images[0].url" alt=""
-                     class="size-9 shrink-0 rounded-md bg-muted object-cover" loading="lazy" referrerpolicy="no-referrer">
+                <ReferencePicture :image="item.images[0]" thumbnail alt=""
+                                  class="size-9 shrink-0 rounded-md bg-muted object-cover" loading="lazy" />
                 <span class="min-w-0"><strong class="block truncate">{{ item.title }}</strong><small class="text-muted-foreground">{{ item.externalId }}</small></span>
               </button>
             </ShadcnTableCell>
@@ -362,23 +389,26 @@ async function ingest() {
             </ShadcnTableCell>
           </ShadcnTableRow>
         </UiTable>
-        <UiPagination v-if="gallery" :page="data.page" :page-size="data.pageSize" :total="data.total" :page-sizes="[4, 8, 16]"
-                      :busy="listBusy" label="素材画廊分页" @page="page = $event" @page-size="gallerySize = $event" />
-        <UiPagination v-else :page="data.page" :page-size="data.pageSize" :total="data.total" :page-sizes="[15, 30, 48]"
-                      :auto-fit="autoPageSize" :fit-paused="selected.length > 0" :busy="listBusy" @page="page = $event"
+        <UiPagination v-if="gallery" :page="data.page" :page-size="data.pageSize" :total="data.total" :page-sizes="gallerySizes"
+                      :busy="listBusy" label="素材画廊分页" @page="page = $event"
+                      @page-size="manualGallerySize = $event === fittedGallerySize ? undefined : $event" />
+        <UiPagination v-else :page="data.page" :page-size="data.pageSize" :total="data.total"
+                      :auto-fit="autoPageSize" fill-rows :fit-paused="selected.length > 0" :busy="listBusy" @page="page = $event"
                       @page-size="autoPageSize = false; tableSize = $event" @auto-size="autoPageSize = true; tableSize = $event" />
       </template>
     </UiCard>
     <AdminReferenceDetail v-if="detail" :item="detail" @edit="edit" @close="detail = undefined" />
     <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy" :error="editError"
-                          @save="save" @close="draft = undefined" />
-    <UiDialog :open="importOpen" title="导入参考素材" panel-class="max-w-xl" description="上传 v1 格式的 JSON，每批最多 200 条，文件不超过 24 MiB。素材按文件中的图库字段归类。导出的 ZIP 可解压后逐个上传。"
+                          :initial-image="editingImage" @save="save" @close="draft = undefined" />
+    <UiDialog :open="importOpen" title="导入参考素材" panel-class="max-w-xl"
+              :description="`上传 v1 格式的 JSON，每批最多 ${maxImportItems} 条。素材按文件中的图库字段归类。导出的 ZIP 可解压后逐个上传。`"
+              body-class="[scrollbar-width:none] overscroll-contain"
               :close-on-outside="false" :close-on-esc="!busy" @update:open="value => { if (!busy) importOpen = value }">
-      <div class="admin-stack mt-4">
-        <input ref="import-file" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-label="参考素材 JSON 文件"
-               :disabled="busy" @change="readFile">
-        <UiButton type="button" variant="outline" class="w-full border-dashed py-10" :disabled="busy" @click="importFile?.click()"><UploadCloud aria-hidden="true" /> 选择 JSON 文件</UiButton>
-        <p v-if="fileName" class="break-all text-sm text-muted-foreground">{{ fileName }}{{ manifest ? ' · ' + manifest.items.length + ' 条' : '' }}</p>
+      <div class="admin-stack mt-4 pb-1">
+        <InspiraFileUpload id="reference-import-file" :model-value="importFiles" title="选择或拖入 JSON 文件"
+                           :description="`UTF-8 JSON，最大 ${maxImportMiB} MiB`" accept=".json" required :disabled="busy"
+                           @update:model-value="readImportFile" @invalid="resetImportSelection([], $event)" />
+        <p v-if="manifest" role="status" class="text-sm text-muted-foreground">已读取 {{ manifest.items.length }} 条素材</p>
         <div class="admin-check">
           <ShadcnCheckbox id="reference-import-publish" :model-value="publishOnImport" :disabled="busy"
                           @update:model-value="publishOnImport = $event === true" />
@@ -406,47 +436,82 @@ async function ingest() {
 
 <style scoped>
 .reference-filters { border: 0; padding: 0; }
-.reference-filters > form { gap: 12px; }
-.reference-filters > .admin-actions { margin-inline-start: auto; }
-.reference-gallery-panel { container-type: inline-size; border: 0; box-shadow: none; }
+.reference-filter-controls { flex: 1 1 40rem; }
+.reference-filter-controls .admin-search-field {
+  flex: 1 1 16rem;
+  max-width: clamp(20rem, 20vw, 26rem);
+}
+.reference-filters > .admin-actions { margin-inline-start: auto; gap: 12px; }
+.reference-filters :deep([data-slot="select-trigger"]),
+.reference-filters .admin-segments {
+  height: var(--admin-control-height);
+  border-radius: 8px;
+  font-size: var(--admin-label);
+}
+.reference-filters .admin-segments { padding: 3px; gap: 3px; }
+.reference-filters .admin-segments button { height: 100%; padding-inline: .8em; }
+.reference-gallery-panel { border: 0; border-radius: 0; box-shadow: none; }
+.reference-gallery-panel :deep(.ui-pagination) { padding-inline: 0; }
 .admin-reference-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 最多 12 列 × 4 行，符合素材接口每页 48 条的上限。 */
+  --tile-width: clamp(10.5rem, 10.5vw, 11.5rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--tile-width), 8%)), 1fr));
+  grid-auto-rows: min(var(--row-height, 300px), 360px);
   align-content: start;
-  gap: var(--admin-gap, 1.25rem);
+  gap: min(.9em, var(--admin-gap));
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding-block: .4rem 1.25rem;
+  overscroll-behavior: contain;
+  margin-block-end: 1em;
 }
-.reference-tile { min-width: 0; }
+.reference-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  font-size: var(--admin-label);
+}
+.reference-tile[data-selected=true] .reference-heading { color: var(--primary); }
 .reference-cover {
   position: relative;
-  aspect-ratio: 4 / 5;
-  width: 100%;
-  max-height: max(16rem, calc(100dvh - 26rem));
-  margin-block-end: 1rem;
-  border-radius: .85rem;
-  background: var(--muted);
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
-.reference-cover img { width: 100%; height: 100%; object-fit: contain; }
-.reference-cover:is(.selected, :focus-within) { outline: solid 2px var(--primary); outline-offset: -2px; }
-.reference-cover .reference-check {
+.reference-cover :deep(img.reference-thumbnail) { object-fit: cover; }
+.reference-cover[data-library="portrait"] :deep(img.reference-thumbnail) { object-position: 55% top; }
+.reference-cover[data-library="pose"] :deep(img.reference-thumbnail) { object-fit: contain; }
+/* 全身立绘有白底和透明底两种，统一衬底，保持头脚完整。 */
+.reference-cover[data-source="ai-niang"] :deep(img.reference-thumbnail) {
+  object-fit: contain;
+  object-position: center;
+  background: #fff;
+}
+.reference-cover :deep(.reference-check) {
   position: absolute;
-  top: .85rem;
-  left: .85rem;
-  width: 1.25rem;
-  height: 1.25rem;
+  top: 8px;
+  left: 8px;
+  width: 18px;
+  height: 18px;
+  border-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
   box-shadow: 0 1px 3px #0002;
 }
-.reference-check:not([data-state=checked]) { background: var(--card); }
-.reference-caption, .reference-tile-footer { display: flex; align-items: center; gap: 1em; font-size: .9em; }
-.reference-caption { margin-block: .6em 1em; color: var(--muted-foreground); }
-.reference-caption > span + span { border-left: 1px solid var(--border); padding-inline-start: 1em; }
-.reference-tile-footer { border-top: 1px solid var(--border); padding-block-start: .5em; }
-.reference-tile-footer button { color: var(--primary); flex: none; padding-block: .4em; }
+.reference-cover :deep(.reference-check[data-state=unchecked]) { background: var(--card); }
+.reference-heading, .reference-caption, .reference-tile-footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: .5em;
+  padding-inline: .625rem;
+}
+.reference-heading { margin-block: .45rem .2rem; }
+.reference-tile :deep(.ui-badge) { flex: none; padding: .1em .35em; }
+.reference-caption, .reference-tile-footer { font-size: var(--admin-small); }
+.reference-caption { gap: .25em; color: var(--muted-foreground); }
+.reference-tile-footer { gap: .75em; padding-block: .1rem .25rem; }
+.reference-tile-footer button { color: var(--primary); flex: none; padding-block: .28em; }
 .reference-tile-footer button:hover { text-decoration: underline; }
-@container (width < 950px) { .admin-reference-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (width < 510px) { .admin-reference-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

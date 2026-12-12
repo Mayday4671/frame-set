@@ -108,9 +108,9 @@ export function useAdminReadCache() {
 /**
  * 带 45 秒短期缓存与主动刷新的后台只读数据加载 Hook。
  */
-export function useAdminRead<T>(path: string, query?: MaybeRefOrGetter<Query>) {
+export function useAdminRead<T>(path: MaybeRefOrGetter<string>, query?: MaybeRefOrGetter<Query>) {
   const cache = useAdminReadCache()
-  const url = computed(() => requestUrl(path, query))
+  const url = computed(() => requestUrl(toValue(path), query))
   const key = computed(() => keyPrefix + url.value)
   const state = useLazyAsyncData(key, (_app, { signal }) => cache.read<T>(url.value, undefined, signal), {
     getCachedData: (key, _app, { cause }) => cause.startsWith('refresh:') ? undefined : cache.cached<T>(key),

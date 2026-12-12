@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, ImageOff, SearchX } from '@lucide/vue'
 import { useIntersectionObserver, useMounted } from '@vueuse/core'
-import type { CatalogCard, CatalogPage, Facets } from '~/types/catalog'
+import type { CatalogCard, CatalogPage, Facets, TagFacet } from '~/types/catalog'
 
 /**
  * 公开图库瀑布流浏览核心组件。
@@ -25,7 +25,9 @@ const pageSize = 12
 const previewSlug = useGalleryPreview()
 
 const [{ data: facets, error: facetsError, refresh: refreshFacets }, firstPage] = await Promise.all([
-  useFetch<Facets>('/api/v1/facets', { key: 'catalog-facets' }),
+  useAsyncData('catalog-facets', (_app, { signal }) => requestFetch<Facets>('/api/v1/facets', {
+    query: { compact: true, tag: filters.value.tags }, signal,
+  })),
   useAsyncData(() => 'catalog:' + filterKey.value, async (_app, { signal }) => {
     const key = filterKey.value
     const page = await requestFetch<CatalogPage>('/api/v1/cases', { query: { ...requestFilters.value, limit: pageSize }, signal })
@@ -51,32 +53,39 @@ const categoryOptions = computed(() => [
 ])
 const modelOptions = computed(() => (facets.value?.models ?? []).map(model => ({ value: model.slug, label: model.name })))
 const selectedTags = computed(() => new Set(filters.value.tags))
-const tagOptions = computed(() => (facets.value?.tags ?? [])
-  .filter(tag => tag.caseCount >= 10 || selectedTags.value.has(tag.slug))
-  .map(tag => ({ value: tag.slug, label: tag.name, caseCount: tag.caseCount })))
+const { data: popularTags, status: tagStatus, execute: fetchTags } = useFetch<TagFacet[]>('/api/v1/tags', {
+  query: { minCases: 10 }, immediate: false, server: false,
+})
+const availableTags = computed(() => {
+  const initial = facets.value?.tags ?? []
+  if (!popularTags.value) return initial
+  return [...popularTags.value, ...initial.filter(tag => tag.caseCount < 10)]
+})
+// 详情或分享链接可以选中不在热门列表中的标签。普通的筛选切换无需重查聚合。
+watch(() => filters.value.tags.join(','), () => {
+  if (filters.value.tags.some(slug => !availableTags.value.some(tag => tag.slug === slug))) void refreshFacets()
+})
 const tagBatchSize = 80
 const tagsExpanded = ref(false)
 const expandedTagLimit = ref(tagBatchSize)
 const tagGroupId = useId()
-const collapsedTagOptions = computed(() => tagOptions.value.filter((tag, index) =>
-  index < 8 || selectedTags.value.has(tag.value)))
-const hasMoreTags = computed(() => collapsedTagOptions.value.length < tagOptions.value.length)
-const visibleTagOptions = computed(() => tagsExpanded.value
-  ? tagOptions.value.filter((tag, index) => index < expandedTagLimit.value || selectedTags.value.has(tag.value))
-  : collapsedTagOptions.value)
-
-watch(tagsExpanded, (expanded, _, onCleanup) => {
-  expandedTagLimit.value = tagBatchSize
-  if (!expanded) return
-  let frame = 0
-  function showNextGroup() {
-    if (expandedTagLimit.value >= tagOptions.value.length) return
-    expandedTagLimit.value += tagBatchSize
-    frame = requestAnimationFrame(showNextGroup)
-  }
-  frame = requestAnimationFrame(showNextGroup)
-  onCleanup(() => cancelAnimationFrame(frame))
+const hasMoreTags = computed(() => availableTags.value.some((tag, index) =>
+  index >= 8 && tag.caseCount >= 10 && (!popularTags.value || !selectedTags.value.has(tag.slug))))
+const visibleTagOptions = computed(() => {
+  const limit = tagsExpanded.value ? expandedTagLimit.value : 8
+  return availableTags.value
+    .filter((tag, index) => (index < limit && tag.caseCount >= 10) || selectedTags.value.has(tag.slug))
+    .map(tag => ({ value: tag.slug, label: tag.name, caseCount: tag.caseCount }))
 })
+
+watch(tagsExpanded, (expanded) => {
+  expandedTagLimit.value = tagBatchSize
+  if (expanded && !popularTags.value && tagStatus.value !== 'pending') void fetchTags()
+})
+const tagSentinel = useTemplateRef<HTMLElement>('tag-sentinel')
+useIntersectionObserver(tagSentinel, ([entry]) => {
+  if (entry?.isIntersecting && tagsExpanded.value) expandedTagLimit.value += tagBatchSize
+}, { rootMargin: '0px 0px 160px 0px' })
 
 const sortOptions = [
   { value: 'latest', label: '最新收录' },
@@ -181,6 +190,13 @@ async function reload() {
         </UiButton>
         <GalleryFacetFilters :id="tagGroupId" :model-value="filters.tags" :options="visibleTagOptions" label="按标签筛选" removable
                              @update:model-value="update({ tags: $event }, route.query)" />
+        <template v-if="tagsExpanded">
+          <span v-if="tagStatus === 'pending'" role="status" class="text-sm text-muted-foreground">正在加载标签…</span>
+          <UiButton v-else-if="tagStatus === 'error'" size="sm" variant="outline" @click="fetchTags()">重试加载标签</UiButton>
+          <div v-else-if="popularTags && expandedTagLimit < popularTags.length" :key="expandedTagLimit" ref="tag-sentinel">
+            <UiButton type="button" size="sm" variant="ghost" @click="expandedTagLimit += tagBatchSize">加载更多标签</UiButton>
+          </div>
+        </template>
       </div>
       <div v-if="hasFilters" class="gallery-filter-summary" :aria-busy="!currentPage && !error">
         <span v-if="displayedResults?.filtered && !error" role="status">

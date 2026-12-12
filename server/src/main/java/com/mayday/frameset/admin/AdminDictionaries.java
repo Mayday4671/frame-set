@@ -48,8 +48,18 @@ class AdminDictionaries {
      */
     @Transactional(readOnly = true)
     Index list() {
-        return new Index(dictionaryMapper.listCategories(), dictionaryMapper.listSources(),
-                dictionaryMapper.listModels(), dictionaryMapper.listTags());
+        return new Index(dictionaryMapper.options("categories", null, 0), dictionaryMapper.options("sources", null, 0),
+                dictionaryMapper.options("models", null, 0), dictionaryMapper.options("tags", null, 0));
+    }
+
+    @Transactional(readOnly = true)
+    Page page(String section, int requestedPage, int pageSize) {
+        Dictionary.forSection(section);
+        var summary = dictionaryMapper.summary(section);
+        int page = AdminPage.clamp(requestedPage, pageSize, summary.total());
+        List<Option> items = summary.total() == 0 ? List.of()
+                : dictionaryMapper.options(section, pageSize, AdminPage.offset(page, pageSize));
+        return new Page(section, items, page, pageSize, summary.total(), summary.maxSortOrder());
     }
 
     /**
@@ -331,6 +341,7 @@ class AdminDictionaries {
     private record Category(long id, boolean enabled) {}
     private record Source(String name, boolean enabled) {}
     record Option(String key, String name, int sortOrder, long caseCount, boolean enabled) {}
+    record Page(String section, List<Option> items, int page, int pageSize, long total, int maxSortOrder) {}
     record Index(List<Option> categories, List<Option> sources, List<Option> models, List<Option> tags) {}
     record Create(@NotBlank @Size(max = 80) @Pattern(regexp = ImportManifest.KEY) String key,
                   @NotBlank @Size(max = 180) String name, @Min(0) @Max(9999) int sortOrder) {}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, CalendarDays, CheckCircle2, FilePenLine, FileText, FolderDown, Images, Plus, UploadCloud } from '@lucide/vue'
+import { Archive, CalendarDays, CheckCircle2, FilePenLine, FileText, FolderDown, ImageOff, Images, Plus, UploadCloud } from '@lucide/vue'
 import type { AdminCaseSummary, AdminImportBatch, AdminPage } from '~/types/admin'
 
 /**
@@ -34,7 +34,7 @@ const imports = useAdminRead<AdminImportBatch[]>('/api/admin/imports')
 const { prefetch } = useAdminReadCache()
 
 const days = useState('admin-workbench-period', () => 14)
-const windows = [7, 14, 30]
+const windows = [7, 14, 30].map(value => ({ value: String(value), label: value + ' 天' }))
 const stats = [
   { key: 'totalCases', label: '图文案例', status: '', icon: Images, tone: 'var(--primary)' },
   { key: 'publishedCases', label: '已上架', status: 'PUBLISHED', icon: CheckCircle2, tone: 'var(--admin-green-fg)' },
@@ -48,6 +48,13 @@ const today = computed(() => new Intl.DateTimeFormat('zh-CN', {
 
 const queue = computed(() => drafts.data.value?.items.slice(0, 4) ?? [])
 const latestCases = computed(() => latest.data.value?.items ?? [])
+const failedCovers = reactive(new Set<number>())
+watch([queue, latestCases], () => failedCovers.clear())
+
+function coverUrl(item: AdminCaseSummary) {
+  return `/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`
+}
+
 const recentBatches = computed(() => imports.data.value?.slice(0, 3) ?? [])
 const series = computed(() => trend.data.value?.slice(-days.value) ?? [])
 const windowTotal = computed(() => series.value.reduce((sum, day) => sum + day.count, 0))
@@ -104,9 +111,8 @@ function casePath(item: AdminCaseSummary) {
         <header>
           <h2>收录趋势</h2>
           <span v-if="trend.data.value" class="period" aria-live="polite">近 {{ days }} 天入库 <b>{{ windowTotal }}</b> 条</span>
-          <div class="admin-segments" role="group" aria-label="收录趋势时间范围">
-            <button v-for="period in windows" :key="period" type="button" :aria-pressed="days === period" @click="days = period">{{ period }} 天</button>
-          </div>
+          <UiSegmentedControl class="trend-period" label="收录趋势时间范围" :options="windows"
+                              :model-value="String(days)" @update:model-value="days = Number($event)" />
         </header>
         <AdminEmptyState v-if="trend.error.value" title="收录趋势加载失败" role="alert">
           <UiButton type="button" variant="outline" @click="trend.refresh()">重试</UiButton>
@@ -130,7 +136,10 @@ function casePath(item: AdminCaseSummary) {
           <li v-for="item in queue" :key="item.id">
             <NuxtLink :to="casePath(item)" class="draft" @pointerenter="prefetch(`/api/admin/cases/${item.id}`)" @focus="prefetch(`/api/admin/cases/${item.id}`)">
               <span v-if="item.promptOnly" class="draft-cover" aria-label="纯提示词"><FileText aria-hidden="true" /></span>
-              <img v-else class="draft-cover" :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="">
+              <img v-else-if="item.mediaPosition !== null && !failedCovers.has(item.id)" class="draft-cover"
+                   @vue:mounted="$event.el?.complete && !$event.el.naturalWidth && failedCovers.add(item.id)"
+                   :src="coverUrl(item)" alt="" @error="failedCovers.add(item.id)">
+              <span v-else class="draft-cover"><ImageOff :aria-label="item.mediaPosition === null ? '暂无封面' : '封面加载失败'" /></span>
               <span class="copy"><b>{{ item.title }}</b><small>{{ item.promptOnly ? '纯提示词' : item.category }}<template v-if="item.modelName"> · {{ item.modelName }}</template></small></span>
             </NuxtLink>
             <UiButton :to="casePath(item)" variant="outline" size="sm" :aria-label="`处理草稿 ${item.title}`">处理</UiButton>
@@ -148,7 +157,13 @@ function casePath(item: AdminCaseSummary) {
       <div v-else-if="latestCases.length" class="previews">
         <NuxtLink v-for="item in latestCases" :key="item.id" :to="casePath(item)" class="copy"
                   @pointerenter="prefetch(`/api/admin/cases/${item.id}`)" @focus="prefetch(`/api/admin/cases/${item.id}`)">
-          <img :src="`/api/admin/cases/${item.id}/media/${item.mediaPosition ?? 1}`" alt="">
+          <div class="preview-cover">
+            <AdminMediaGlow :radius="11" />
+            <img v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" class="absolute inset-0 size-full object-cover object-[center_30%]"
+                 @vue:mounted="$event.el?.complete && !$event.el.naturalWidth && failedCovers.add(item.id)"
+                 :src="coverUrl(item)" alt="" @error="failedCovers.add(item.id)">
+            <ImageOff v-else :aria-label="item.mediaPosition === null ? '暂无封面' : '封面加载失败'" />
+          </div>
           <span class="caption"><b>{{ item.title }}</b><AdminCaseStatus :status="item.status" /></span>
           <small>{{ item.modelName || item.sourceName }}</small>
         </NuxtLink>
@@ -198,35 +213,45 @@ function casePath(item: AdminCaseSummary) {
 .period, .more, .count, .batches { font-size: var(--admin-label); }
 .period, .count, small, .batches time, .batches svg { color: var(--muted-foreground); }
 .period b { color: var(--foreground); }
-.admin-segments, header .more:first-of-type { margin-inline-start: auto; }
-.admin-segments button { font-size: var(--admin-small); padding-inline: .95em; height: calc(var(--admin-control-height) - 6px); }
-.more, .workbench a:hover b, .metrics a:hover strong { color: var(--primary); }
+.trend-period, header .more:first-of-type { margin-inline-start: auto; }
+.trend-period { display: flex; }
+.trend-period :deep(.ui-segmented) { padding: 2px; }
+.trend-period :deep(button[data-state="on"]:hover) { filter: brightness(.92); }
+.trend-period :deep(button) { min-height: 0; font-size: var(--admin-small); padding-inline: .95em; height: calc(var(--admin-control-height) - 6px); }
+.more, .workbench a:is(:hover, :focus-visible) b, .metrics a:hover strong { color: var(--primary); }
 .more:hover { text-decoration: underline; text-underline-offset: .2em; }
 .count { background: var(--muted); padding: .1em .5em; border-radius: 6px; }
 .queue ul { flex: 1; display: grid; grid-template-rows: repeat(4, 1fr); margin-top: .75em; }
 li { min-width: 0; justify-content: space-between; padding-block: .55em; }
 li + li { border-top: 1px solid var(--border); }
 .draft { min-width: 0; flex: 1; gap: 1em; }
-.draft-cover { display: grid; place-items: center; width: clamp(56px,7.2dvh,103px); aspect-ratio: 1.32; flex: none; object-fit: cover; border-radius: 8px; background: var(--muted); color: var(--muted-foreground); }
+.draft-cover, .preview-cover {
+  display: grid;
+  place-items: center;
+  object-fit: cover;
+  object-position: center 30%;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.draft-cover { width: clamp(56px,7.2dvh,103px); aspect-ratio: 1.32; flex: none; border-radius: 8px; }
 .copy { display: grid; min-width: 0; gap: .25em; }
 .copy b, small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 small { font-size: var(--admin-small); }
 .previews { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: var(--admin-gap); margin-top: 1em; }
 .previews > :nth-child(n+6) { display: none; }
-.previews img { width: 100%; height: clamp(116px, 17.3dvh, 280px); object-fit: cover; border-radius: 11px; background: var(--muted); }
-.previews a:hover img { filter: brightness(.95); }
+.preview-cover { position: relative; overflow: hidden; width: 100%; height: clamp(116px, 17.3dvh, 280px); border-radius: 11px; }
 .caption { justify-content: space-between; margin-top: .46em; }
 .batches { padding-top: var(--admin-gap); border-top: 1px solid var(--border); justify-content: space-between; flex-wrap: wrap; }
 .batches div { white-space: nowrap; }
 @container workspace (min-width: 1840px) {
   .previews { grid-template-columns: repeat(6, minmax(0,1fr)); }
   .previews > :nth-child(6) { display: grid; }
-  .previews img { height: clamp(178px, 19dvh, 305px); }
+  .preview-cover { height: clamp(178px, 19dvh, 305px); }
 }
 @media (max-height: 920px) {
   .workbench { gap: 14px; }
   .overview > section { padding-block: 14px; min-height: 340px; }
-  .previews img { height: clamp(105px, 16dvh, 155px); }
+  .preview-cover { height: clamp(105px, 16dvh, 155px); }
   .batches { padding-top: 14px; }
 }
 @container workspace (max-width: 1180px) {
@@ -251,8 +276,8 @@ small { font-size: var(--admin-small); }
   .metrics a:nth-child(3) { border: 0; padding: 0; }
   header, .shortcuts, .batches div { flex-wrap: wrap; }
   .period { display: none; }
-  .admin-segments button { padding-inline: .42em; }
-  .admin-segments { margin: 0; }
+  .trend-period :deep(button) { padding-inline: .42em; }
+  .trend-period { margin: 0; }
   .draft-cover { width: 44px; }
   .overview > section { padding: 14px; }
 }

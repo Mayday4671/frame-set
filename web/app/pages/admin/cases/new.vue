@@ -70,7 +70,10 @@ function blankImage(): ImageInput {
 }
 const images = reactive([blankImage()])
 const activeImageTab = ref('1')
-const imageTabs = computed(() => images.map(image => ({ key: String(image.id), src: previewUrl(image) })))
+const imageTabs = computed(() => images.map(image => ({
+  key: String(image.id), src: previewUrl(image), width: image.width, height: image.height,
+})))
+const preview = useImagePreviewSize(() => imageTabs.value.find(tab => tab.key === activeImageTab.value))
 const readingImage = computed(() => !promptOnly.value && images.some(image => image.reading))
 
 /** 计算图片标签缩略图预览地址（优先本地 Blob，其次已验宽高的远程直链） */
@@ -240,10 +243,11 @@ async function save() {
 
 <template>
   <UiDialog v-if="dialogReady" :open="open" :title="editorTitle"
-            :panel-class="promptOnly ? 'admin-case-dialog admin-case-dialog-editor admin-prompt-dialog' : 'admin-case-dialog admin-case-dialog-editor'"
+            :panel-class="promptOnly ? 'admin-case-dialog admin-case-dialog-editor admin-prompt-dialog' : 'admin-case-dialog admin-case-dialog-editor admin-media-dialog'"
+            :panel-style="preview.style.value"
             :close-on-outside="false" :close-on-esc="!busy" wide @update:open="close">
     <AdminCaseEditorForm ref="editor" :form-id="formId" v-model:image="activeImageTab" :title="editorTitle" :prompt-only="promptOnly"
-                         :values="values" :image-tabs="imageTabs" :categories="categoryOptions" @save="save">
+                         :values="values" :image-tabs="imageTabs" :categories="categoryOptions" @size="preview.measure" @save="save">
       <template #source>
         <div class="admin-field">来源
           <UiSelect v-model="sourceKey" :options="sourceOptions" label="来源" portal-to=".admin-case-dialog-editor" class="w-full" />
@@ -272,7 +276,7 @@ async function save() {
               <UiButton type="button" size="sm" variant="outline" :disabled="image.reading || busy" @click="chooseLocalImage(image.id)">
                 <Upload aria-hidden="true" /> {{ image.file ? '更换本地图片' : '选择本地图片' }}
               </UiButton>
-              <UiButton v-if="image.file" type="button" size="sm" variant="ghost" :disabled="image.reading || busy"
+              <UiButton v-if="image.file" type="button" size="sm" variant="outline" :disabled="image.reading || busy"
                         @click="clearFile(image)">改用链接</UiButton>
               <UiButton v-if="images.length > 1" type="button" variant="destructive-outline" size="sm"
                         :disabled="image.reading || busy" @click="removeImage(index)">移除图片</UiButton>

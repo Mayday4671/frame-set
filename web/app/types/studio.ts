@@ -9,6 +9,8 @@ export interface AdminStudioImageProfile {
 }
 
 export interface StudioGeneratedImage extends GeneratedRoleImage {
+  /** 后台本地成图用于保存和拖拽，避免重新请求临时预览地址。 */
+  file?: Blob
   id: number
   requestId: string
   createdAt: string

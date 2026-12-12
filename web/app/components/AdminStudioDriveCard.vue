@@ -239,7 +239,7 @@ function retry(caseId: number) {
         <template v-if="data.folderId">
           <UiButton variant="outline" type="button" :disabled="busy" @click="selectFolder"><FolderOpen aria-hidden="true" /> 更换文件夹</UiButton>
           <UiButton variant="outline" type="button" :disabled="busy" @click="confirming = 'authorize'">重新授权</UiButton>
-          <UiButton variant="ghost" type="button" :disabled="busy" @click="confirming = 'disconnect'">断开连接</UiButton>
+          <UiButton variant="destructive-outline" type="button" :disabled="busy" @click="confirming = 'disconnect'">断开连接</UiButton>
         </template>
         <UiButton v-else-if="data.choosingFolder" type="button" :disabled="busy" @click="selectFolder">选择云盘文件夹</UiButton>
         <UiButton v-else type="button" :disabled="busy" @click="authorize">连接 Google 云盘</UiButton>

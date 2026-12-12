@@ -50,8 +50,23 @@ export function limitStudioPixels(size: StudioImageSize, min: number, max: numbe
   return { width: round(size.width * scale), height: round(size.height * scale) }
 }
 
+/** 生成历史只渲染小图，避免每个缩略图都解码一张高分辨率原图。 */
+function historyThumbnail(image: HTMLImageElement | HTMLCanvasElement, width: number, height: number) {
+  const canvas = document.createElement('canvas')
+  const scale = Math.min(1, 128 / Math.min(width, height))
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
+  const context = canvas.getContext('2d')
+  if (!context) return
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/webp', .85)
+}
+
+export type StudioImageResult = (GeneratedRoleImage & { thumbnail?: string })
+  | { src: Blob; download: string; thumbnail: string }
+
 /** Normalize the actual preview and downloadable file, preserving proportions with a centered crop. */
-export async function fitStudioImage(result: GeneratedRoleImage, size: StudioImageSize, signal: AbortSignal): Promise<GeneratedRoleImage> {
+export async function fitStudioImage(result: GeneratedRoleImage, size: StudioImageSize, signal: AbortSignal, keepHistory = false): Promise<StudioImageResult> {
   signal.throwIfAborted()
   const image = new Image()
   image.referrerPolicy = 'no-referrer'
@@ -62,7 +77,9 @@ export async function fitStudioImage(result: GeneratedRoleImage, size: StudioIma
     image.src = result.src
     await image.decode()
     signal.throwIfAborted()
-    if (image.naturalWidth === size.width && image.naturalHeight === size.height) return result
+    if (image.naturalWidth === size.width && image.naturalHeight === size.height) {
+      return keepHistory ? { ...result, thumbnail: historyThumbnail(image, size.width, size.height) } : result
+    }
 
     const canvas = document.createElement('canvas')
     canvas.width = size.width
@@ -79,6 +96,11 @@ export async function fitStudioImage(result: GeneratedRoleImage, size: StudioIma
       canvas.toBlob(value => value ? resolve(value) : reject(new Error('无法导出调整后的图片。')), 'image/png')
     })
     signal.throwIfAborted()
+    const download = `帧集-角色图-${size.width}x${size.height}.png`
+    if (keepHistory) {
+      const thumbnail = historyThumbnail(canvas, size.width, size.height)
+      if (thumbnail) return { src: blob, thumbnail, download }
+    }
     const src = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result))
@@ -86,7 +108,7 @@ export async function fitStudioImage(result: GeneratedRoleImage, size: StudioIma
       reader.readAsDataURL(blob)
     })
     signal.throwIfAborted()
-    return { src, download: `帧集-角色图-${size.width}x${size.height}.png` }
+    return { src, download }
   } finally {
     signal.removeEventListener('abort', cancel)
   }

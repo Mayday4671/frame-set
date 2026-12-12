@@ -19,11 +19,12 @@ const variants=cva('inline-flex shrink-0 items-center justify-center gap-2 white
  defaultVariants:{variant:'default',size:'default'}
 })
 type V=VariantProps<typeof variants>
-const props=defineProps<{variant?:V['variant'];size?:V['size'];to?:RouteLocationRaw;class?:HTMLAttributes['class']}>()
-const classes=computed(()=>cn(variants({variant:props.variant,size:props.size}),props.class))
+const props=defineProps<{unstyled?:boolean;variant?:V['variant'];size?:V['size'];to?:RouteLocationRaw;class?:HTMLAttributes['class']}>()
+const classes=computed(()=>props.unstyled ? props.class : cn(variants({variant:props.variant,size:props.size}),props.class))
 </script>
 <template>
   <InspiraRippleButton :as="to ? NuxtLink : 'button'" :to="to" :class="classes"
+                       :data-ui-button="unstyled ? 'plain' : (variant || 'default')"
                        ripple-color="currentColor" :duration="420" unstyled>
     <slot />
   </InspiraRippleButton>

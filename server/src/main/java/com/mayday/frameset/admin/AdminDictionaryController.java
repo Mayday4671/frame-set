@@ -1,6 +1,8 @@
 package com.mayday.frameset.admin;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +25,13 @@ class AdminDictionaryController {
     @GetMapping
     AdminDictionaries.Index list() {
         return dictionaries.list();
+    }
+
+    @GetMapping("/{section}")
+    AdminDictionaries.Page page(@PathVariable String section,
+                                @RequestParam(defaultValue = "1") @Min(1) int page,
+                                @RequestParam(defaultValue = "10") @Min(1) @Max(48) int pageSize) {
+        return dictionaries.page(section, page, pageSize);
     }
 
     /**

@@ -55,7 +55,8 @@ async function submit() {
 </script>
 
 <template>
-  <section class="admin-login" aria-labelledby="admin-login-title">
+  <section class="login-panel admin-login" aria-labelledby="admin-login-title">
+    <InspiraBorderBeam :size="192" :duration="13" :border-width="1.5" color-from="var(--login-beam)" color-to="transparent" />
     <header class="admin-login-heading">
       <h1 id="admin-login-title">管理员登录</h1>
       <p>登录以管理图库与提示词</p>
@@ -69,9 +70,9 @@ async function submit() {
                        @verified="captchaTicket = $event; loginError = ''"
                        @cleared="captchaTicket = ''" />
       <p v-if="loginError" class="admin-error rounded-lg bg-[var(--admin-red-bg)] px-3 py-2 text-sm" role="alert">{{ loginError }}</p>
-      <UiButton type="submit" size="lg" :disabled="submitting">
+      <LoginSubmitButton :busy="submitting">
         {{ submitting ? '正在登录…' : '登录' }}
-      </UiButton>
+      </LoginSubmitButton>
     </form>
   </section>
 </template>

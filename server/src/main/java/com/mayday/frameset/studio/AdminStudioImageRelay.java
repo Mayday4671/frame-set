@@ -3,6 +3,7 @@ package com.mayday.frameset.studio;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ProxySelector;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.URLEncoder;
@@ -12,6 +13,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mayday.frameset.setting.StudioImageSettings;
@@ -29,6 +31,8 @@ import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.util.Timeout;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
@@ -36,6 +40,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class AdminStudioImageRelay {
+    private static final Logger log = LoggerFactory.getLogger(AdminStudioImageRelay.class);
     private static final int MAX_BYTES = 64 * 1024 * 1024;
     private static final int MAX_ERROR_BYTES = 16 * 1024;
     private static final int MAX_ERROR_CHARS = 600;
@@ -56,7 +61,10 @@ class AdminStudioImageRelay {
             .build();
 
     AdminStudioImageRelay(ObjectMapper json, StudioImageSettings settings) {
-        this.json = json;
+        // 高清图可放在单个 Base64 字段中。只放宽生图响应的字符串限制，仍按总字节数限流。
+        this.json = json.copy();
+        var factory = this.json.getFactory();
+        factory.setStreamReadConstraints(factory.streamReadConstraints().rebuild().maxStringLength(MAX_BYTES).build());
         this.settings = settings;
     }
 
@@ -100,17 +108,25 @@ class AdminStudioImageRelay {
                     throw new ResponseStatusException(code, upstreamErrorDetail(response.getEntity(), key));
                 }
                 var entity = response.getEntity();
-                if (entity == null || entity.getContentLength() > MAX_BYTES) throw badGateway();
+                if (entity == null) throw badGateway("生图服务返回了空响应。");
+                if (entity.getContentLength() > MAX_BYTES) throw badGateway("生图响应超过 64 MiB。");
                 try (var stream = entity.getContent()) {
                     byte[] bytes = stream.readNBytes(MAX_BYTES + 1);
-                    if (bytes.length > MAX_BYTES) throw badGateway();
+                    if (bytes.length > MAX_BYTES) throw badGateway("生图响应超过 64 MiB。");
+                    if (bytes.length == 0) throw badGateway("生图服务返回了空响应。");
                     JsonNode payload = json.readTree(bytes);
-                    if (payload == null || !payload.isObject() || containsCredential(payload, key)) throw badGateway();
+                    if (payload == null || !payload.isObject()) throw badGateway("生图服务返回的数据格式异常。");
+                    if (containsCredential(payload, key)) throw badGateway("生图响应包含敏感信息，已拦截。");
                     return payload;
                 }
             });
+        } catch (SocketTimeoutException ex) {
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "等待生图服务响应超时。");
+        } catch (JsonProcessingException ex) {
+            throw badGateway("生图服务返回的数据格式异常。");
         } catch (IOException ex) {
-            throw badGateway();
+            log.warn("Image relay I/O failure for provider={}: {}", provider, ex.getClass().getSimpleName());
+            throw badGateway("与生图服务通信失败。");
         }
     }
 
@@ -185,8 +201,8 @@ class AdminStudioImageRelay {
         return false;
     }
 
-    private static ResponseStatusException badGateway() {
-        return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "无法读取生图服务响应，请检查服务商或服务器网络。");
+    private static ResponseStatusException badGateway(String reason) {
+        return new ResponseStatusException(HttpStatus.BAD_GATEWAY, reason);
     }
 
     private static ResponseStatusException forbidden() {

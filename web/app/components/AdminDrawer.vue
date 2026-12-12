@@ -3,7 +3,7 @@ import { X } from '@lucide/vue'
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 
 const open = defineModel<boolean>('open', { required: true })
-withDefaults(defineProps<{ title: string; description?: string; width?: number }>(), { width: 460 })
+withDefaults(defineProps<{ title: string; description?: string; width?: number; nested?: boolean }>(), { width: 460 })
 const descriptionId = useId()
 let opener: HTMLElement | undefined
 
@@ -24,8 +24,8 @@ function restoreFocus(event: Event) {
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
-      <DialogOverlay class="admin-overlay" />
-      <DialogContent class="admin-drawer" :style="{ '--admin-drawer-width': `${width}px` }"
+      <DialogOverlay class="admin-overlay" :class="{ 'is-nested': nested }" />
+      <DialogContent class="admin-drawer" :class="{ 'is-nested': nested }" :style="{ '--admin-drawer-width': `${width}px` }"
                      :aria-describedby="description ? descriptionId : undefined" @close-auto-focus="restoreFocus">
         <header class="admin-drawer-header">
           <DialogTitle>{{ title }}</DialogTitle>

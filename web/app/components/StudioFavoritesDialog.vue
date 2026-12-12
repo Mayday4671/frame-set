@@ -86,7 +86,8 @@ const { data: resolvedItems, status, error: loadError, refresh: refreshSaved } =
   return (await Promise.all(batches)).flat()
 }, { server: false, default: () => [] })
 
-const byId = computed(() => new Map(resolvedItems.value.map(item => [item.id, item])))
+const byId = computed(() => new Map(resolvedItems.value.filter(item => !safe.value || !item.sensitive)
+  .map(item => [item.id, item])))
 const normalizedQuery = computed(() => searchQuery.value.trim().toLowerCase())
 
 const currentLibraryItems = computed(() => {
@@ -133,27 +134,25 @@ const assemblySlots = computed(() => characterReferenceOrder.map(library => {
   const meta = getReferenceLibrary(library)
   const slot = slots.value[library]
   const resolved = slot && !slot.local ? byId.value.get(slot.id) : undefined
-  const thumb = slot
-    ? (slot.local?.dataUrl || resolveThumb(slot.id, slot.imageUrl) || slot.imageUrl)
-    : null
+  const image = slot?.local ? { url: slot.local.dataUrl } : slot && resolveImage(slot.id, slot.imageUrl)
   return {
     key: library,
     short: meta.short,
     title: slot?.local?.name ?? resolved?.title ?? (slot ? `已选${meta.short}` : `待选${meta.short}`),
-    thumb,
+    image,
+    local: Boolean(slot?.local),
     filled: Boolean(slot),
   }
 }))
 
 const selectedSlotCount = computed(() => assemblySlots.value.filter(slot => slot.filled).length)
 
-/** 按素材 ID 与首选 URL 解析列表卡片缩略图地址 */
-function resolveThumb(itemId: number | null, preferredUrl: string | null) {
-  if (!itemId) return null
+/** 安全模式下仅使用当前图库允许展示的素材，不直接读取旧配方中的图片地址。 */
+function resolveImage(itemId: number | null, preferredUrl: string | null) {
+  if (!itemId) return
   const item = byId.value.get(itemId)
-  if (!item) return preferredUrl
-  const image = item.images.find(img => img.url === preferredUrl) ?? item.images[0]
-  return image?.thumbnailUrl || image?.url || preferredUrl
+  if (!item) return !safe.value && preferredUrl ? { url: preferredUrl } : undefined
+  return item.images.find(img => img.url === preferredUrl) ?? item.images[0]
 }
 
 /** 提取单类收藏卡片的简短副标签（如风格/类型/视角） */
@@ -279,13 +278,15 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
               <InspiraGlowBorder class="studio-fav-card-glow" :border-radius="12" :border-width="1.5" :duration="3.5" randomize />
               <div class="grid grid-cols-3 gap-2">
                 <div v-for="slot in [
-                  { key: 'portrait', label: '人像', src: resolveThumb(recipe.portraitItemId, recipe.portraitImageUrl) },
-                  { key: 'costume', label: '服装', src: resolveThumb(recipe.costumeItemId, recipe.costumeImageUrl) },
-                  { key: 'pose', label: '姿势', src: resolveThumb(recipe.poseItemId, recipe.poseImageUrl) },
-                ]" :key="slot.key" class="studio-fav-recipe-thumb" :data-kind="slot.key" :data-empty="!slot.src">
-                  <img v-if="slot.src" :src="slot.src" :alt="slot.label"
-                       :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain p-1'"
-                       loading="lazy" referrerpolicy="no-referrer">
+                  { key: 'portrait', label: '人像', id: recipe.portraitItemId, url: recipe.portraitImageUrl },
+                  { key: 'costume', label: '服装', id: recipe.costumeItemId, url: recipe.costumeImageUrl },
+                  { key: 'pose', label: '姿势', id: recipe.poseItemId, url: recipe.poseImageUrl },
+                ]" :key="slot.key" class="studio-fav-recipe-thumb" :data-kind="slot.key" :data-empty="!slot.id">
+                  <ReferencePicture v-if="slot.id" :image="resolveImage(slot.id, slot.url)" thumbnail :alt="slot.label"
+                                    :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain p-1'"
+                                    loading="lazy" class="text-[11px]">
+                    暂不可用
+                  </ReferencePicture>
                   <span v-else class="text-[11px] text-muted-foreground">未选{{ slot.label }}</span>
                 </div>
               </div>
@@ -332,7 +333,7 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
 
         <!-- 单类参考素材（人像 / 服装 / 姿势） -->
         <template v-else>
-          <div v-if="currentLibraryItems.length" class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
+          <div v-if="currentLibraryItems.length" class="grid grid-cols-2 items-start gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
             <article v-for="entry in currentLibraryItems" :key="entry.item.id"
                      class="studio-fav-card"
                      :data-picked="isPicked(entry.item, entry.image.url)">
@@ -342,9 +343,11 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
                       :aria-label="(isPicked(entry.item, entry.image.url) ? '已选用 ' : '选用 ') + entry.item.title"
                       @click="chooseReference(entry.item, entry.image.url)">
                 <div class="studio-fav-card-media" :data-kind="activeTab">
-                  <img :src="entry.image.thumbnailUrl || entry.image.url" :alt="entry.item.title"
-                       :class="activeTab === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain p-1.5'"
-                       loading="lazy" referrerpolicy="no-referrer">
+                  <ReferencePicture :image="entry.image" thumbnail :alt="entry.item.title" loading="lazy"
+                                    :width="entry.image.width ?? undefined" :height="entry.image.height ?? undefined"
+                                    class="h-auto w-full text-xs">
+                    图片暂不可用
+                  </ReferencePicture>
 
                   <span v-if="isPicked(entry.item, entry.image.url)" class="studio-fav-picked-pill">
                     <Check class="size-3" aria-hidden="true" /> 当前已选
@@ -402,9 +405,8 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
                   :title="`${slot.short}：${slot.title}（点击切换至${slot.short}收藏）`"
                   @click="activeTab = slot.key">
             <span class="studio-fav-slot-thumb">
-              <img v-if="slot.thumb" :src="slot.thumb" :alt="slot.short"
-                   :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain'"
-                   referrerpolicy="no-referrer">
+              <ReferencePicture v-if="slot.filled" :image="slot.image" :local="slot.local" thumbnail :alt="slot.short"
+                                :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain'" />
               <span v-else class="text-[10px] font-medium text-muted-foreground">空</span>
             </span>
             <span class="min-w-0 truncate text-xs font-medium">

@@ -3,7 +3,7 @@ import { Bookmark, Check, Plus } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 
-const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[]; compact?: boolean }>()
+const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[]; compact?: boolean; highlighted?: boolean }>()
 defineEmits<{ preview: [ReferenceImage]; pick: [ReferenceImage] }>()
 const { slots } = useReferenceRecipe()
 const { isFavorited, ready: favReady, busy: favBusy, problem: favProblem, toggleReference } = useReferenceFavorites()
@@ -42,18 +42,22 @@ const tags = computed(() => props.item.library === 'costume'
 </script>
 
 <template>
-  <UiCard as="article" class="reference-card" :data-library="item.library">
+  <UiCard as="article" class="reference-card" :data-library="item.library" :data-highlighted="highlighted || undefined">
     <InspiraGlowBorder v-if="!compact" class="reference-card-glow" :border-radius="12" :border-width="1.5" :duration="3" randomize />
+    <AdminMediaGlow v-else />
     <div class="reference-card-media">
-      <button type="button" class="reference-card-image" :aria-label="'查看 ' + item.title" @click="$emit('preview', current)">
-        <img :src="current.thumbnailUrl || current.url" :alt="current.alt || item.title"
-             :width="current.width ?? undefined" :height="current.height ?? undefined"
-             loading="lazy" decoding="async" referrerpolicy="no-referrer">
+      <button type="button" class="reference-card-image" :aria-label="(compact ? '选中 ' : '查看 ') + item.title"
+              :aria-pressed="compact ? highlighted : undefined" @click="!compact && $emit('preview', current)">
+        <ReferencePicture :image="current" thumbnail :alt="current.alt || item.title"
+                          :width="current.width ?? undefined" :height="current.height ?? undefined"
+                          loading="lazy" decoding="async" class="text-xs">
+          图片暂不可用
+        </ReferencePicture>
       </button>
       <UiBadge v-if="leftBadge" class="reference-media-badge reference-badge-start rounded-full border-white/15 bg-zinc-900/78 px-1.5 font-semibold text-white backdrop-blur-xs">{{ leftBadge }}</UiBadge>
       <UiBadge v-if="rightBadge" class="reference-media-badge reference-badge-end rounded-full border-border bg-card/90 px-1.5 font-semibold text-foreground shadow-xs backdrop-blur-xs">{{ rightBadge }}</UiBadge>
       <UiBadge v-if="item.popularityRank" class="reference-media-badge reference-rank bg-card/92 backdrop-blur-xs" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
-      <div class="reference-card-actions">
+      <div class="reference-card-actions" @click.stop @dblclick.stop>
         <UiButton type="button" variant="ghost" size="sm"
                   class="h-6 gap-1 rounded-full border border-white/15 bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
                   :aria-pressed="picked"
@@ -70,17 +74,18 @@ const tags = computed(() => props.item.library === 'costume'
       </div>
     </div>
     <div class="reference-card-body">
-      <button type="button" class="reference-card-title" @click="$emit('preview', current)">{{ item.title }}</button>
+      <button type="button" class="reference-card-title" :aria-pressed="compact ? highlighted : undefined"
+              @click="!compact && $emit('preview', current)">{{ item.title }}</button>
       <p class="reference-card-meta">{{ meta }}</p>
-      <button v-if="compact && related.length > 1" type="button"
-              class="w-fit text-xs text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
-              :aria-label="'切换视角 ' + item.title" @click="$emit('preview', current)">
-        {{ related.length }} 个视角
+      <button v-if="compact" type="button"
+              class="w-fit text-xs text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+              :aria-label="(related.length > 1 ? '切换视角 ' : '预览 ') + item.title" @click.stop="$emit('preview', current)" @dblclick.stop>
+        {{ related.length > 1 ? `切换视角（${related.length}）` : '预览' }}
       </button>
       <div v-else-if="related.length > 1" class="reference-card-angles" role="group" :aria-label="item.title + '的视角'">
         <UiButton v-for="(option, index) in related" :key="index" type="button" variant="ghost" size="sm"
                   :aria-label="referenceImageLabel(option)" :aria-pressed="option === current" @click="pickedImage = option">
-          <img :src="option.thumbnailUrl || option.url" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+          <ReferencePicture :image="option" thumbnail alt="" loading="lazy" decoding="async" class="h-[29px]" />
           <span>{{ option.view ? referenceViewNames[option.view] : referenceVariantNames[option.variant] }}</span>
         </UiButton>
       </div>
@@ -90,3 +95,11 @@ const tags = computed(() => props.item.library === 'costume'
     </div>
   </UiCard>
 </template>
+
+<style scoped>
+.reference-card[data-highlighted] {
+  --media-glow-idle-opacity: .84;
+  background: var(--selected);
+}
+.reference-card-image :deep(.picture-unavailable) { width: 100%; min-height: 110px; aspect-ratio: 4 / 5; }
+</style>

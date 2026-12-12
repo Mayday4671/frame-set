@@ -156,6 +156,16 @@ const activeImage = computed(() => {
   return imgs[activeImageIndex.value] ?? imgs[0] ?? null
 })
 
+const naturalSize = ref({ width: 0, height: 0 })
+const imageSize = computed(() => naturalSize.value.width ? naturalSize.value : activeImage.value)
+const imageRatio = computed(() => {
+  const size = imageSize.value
+  return size?.width && size.height ? size.width / size.height : .75
+})
+function setImageSize(width: number, height: number) {
+  naturalSize.value = { width, height }
+}
+
 function coverImage(ch: AiNiangCharacter) {
   return ch.images.find(img => img.variant === '立绘') ?? ch.images[0] ?? null
 }
@@ -165,6 +175,7 @@ function uniqueVariants(ch: AiNiangCharacter) {
 }
 
 function openCharacter(ch: AiNiangCharacter) {
+  setImageSize(0, 0)
   activeCharacter.value = ch
   const portraitIndex = ch.images.findIndex(img => img.variant === '立绘')
   activeImageIndex.value = portraitIndex >= 0 ? portraitIndex : 0
@@ -231,10 +242,6 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
                class="block h-[195px] w-full object-cover object-[center_48%] transition-transform duration-500 group-hover:scale-[1.015] sm:h-[220px] lg:h-[240px]">
         </button>
 
-        <!-- 仅在顶部窄边缘与底部桌布下沿叠加柔和暗角，中段 18 位角色保持完全通透明亮 -->
-        <div class="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/45 to-transparent" />
-        <div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/82 via-black/40 to-transparent sm:h-22" />
-
         <!-- 顶部角标 + 放大按钮 -->
         <div class="pointer-events-none absolute inset-x-3 top-2.5 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-3">
           <span class="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm">
@@ -251,8 +258,8 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
         <!-- 底部单行紧凑标题、统计胶囊与快捷入口（紧贴桌布下沿，绝不遮挡人物） -->
         <div class="pointer-events-none absolute inset-x-3 bottom-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:inset-x-4 sm:bottom-3">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 class="text-base font-bold tracking-tight text-white drop-shadow-sm sm:text-xl">AI 娘化档案库</h1>
-            <span class="rounded-full border border-white/25 bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+            <h1 class="rounded-lg bg-black/55 px-2.5 py-1 text-base font-bold tracking-tight text-white sm:text-xl">AI 娘化档案库</h1>
+            <span class="rounded-full border border-white/25 bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
               {{ catalog.characterCount }} 位角色 · {{ catalog.imageCount }} 张设定图
             </span>
             <span class="hidden rounded-full border border-white/20 bg-black/35 px-2 py-0.5 text-[11px] text-white/90 backdrop-blur-sm sm:inline-flex">
@@ -372,6 +379,7 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
                  class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-md">
           <button type="button"
                   class="relative aspect-[3/4] w-full overflow-hidden bg-muted/35 text-left"
+                  :aria-label="`查看${ch.name}角色档案`"
                   @click="openCharacter(ch)">
             <img v-if="coverImage(ch)"
                  :src="coverImage(ch)!.url"
@@ -379,21 +387,18 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
                  loading="lazy"
                  referrerpolicy="no-referrer"
                  class="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]">
-            <div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
             <div class="absolute left-2 top-2 flex flex-wrap gap-1">
               <span class="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
                 <Images class="size-3" aria-hidden="true" /> {{ ch.images.length }} 图
               </span>
             </div>
-            <div class="absolute inset-x-2.5 bottom-2 flex items-end justify-between gap-2 text-white">
-              <div class="min-w-0">
-                <h2 class="truncate text-sm font-semibold leading-tight">{{ ch.name }}</h2>
-                <p v-if="ch.tagline" class="mt-0.5 truncate text-[11px] text-white/85">{{ ch.tagline }}</p>
-              </div>
-            </div>
           </button>
 
           <div class="flex flex-1 flex-col gap-2 p-3">
+            <div class="min-w-0">
+              <h2 class="truncate text-sm font-semibold leading-tight">{{ ch.name }}</h2>
+              <p v-if="ch.tagline" class="mt-0.5 truncate text-[11px] text-muted-foreground">{{ ch.tagline }}</p>
+            </div>
             <div class="flex flex-wrap items-center gap-1">
               <span v-for="v in uniqueVariants(ch)" :key="v"
                     class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
@@ -463,105 +468,90 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
     <UiDialog v-model:open="detailOpen"
               :title="activeCharacter ? `${activeCharacter.name} · 角色档案` : '角色档案'"
               description="查看角色立绘、三视图、设定图与壁纸，并可一键将当前图片送入 AI 角色合成台"
-              wide>
-      <div v-if="activeCharacter" class="grid gap-5 md:grid-cols-12">
-        <!-- 左侧：多图预览与切换 -->
-        <div class="flex flex-col gap-3 md:col-span-7">
-          <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/35 sm:aspect-[16/11]">
-            <img v-if="activeImage"
-                 :src="activeImage.url"
-                 :alt="activeImage.title"
-                 referrerpolicy="no-referrer"
-                 class="max-h-full max-w-full object-contain p-2">
-            <div v-if="activeImage" class="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
-              <UiBadge variant="secondary" class="bg-background/85 text-[11px] backdrop-blur-xs">
-                {{ activeImage.variant }}
-              </UiBadge>
-              <span v-if="activeImage.width && activeImage.height"
-                    class="rounded bg-black/55 px-1.5 py-0.5 text-[10px] tabular-nums text-white">
-                {{ activeImage.width }}×{{ activeImage.height }}
+              panel-class="reference-preview-dialog reference-detail-dialog"
+              :panel-style="{ '--reference-preview-ratio': imageRatio }" wide>
+      <div v-if="activeCharacter" class="reference-preview-layout">
+        <ReferenceImageViewer v-if="activeImage" :src="activeImage.url" :alt="activeImage.alt || activeImage.title" fill
+                              :can-previous="activeImageIndex > 0" :can-next="activeImageIndex < activeCharacter.images.length - 1"
+                              @step="activeImageIndex += $event" @size="setImageSize" />
+        <div v-else class="grid place-items-center text-sm text-muted-foreground">暂无角色图片</div>
+        <div class="reference-preview-info">
+          <div class="reference-preview-content">
+            <div v-if="activeImage" class="reference-preview-badges">
+              <UiBadge variant="secondary">{{ activeImage.variant }}</UiBadge>
+              <span v-if="imageSize?.width && imageSize.height" class="text-xs tabular-nums text-muted-foreground">
+                {{ imageSize.width }} × {{ imageSize.height }}
               </span>
-            </div>
-            <a v-if="activeImage"
-               :href="activeImage.url" target="_blank" rel="noopener noreferrer"
-               class="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-md bg-background/90 px-2 py-1 text-[11px] font-medium text-foreground shadow-xs backdrop-blur-xs hover:text-primary">
-              <ExternalLink class="size-3" aria-hidden="true" /> 查看原图
-            </a>
-          </div>
-
-          <div v-if="activeCharacter.images.length > 1" class="flex gap-2 overflow-x-auto pb-1">
-            <button v-for="(img, idx) in activeCharacter.images" :key="img.id"
-                    type="button"
-                    class="group relative flex w-20 shrink-0 flex-col overflow-hidden rounded-lg border bg-muted/30 transition-all"
-                    :class="idx === activeImageIndex
-                      ? 'border-primary ring-2 ring-primary/25'
-                      : 'border-border opacity-75 hover:opacity-100'"
-                    @click="activeImageIndex = idx">
-              <img :src="img.url" :alt="img.title" loading="lazy" referrerpolicy="no-referrer"
-                   class="h-16 w-full object-cover object-top">
-              <span class="truncate bg-card px-1 py-0.5 text-center text-[10px] text-muted-foreground">
-                {{ img.variant }}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 右侧：角色设定信息与操作 -->
-        <div class="flex flex-col gap-3.5 md:col-span-5">
-          <div class="space-y-1.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-lg font-semibold">{{ activeCharacter.name }}</h2>
-              <UiBadge variant="outline" class="text-[11px]">{{ activeCharacter.model }}</UiBadge>
-            </div>
-            <p v-if="activeCharacter.tagline" class="text-xs font-medium text-primary">{{ activeCharacter.tagline }}</p>
-            <div v-if="activeCharacter.aliases.length" class="flex flex-wrap items-center gap-1 pt-0.5 text-[11px] text-muted-foreground">
-              <span>别名：</span>
-              <span v-for="alias in activeCharacter.aliases" :key="alias"
-                    class="rounded bg-muted px-1.5 py-0.5">{{ alias }}</span>
-            </div>
-          </div>
-
-          <p v-if="activeCharacter.intro" class="text-xs leading-relaxed text-foreground/90">
-            {{ activeCharacter.intro }}
-          </p>
-          <p v-if="activeCharacter.note" class="rounded-lg bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            {{ activeCharacter.note }}
-          </p>
-
-          <div v-if="activeCharacter.appearanceFeatures.length" class="space-y-1.5">
-            <span class="text-xs font-medium text-foreground">外观特征</span>
-            <div class="flex flex-wrap gap-1.5">
-              <UiBadge v-for="feat in activeCharacter.appearanceFeatures" :key="feat" variant="secondary" class="text-[11px] font-normal">
-                {{ feat }}
-              </UiBadge>
-            </div>
-          </div>
-
-          <div class="space-y-1 border-t border-border pt-3 text-[11px] text-muted-foreground">
-            <div v-if="activeCharacter.creator">原作 / 画师：{{ activeCharacter.creator }}</div>
-            <div v-if="activeImage?.author && activeImage.author !== activeCharacter.creator">当前图画师：{{ activeImage.author }}</div>
-            <div v-if="activeCharacter.originLinks.length || activeCharacter.profileUrl" class="flex flex-wrap items-center gap-2 pt-1">
-              <a v-for="link in activeCharacter.originLinks" :key="link.url"
-                 :href="link.url" target="_blank" rel="noopener noreferrer"
-                 class="inline-flex items-center gap-1 text-primary hover:underline">
-                {{ link.label }} <ExternalLink class="size-3" aria-hidden="true" />
-              </a>
-              <a v-if="activeCharacter.profileUrl"
-                 :href="activeCharacter.profileUrl" target="_blank" rel="noopener noreferrer"
-                 class="inline-flex items-center gap-1 text-primary hover:underline">
-                原始档案页 <ExternalLink class="size-3" aria-hidden="true" />
+              <a :href="activeImage.url" target="_blank" rel="noopener noreferrer"
+                 class="ml-auto inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                <ExternalLink class="size-3" aria-hidden="true" /> 查看原图
               </a>
             </div>
+            <div v-if="activeCharacter.images.length > 1" class="flex flex-wrap gap-2">
+              <button v-for="(img, idx) in activeCharacter.images" :key="img.id"
+                      type="button" :aria-pressed="idx === activeImageIndex" :aria-label="img.variant"
+                      class="flex w-16 flex-col overflow-hidden rounded-lg border border-border transition-colors hover:border-primary/50 aria-pressed:border-primary aria-pressed:ring-2 aria-pressed:ring-primary/25"
+                      @click="activeImageIndex = idx">
+                <img :src="img.url" :alt="img.title" loading="lazy" referrerpolicy="no-referrer"
+                     class="h-16 w-full object-cover object-top">
+                <span class="w-full truncate px-1 py-0.5 text-center text-[11px]">{{ img.variant }}</span>
+              </button>
+            </div>
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-lg font-semibold">{{ activeCharacter.name }}</h2>
+                <UiBadge variant="outline" class="text-[11px]">{{ activeCharacter.model }}</UiBadge>
+              </div>
+              <p v-if="activeCharacter.tagline" class="text-xs font-medium text-primary">{{ activeCharacter.tagline }}</p>
+              <div v-if="activeCharacter.aliases.length" class="flex flex-wrap items-center gap-1 pt-0.5 text-[11px] text-muted-foreground">
+                <span>别名：</span>
+                <span v-for="alias in activeCharacter.aliases" :key="alias"
+                      class="rounded bg-muted px-1.5 py-0.5">{{ alias }}</span>
+              </div>
+            </div>
+
+            <p v-if="activeCharacter.intro" class="text-xs leading-relaxed text-foreground/90">
+              {{ activeCharacter.intro }}
+            </p>
+            <p v-if="activeCharacter.note" class="rounded-lg bg-muted/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+              {{ activeCharacter.note }}
+            </p>
+
+            <div v-if="activeCharacter.appearanceFeatures.length" class="space-y-1.5">
+              <span class="text-xs font-medium text-foreground">外观特征</span>
+              <div class="flex flex-wrap gap-1.5">
+                <UiBadge v-for="feat in activeCharacter.appearanceFeatures" :key="feat" variant="secondary" class="text-[11px] font-normal">
+                  {{ feat }}
+                </UiBadge>
+              </div>
+            </div>
+
+            <div class="space-y-1 border-t border-border pt-3 text-[11px] text-muted-foreground">
+              <div v-if="activeCharacter.creator">原作 / 画师：{{ activeCharacter.creator }}</div>
+              <div v-if="activeImage?.author && activeImage.author !== activeCharacter.creator">当前图画师：{{ activeImage.author }}</div>
+              <div v-if="activeCharacter.originLinks.length || activeCharacter.profileUrl" class="flex flex-wrap items-center gap-2 pt-1">
+                <a v-for="link in activeCharacter.originLinks" :key="link.url"
+                   :href="link.url" target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-1 text-primary hover:underline">
+                  {{ link.label }} <ExternalLink class="size-3" aria-hidden="true" />
+                </a>
+                <a v-if="activeCharacter.profileUrl"
+                   :href="activeCharacter.profileUrl" target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center gap-1 text-primary hover:underline">
+                  原始档案页 <ExternalLink class="size-3" aria-hidden="true" />
+                </a>
+              </div>
+            </div>
           </div>
 
-          <div class="mt-auto flex flex-wrap gap-2 pt-2">
-            <UiButton type="button" class="flex-1 gap-1.5"
-                      :disabled="sendingToStudio || !activeCharacter.refItemId"
+          <div class="reference-preview-actions">
+            <UiButton type="button" class="gap-1.5" size="sm"
+                      :disabled="sendingToStudio || !activeCharacter.refItemId || !activeImage"
                       @click="sendToStudio(activeCharacter, activeImage)">
               <Sparkles class="size-4" aria-hidden="true" />
-              {{ sendingToStudio ? '正在载入…' : `用当前${activeImage?.variant || '图片'}进合成台` }}
+              {{ sendingToStudio ? '正在载入…' : '用此图进合成台' }}
             </UiButton>
-            <UiButton type="button" variant="outline" class="gap-1.5" @click="copyPrompt(activeCharacter)">
+            <UiButton type="button" variant="outline" size="sm" class="gap-1.5" @click="copyPrompt(activeCharacter)">
               <Copy class="size-3.5" aria-hidden="true" /> 复制设定词
             </UiButton>
           </div>
@@ -573,12 +563,18 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
     <UiDialog v-model:open="bannerLightboxOpen"
               title="AI 娘化全家福"
               description="全员 18 位 AI 娘化角色全景合照"
-              wide>
-      <div class="overflow-hidden rounded-xl border border-border bg-[#1a1310]">
-        <img src="/images/ai-niang-family-banner.jpg"
-             alt="AI 娘化全家福高清大图"
-             class="block max-h-[75vh] w-full object-contain">
-      </div>
+              panel-class="reference-preview-dialog ai-family-dialog" wide>
+      <ReferenceImageViewer src="/images/ai-niang-family-banner.jpg" alt="AI 娘化全家福高清大图" class="w-full flex-1" fill />
     </UiDialog>
   </section>
 </template>
+
+<style scoped>
+:global(.ai-family-dialog.wide-dialog) {
+  --banner-width: min(1440px, 100vw - 24px, (100dvh - 56px) * 1024 / 392);
+  border: 0;
+  width: var(--banner-width);
+  height: calc(var(--banner-width) * 392 / 1024);
+}
+:global(.ai-family-dialog.wide-dialog > button) { background: var(--card); }
+</style>

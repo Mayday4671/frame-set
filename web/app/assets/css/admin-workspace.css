@@ -4,6 +4,7 @@
   --foreground: #191d28;
   --card: #fff;
   --primary: #2857eb;
+  --ring: var(--primary);
   --primary-foreground: #fff;
   --muted: #f6f7fa;
   --muted-foreground: #646c7c;
@@ -25,15 +26,16 @@
   --admin-rail: 216px;
   --admin-top: 60px;
   --admin-gutter: 30px;
-  --admin-padding: 22px;
+  --admin-padding-top: 12px;
+  --admin-padding-bottom: 22px;
   --admin-base: 14px;
   --admin-label: 13px;
   --admin-small: 12px;
   --admin-gap: 18px;
   --admin-control-height: 36px;
-  --admin-row-height: 62px;
-  --admin-thead-height: 40px;
-  --admin-body-height: calc(100dvh - var(--admin-top) - var(--admin-padding) * 2);
+  --admin-row-height: calc(var(--admin-control-height) + 6px);
+  --admin-thead-height: var(--admin-control-height);
+  --admin-body-height: calc(100dvh - var(--admin-top) - var(--admin-padding-top) - var(--admin-padding-bottom));
   --admin-nav-size: clamp(35px, 4.35dvh, 54px);
 }
 
@@ -66,14 +68,12 @@
     --admin-rail: 248px;
     --admin-top: 68px;
     --admin-gutter: 40px;
-    --admin-padding: 28px;
+    --admin-padding-bottom: 28px;
     --admin-base: 15px;
     --admin-label: 14px;
     --admin-small: 13px;
     --admin-gap: 22px;
     --admin-control-height: 38px;
-    --admin-row-height: 68px;
-    --admin-thead-height: 44px;
   }
 }
 @media (min-width: 2200px) {
@@ -81,21 +81,25 @@
     --admin-rail: 280px;
     --admin-top: 80px;
     --admin-gutter: 56px;
-    --admin-padding: 36px;
+    --admin-padding-bottom: 36px;
     --admin-base: 17px;
     --admin-label: 16px;
     --admin-small: 15px;
     --admin-gap: 28px;
     --admin-control-height: 44px;
-    --admin-row-height: 78px;
-    --admin-thead-height: 52px;
   }
 }
 @media (max-width: 1399px) {
-  :root[data-admin-theme] { --admin-rail: 192px; --admin-gutter: 20px; --admin-padding: 16px; --admin-gap: 15px; }
+  :root[data-admin-theme] {
+    --admin-rail: 192px;
+    --admin-gutter: 20px;
+    --admin-padding-top: 8px;
+    --admin-padding-bottom: 16px;
+    --admin-gap: 15px;
+  }
 }
 
-.admin-shell, .admin-drawer, .admin-command-panel {
+.admin-workspace, .admin-drawer, .admin-command-panel {
   font-family: var(--admin-font);
   font-size: var(--admin-base);
   font-variant-numeric: tabular-nums;
@@ -118,7 +122,7 @@
   border-inline-end: 1px solid var(--border);
   background: var(--admin-sidebar-surface);
 }
-.admin-brand, .admin-login-brand {
+.admin-brand {
   display: flex;
   align-items: center;
   gap: .5em;
@@ -128,8 +132,8 @@
   white-space: nowrap;
 }
 .admin-brand { flex: none; height: clamp(64px, 8dvh, 110px); padding-inline: .48em; }
-.admin-brand img, .admin-login-brand img { width: 1.62em; height: 1.62em; }
-.admin-brand small, .admin-login-brand small { color: var(--muted-foreground); font-size: var(--admin-small); font-weight: 450; }
+.admin-brand img { width: 1.62em; height: 1.62em; }
+.admin-brand small { color: var(--muted-foreground); font-size: var(--admin-small); font-weight: 450; }
 .admin-nav { flex: 1; min-height: 0; padding-block: 3px 12px; overflow-y: auto; scrollbar-width: thin; }
 .admin-nav a, .admin-nav-group-toggle {
   display: flex;
@@ -201,19 +205,83 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--admin-padding) var(--admin-gutter);
+  padding: var(--admin-padding-top) var(--admin-gutter) var(--admin-padding-bottom);
   container: workspace / inline-size;
 }
 .admin-content:focus { outline: none; }
 .admin-page-stack { display: flex; flex-direction: column; min-width: 0; min-height: 100%; gap: var(--admin-gap); }
 .admin-workspace :is(h1, h2) { font-size: calc(var(--admin-base) + 3px); font-weight: 640; }
 :root[data-admin-theme] :is(.admin-shell, [role="dialog"]) .ui-badge { font-size: var(--admin-small); border-radius: .46em; font-weight: 500; }
-:root[data-admin-theme] :is(.admin-shell, [role="dialog"]) :is(button, a).inline-flex:is(.h-8, .h-9) {
+:root[data-admin-theme] :is(.admin-shell, [role="dialog"]) :is(button, a).inline-flex:is(.h-8, .h-9):where(:not(.halo-search-submit)) {
   height: var(--admin-control-height);
   font-size: var(--admin-label);
   border-radius: 8px;
 }
-:root[data-admin-theme] :is(.admin-shell, [role="dialog"]) .bg-primary:not([disabled]):hover { filter: brightness(.95); }
+/* 也覆盖传送到 body 的弹层。保持控件尺寸和各类操作原有的语义色。 */
+:root[data-admin-theme] {
+  --admin-control-glow: color-mix(in srgb, var(--primary) 13%, transparent);
+  --admin-control-edge: color-mix(in srgb, var(--primary) 48%, var(--border));
+}
+:root[data-admin-theme] [data-ui-button="outline"] {
+  box-shadow: 0 1px 2px rgb(15 23 42 / .06);
+}
+:root[data-admin-theme] [data-ui-button="outline"]:disabled {
+  background-color: var(--muted);
+  border-color: var(--border);
+  color: var(--muted-foreground);
+  box-shadow: none;
+  opacity: .72;
+}
+:root[data-admin-theme] [data-ui-button="outline"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .admin-brand:hover { color: var(--primary); }
+  .admin-nav a[aria-current="page"]:hover {
+    background: color-mix(in srgb, var(--primary) 18%, var(--admin-sidebar-surface));
+  }
+  :root[data-admin-theme] :is([data-ui-button="default"], .studio-generate-btn):enabled:hover,
+  :root[data-admin-theme] a[data-ui-button="default"]:not([aria-disabled="true"]):hover {
+    filter: brightness(.95);
+    box-shadow: 0 3px 9px var(--admin-control-glow);
+  }
+  :root[data-admin-theme] :is([data-ui-button="outline"], [data-slot="select-trigger"]:where(:not(.studio-field > *))):not(:disabled, [data-disabled], [aria-disabled="true"], :focus-visible):hover {
+    border-color: var(--admin-control-edge);
+    box-shadow: 0 0 0 2px var(--admin-control-glow);
+  }
+  :root[data-admin-theme] :is([data-ui-button="ghost"], [data-ui-button="secondary"]):not(:disabled, [aria-disabled="true"]):hover {
+    background-color: var(--admin-control-glow);
+  }
+  :root[data-admin-theme] [data-slot="checkbox"]:not(:disabled, [data-disabled], :focus-visible):hover {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--admin-control-glow);
+  }
+  :root[data-admin-theme] :is(.ops-link, .reference-tile-footer button, .case-row-actions > *):not(:disabled, [aria-disabled="true"]):hover {
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 9%, transparent);
+    border-radius: 4px;
+    text-decoration: none;
+  }
+}
+:root[data-admin-theme] [data-slot="select-trigger"][data-state="open"]:where(:not(.studio-field > *)) {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--admin-control-glow);
+}
+:root[data-admin-theme] [data-slot="select-trigger"][data-state="open"] > svg:last-child { rotate: 180deg; }
+:root[data-admin-theme] [data-ui-button="plain"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-admin-theme] :is([data-ui-button], [data-slot="select-trigger"], [data-slot="checkbox"], .admin-search-field, .admin-brand, .admin-nav a) {
+    transition: color .15s, background-color .15s, border-color .15s, box-shadow .15s, filter .15s, scale .12s;
+  }
+  :root[data-admin-theme] [data-slot="select-trigger"] > svg:last-child { transition: rotate .18s; }
+  :root[data-admin-theme] :is([data-ui-button], [data-slot="toggle-group-item"], [data-slot="checkbox"]):not(:disabled, [aria-disabled="true"], [data-disabled]):active {
+    scale: .97;
+  }
+}
 
 .admin-filterbar {
   display: flex;
@@ -240,26 +308,87 @@
 .admin-segments button { display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 24px; padding: 2px 9px; border-radius: 5px; color: var(--muted-foreground); font-size: 12px; white-space: nowrap; }
 .admin-segments button[aria-pressed="true"] { background: var(--card); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 2px #0001; }
-.admin-segments button:not(:disabled):hover { color: var(--foreground); }
+.admin-segments button:not(:disabled):hover { color: var(--primary); background-color: var(--admin-control-glow); }
+.admin-segments button[aria-pressed="true"]:not(:disabled):hover {
+  background-color: var(--card);
+  box-shadow: inset 0 0 0 1px var(--admin-control-edge);
+}
 .admin-segments button:disabled { opacity: .55; }
 
-.admin-search-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(100%, 22em);
-  min-width: 0;
-  min-height: var(--admin-control-height);
-  padding-inline: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--muted-foreground);
+/* 状态筛选、管理标签和案例编辑分区采用同一种下划线反馈，保留各自的计数及图标。 */
+:is(.ops-tabs, .case-status-filters, .admin-case-editor-tabs) button::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--primary);
+  transform: scaleX(0);
 }
-.admin-search-field svg { flex: none; width: 15px; }
-.admin-search-field input { flex: 1; min-width: 0; width: 100%; color: var(--foreground); background: transparent; font-size: var(--admin-label); outline: 0; }
-.admin-search-field:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+:is(.ops-tabs, .case-status-filters, .admin-case-editor-tabs) button:is([aria-pressed="true"], [data-state="on"], [data-state="active"])::after { transform: scaleX(1); }
+@media (hover: hover) {
+  :is(.ops-tabs, .case-status-filters, .admin-case-editor-tabs) button:enabled:hover {
+    color: var(--primary);
+    background: radial-gradient(ellipse 70% 80% at 50% 100%, var(--admin-control-glow), transparent);
+  }
+  :is(.ops-tabs, .case-status-filters, .admin-case-editor-tabs) button:is([aria-pressed="false"], [data-state="off"], [data-state="inactive"]):enabled:hover::after {
+    transform: scaleX(.6);
+    opacity: .45;
+  }
+  :root[data-admin-theme] .ui-pagination-sizes button[aria-pressed="true"]:enabled:hover { filter: brightness(.9); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.ops-tabs, .case-status-filters, .admin-case-editor-tabs) button::after { transition: transform .18s ease-out, opacity .18s; }
+}
 
+.admin-search-field {
+  width: min(100%, clamp(20rem, 20vw, 26rem));
+  min-width: 0;
+  font-size: var(--admin-label);
+}
+/* HaloSearch 外框 1px、内边距 3px，整体与相邻筛选控件等高。 */
+.admin-search-field.halo-search-toolbar :is(.search-field, .halo-search-submit) {
+  height: calc(var(--admin-control-height) - 8px);
+  min-height: 0;
+}
+:root[data-admin-theme="dark"] .admin-search-field .halo-search-submit {
+  background: var(--foreground);
+  color: var(--card);
+}
+
+.admin-media-card {
+  position: relative;
+  background: var(--card);
+  box-shadow: 0 2px 6px rgb(15 23 42 / .07);
+}
+.admin-media-card::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 68%, transparent);
+}
+.admin-media-card[data-selected=true], [data-selected=true] > .admin-media-card { background: var(--selected); }
+/* 缩略图的常驻轮廓画在图片上层，切换选中项时不改变尺寸和滚动位置。 */
+:root[data-admin-theme] :is(.media-thumbnail, .image-picker > button, .studio-history-thumb)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted-foreground) 34%, transparent);
+}
+:root[data-admin-theme] .image-picker-check {
+  z-index: 4;
+  top: 4px;
+  right: 4px;
+}
+@media (hover: hover) {
+  .admin-media-card:hover { box-shadow: 0 4px 12px rgb(15 23 42 / .12); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-media-card { transition: box-shadow .18s ease, background-color .18s ease; }
+}
 .admin-list-panel { display: flex; flex: 1 0 auto; flex-direction: column; min-width: 0; min-height: 220px; overflow: hidden; }
 .admin-list-panel > :is(header, footer) { flex: none; }
 .admin-list-panel > .ui-table-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -267,17 +396,20 @@
 .admin-table-page > .admin-list-panel { flex: 1 1 auto; min-height: 160px; }
 .admin-table-page > :not(.admin-list-panel) { flex-shrink: 0; }
 .admin-workspace .ui-data-table { border-collapse: separate; border-spacing: 0; font-size: var(--admin-label); }
-.admin-workspace .ui-data-table :is(th, td) { min-width: 0; padding: .55em 1.15em; border-bottom: 1px solid var(--border); }
+.admin-workspace .ui-data-table :is(th, td) { min-width: 0; padding: .3em 1.15em; border-bottom: 1px solid var(--border); }
+.admin-workspace .ui-data-table.table-fill { height: 100%; }
+.admin-workspace .ui-data-table.table-fill thead { height: var(--admin-thead-height); }
 .admin-workspace .ui-data-table th { position: sticky; top: 0; z-index: 1; background: var(--muted); color: var(--muted-foreground); font-size: var(--admin-small); font-weight: 500; height: var(--admin-thead-height); }
 .admin-workspace .ui-data-table td { height: var(--admin-row-height); }
 .admin-workspace .ui-data-table tbody tr:hover { background: var(--admin-row-hover); }
-.admin-workspace .ui-data-table tbody tr:last-child td { border-bottom: 0; }
+.admin-workspace .ui-data-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .admin-workspace .admin-card-header { min-height: 41px; padding: 8px 16px; }
 .admin-workspace .admin-card-header h2 svg { color: var(--muted-foreground); }
 .admin-workspace .admin-record-thumb { display: block; border-radius: 6px; }
 .admin-source-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; font-weight: 500; white-space: nowrap; }
 .admin-source-chip svg { width: 12px; height: 12px; flex: none; }
 
+:root[data-admin-theme] .ui-pagination { --pagination-height: calc(2.4 * var(--admin-label)); }
 .admin-workspace .ui-pagination {
   display: flex;
   align-items: center;
@@ -291,13 +423,38 @@
 }
 .admin-workspace .ui-pagination p { font-size: var(--admin-label); }
 .admin-workspace .ui-pagination-controls { margin-inline-start: auto; }
-.admin-workspace .ui-pagination-controls button { width: 2.4em; min-width: 2.4em; height: 2.4em; font-size: var(--admin-label); }
-.admin-workspace .ui-pagination-controls button[data-slot="pagination-item"] { width: auto; }
-.admin-workspace .ui-pagination-sizes button { min-height: 2em; padding-inline: .55em; font-size: var(--admin-small); }
-.admin-workspace .ui-pagination-sizes button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
+:root[data-admin-theme] .ui-pagination-controls :is(button, [data-slot="pagination-ellipsis"]) {
+  width: var(--pagination-height);
+  min-width: var(--pagination-height);
+  height: var(--pagination-height);
+  font-size: var(--admin-label);
+}
+:root[data-admin-theme] .ui-pagination-controls button[data-slot="pagination-item"] { width: auto; }
+:root[data-admin-theme] .ui-pagination-sizes {
+  padding: 0;
+  gap: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+:root[data-admin-theme] .ui-pagination-sizes button {
+  height: var(--pagination-height);
+  padding: 0 .75em;
+  font-size: var(--admin-small);
+  border-radius: 0;
+}
+:root[data-admin-theme] .ui-pagination-sizes button:first-child { border-radius: 8px 0 0 8px; }
+:root[data-admin-theme] .ui-pagination-sizes button:last-child { border-radius: 0 8px 8px 0; }
+:root[data-admin-theme] .ui-pagination-sizes button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: none;
+}
 
 .admin-overlay { position: fixed; inset: 0; z-index: 70; background: #121b2d70; overscroll-behavior: contain; }
 :root[data-admin-theme="dark"] .admin-overlay { background: #080d17a8; }
+/* 叠在 UiDialog 上方，保留下层内容的可读性。 */
+:root[data-admin-theme] .admin-overlay.is-nested { z-index: 10001; background: #10182838; }
+.admin-drawer.is-nested { z-index: 10002; }
 .admin-drawer, .admin-command-panel {
   position: fixed;
   z-index: 71;
@@ -324,6 +481,105 @@
 .admin-drawer-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--panel-padding); }
 .admin-drawer-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--border); }
 .admin-drawer .admin-case-data { min-width: 0; }
+
+/* 案例和参考素材共用看图布局。按原图比例计算弹窗，右侧标题和操作栏始终可见。 */
+.wide-dialog.admin-media-dialog {
+  --media-inset: clamp(18px, 1.45vw, 32px);
+  --media-sidebar: clamp(30rem, 36dvw, 45rem);
+  --media-available: calc(100dvw - 48px - var(--media-sidebar));
+  --media-height: min(90dvh, 70rem, max(18rem, var(--media-available) / var(--media-ratio, 1)));
+  --media-width: min(var(--media-available), var(--media-height) * var(--media-ratio, 1));
+  --modal-close-top: calc(2em - 16px);
+  width: calc(var(--media-width) + var(--media-sidebar));
+  height: var(--media-height);
+  max-height: 90dvh;
+  background: var(--card);
+  color: var(--foreground);
+  font: var(--admin-base)/1.55 var(--admin-font);
+  border: 0;
+}
+.wide-dialog.admin-media-dialog .wide-dialog-header {
+  display: flex;
+  align-items: center;
+  min-height: 4em;
+  padding: 0 3.5rem 0 var(--media-inset);
+  border-bottom: 1px solid var(--border);
+}
+.admin-media-dialog .wide-dialog-header h2 {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  clip-path: none;
+  overflow: visible;
+  white-space: normal;
+  font-size: calc(var(--admin-base) + 4px);
+  font-weight: 640;
+}
+.wide-dialog.admin-media-dialog .wide-dialog-body {
+  display: block;
+  flex: 1;
+  padding: 0;
+  overflow: visible;
+}
+.wide-dialog.admin-media-dialog .wide-dialog-body + div {
+  margin: 0;
+  padding: .9em var(--media-inset);
+  flex-wrap: wrap;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+.wide-dialog.admin-media-dialog :is(.wide-dialog-header, .wide-dialog-body, .wide-dialog-body + div) {
+  margin-inline-start: var(--media-width);
+}
+.admin-media-dialog .admin-media-split {
+  display: block;
+  min-width: 0;
+  height: 100%;
+}
+.admin-media-dialog .admin-media-art {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--media-width);
+  height: 100%;
+  overflow: hidden;
+}
+.admin-media-art .reference-preview-viewer.plain-image-viewer {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+.admin-media-dialog .admin-media-fields {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--media-inset);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px) {
+  .wide-dialog.admin-media-dialog {
+    --media-inset: 16px;
+    --media-width: 0px;
+    width: min(100%, 43rem);
+    height: 94dvh;
+    max-height: 94dvh;
+  }
+  .wide-dialog.admin-media-dialog .wide-dialog-body { overflow-y: auto; overscroll-behavior: contain; }
+  .admin-media-dialog .admin-media-split, .admin-media-dialog .admin-media-fields { height: auto; overflow: visible; }
+  .admin-media-dialog .admin-media-art {
+    position: relative;
+    width: min(100%, 52dvh * var(--media-ratio, 1));
+    height: auto;
+    aspect-ratio: var(--media-ratio, 1);
+    margin: 0 auto;
+  }
+}
+@media (max-width: 650px) {
+  .wide-dialog.admin-media-dialog { width: 100%; height: 100dvh; max-height: 100dvh; }
+}
 .admin-command-panel { inset: 14dvh auto auto 50%; translate: -50% 0; width: min(512px, calc(100% - 32px)); border-radius: 12px; overflow: hidden; }
 .admin-command-form { display: flex; align-items: center; gap: 10px; min-height: 48px; padding-inline: 14px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); }
 .admin-command-form input { flex: 1; min-width: 0; min-height: 44px; color: var(--foreground); }
@@ -364,35 +620,125 @@
 }
 
 .admin-login-shell {
-  --login-input: var(--background);
-  --login-ink: var(--foreground);
-  --login-muted: var(--muted-foreground);
-  --login-line: var(--border);
-  --login-hover: var(--muted);
-  --login-field-focus: var(--primary);
-  --login-focus: var(--primary);
+  --login-bg: #efefed;
+  --login-surface: #f9f9f7;
+  --login-input: #fff;
+  --login-ink: #171717;
+  --login-muted: #595959;
+  --login-line: #19191930;
+  --login-focus: #353535;
+  --login-beam: #777;
+  --login-chip: #f8f8f5;
+  --login-hover: #e6e6e3;
+  --login-button: #202020;
+  --login-button-ink: #fff;
+  --login-spot: #fffc;
+  --login-shadow: #0002;
+  --primary: var(--login-focus);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
-  padding: clamp(18px, 1.5vw, 40px);
-  column-gap: 2.75vw;
-  background: var(--background);
+  overflow: clip;
+  padding: clamp(22px, 2.4vw, 40px) clamp(24px, 3.35vw, 64px) clamp(24px, 3vw, 46px);
+  color: var(--login-ink);
+  background: radial-gradient(ellipse 31% 62% at 51% -16%, var(--login-spot), transparent 100%), var(--login-bg);
 }
-.admin-login-actions, .admin-login-footer { display: flex; align-items: center; justify-content: space-between; padding: 1.1em; }
-.admin-login-main { display: grid; place-items: center; padding: 2em 0; }
-.admin-login { width: min(100%, clamp(364px, 22vw, 462px)); }
-.admin-login h1 { font-size: 2em; font-weight: 670; }
-.admin-login p { margin-top: .5em; }
-.admin-login-heading p, .admin-login-footer { color: var(--muted-foreground); }
-.admin-login form { display: grid; gap: 1.4em; margin-top: 2em; }
-.admin-login form button[type="submit"] { height: 3.15em; font-weight: 600; margin-top: .55em; border-radius: 9px; }
-.admin-login-artwork { position: relative; grid-column: 2; grid-row: 1 / -1; overflow: hidden; border-radius: 22px; background: var(--muted); }
-.admin-login-artwork img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
-.admin-login-artwork figcaption { position: absolute; inset: auto 0 0; display: grid; gap: .5em; padding: 9em 2.6em 2.5em; color: #fff; background: linear-gradient(transparent, #11152599); }
-.admin-login-artwork strong { font-size: 1.4em; }
-.admin-login-artwork span { font-size: var(--admin-label); }
-@media (max-width: 840px) {
-  .admin-login-shell { grid-template-columns: minmax(0, 1fr); }
-  .admin-login-artwork { display: none; }
-  .admin-login-actions, .admin-login-footer { padding-inline: 0; }
+[data-admin-theme="dark"] .admin-login-shell {
+  --login-bg: #0b0c0d;
+  --login-surface: #151617;
+  --login-input: #101112;
+  --login-ink: #f4f4f3;
+  --login-muted: #a1a1a1;
+  --login-line: #ffffff26;
+  --login-focus: #f5f5f3;
+  --login-beam: #f5f5f3;
+  --login-chip: #101112;
+  --login-hover: #272829;
+  --login-button: #f2f2f1;
+  --login-button-ink: #141414;
+  --login-spot: #bfc2c07d;
+  --login-shadow: #0008;
+}
+.admin-login-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse 42% 73% at 55% 38%, black 22%, #000b 62%, transparent);
+}
+.admin-login-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.admin-login-brand { display: flex; align-items: center; gap: 10px; font-size: 27px; font-weight: 680; }
+.admin-login-brand svg { width: 40px; height: 40px; stroke-width: 2.4; }
+.admin-login-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: clamp(34px, 7.5vw, 144px);
+  width: min(100%, 1540px);
+  margin-inline: auto;
+  padding: 28px 0;
+}
+.admin-login-artwork { display: none; }
+@media (min-width: 900px) {
+  .admin-login-main {
+    grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+    padding-inline: clamp(16px, 2vw, 36px);
+  }
+  .admin-login-artwork {
+    display: block;
+    justify-self: start;
+    width: min(100%, 568px, calc((100dvh - 228px) * 1.2));
+    mask-image: linear-gradient(black 68%, #000b 90%, transparent);
+  }
+  .admin-login-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(14px, 1.7vw, 24px);
+    padding: 12px 1px clamp(20px, 2.1vw, 30px);
+  }
+  .admin-login-tiles img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 6;
+    border-radius: 12px;
+    object-fit: cover;
+    transform: skewY(4deg);
+    opacity: .9;
+  }
+  .admin-login-tiles img:nth-child(3n + 2) { translate: 0 12px; }
+  .admin-login-tiles img:nth-child(3n) { translate: 0 24px; }
+}
+.admin-login {
+  --login-field-focus: #737373;
+  width: min(100%, 440px);
+  padding: clamp(22px, 2.75vw, 38px);
+}
+.admin-login-heading h1 { font-size: clamp(25px, 2.2vw, 31px); font-weight: 690; line-height: 1.25; }
+.admin-login-heading p { margin-top: 9px; color: var(--login-muted); font-size: 15px; }
+.admin-login-footer { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.admin-login-footer small { margin-left: auto; color: var(--login-muted); font-size: 13px; }
+.admin-login-tagline { display: none; }
+@media (min-width: 900px) {
+  .admin-login-tagline { display: block; }
+  .admin-login-tagline p:first-child { font-size: clamp(29px, 3.25vw, 48px); font-weight: 680; line-height: 1.2; }
+  .admin-login-tagline p:last-child { margin-top: 7px; color: var(--login-muted); font-size: clamp(16px, 1.5vw, 23px); }
+}
+.admin-login form { display: grid; gap: 18px; margin-top: 29px; }
+@media (min-width: 900px) and (max-height: 790px) {
+  .admin-login-shell { padding-block: 3dvh; }
+  .admin-login-main { padding-block: 2dvh; }
+}
+@media (min-width: 900px) and (min-height: 760px) {
+  .admin-login-main { padding-top: 60px; padding-bottom: 16px; }
+  .admin-login { padding-block: 43px 45px; }
+  .admin-login form { gap: 22px; margin-top: 35px; }
+  .admin-login form button[type="submit"] { margin-top: 24px; }
 }

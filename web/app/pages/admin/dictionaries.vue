@@ -2,7 +2,7 @@
 import { Plus } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import '~/assets/css/admin-ops.css'
-import type { AdminOption } from '~/types/admin'
+import type { AdminOption, AdminPage } from '~/types/admin'
 import type { ReferenceDictionaryOption, ReferenceLibrary } from '~/types/reference'
 
 /** 后台字典管理表项结构（涵盖分类/模型/标签/来源与参考图库筛选项） */
@@ -17,6 +17,11 @@ interface DictionaryOption extends AdminOption {
   contentSensitive?: boolean
 }
 
+interface DictionaryPage extends AdminPage<DictionaryOption> {
+  section: string
+  maxSortOrder: number
+}
+
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useSeoMeta({ title: '字典管理', robots: 'noindex' })
 
@@ -27,45 +32,49 @@ const tabs = [
   { value: 'sources', label: '来源' },
   { value: 'references', label: '参考图库' },
 ] as const
-type Section = Exclude<typeof tabs[number]['value'], 'references'>
-const tab = ref(useRoute().query.type === 'references' ? 'references' : 'categories')
+const initialTab = useRoute().query.type
+const tab = ref(tabs.find(item => item.value === initialTab)?.value ?? 'categories')
 const selectedTab = computed(() => tabs.find(item => item.value === tab.value) ?? tabs[0])
 const section = computed(() => selectedTab.value.value)
 const referenceSection = computed(() => section.value === 'references')
 const label = computed(() => referenceSection.value ? '字典项' : selectedTab.value.label)
 const nameLimit = computed(() => section.value === 'sources' ? 180 : 100)
-const mainDictionary = useAdminRead<Record<Section, DictionaryOption[]>>('/api/admin/dictionaries')
-const library = ref<ReferenceLibrary>('pose')
-const facetGroup = ref('body')
+const reference = ref<{ library: ReferenceLibrary; group: string }>({ library: 'pose', group: 'body' })
 const facetGroupOptions = computed(() => [
-  ...referenceFacetGroups[library.value].map(group => ({ value: group.key, label: group.label })),
-  ...(library.value === 'costume' ? [{ value: 'source', label: '来源' }] : []),
+  ...referenceFacetGroups[reference.value.library].map(group => ({ value: group.key, label: group.label })),
+  ...(reference.value.library === 'costume' ? [{ value: 'source', label: '来源' }] : []),
 ])
-const referencePath = computed(() => '/api/admin/references/dictionary/' + library.value + '/' + facetGroup.value)
-const referenceDictionary = useLazyFetch<ReferenceDictionaryOption[]>(referencePath, { immediate: referenceSection.value, watch: false })
-const dictionaryPath = computed(() => referenceSection.value ? referencePath.value : '/api/admin/dictionaries/' + section.value)
-const data = computed(() => referenceSection.value ? referenceDictionary.data.value : mainDictionary.data.value)
-const status = computed(() => referenceSection.value ? referenceDictionary.status.value : mainDictionary.status.value)
-const error = computed(() => referenceSection.value ? referenceDictionary.error.value : mainDictionary.error.value)
-const refresh = () => referenceSection.value ? referenceDictionary.refresh() : mainDictionary.refresh()
+const dictionaryPath = computed(() => referenceSection.value
+  ? '/api/admin/references/dictionary/' + reference.value.library + '/' + reference.value.group
+  : '/api/admin/dictionaries/' + section.value)
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
 
-const options = computed<DictionaryOption[]>(() => referenceSection.value ? referenceDictionary.data.value ?? []
-  : mainDictionary.data.value?.[section.value as Section] ?? [])
-const page = ref(1)
-const pageSize = ref(10)
+const pagination = ref({ page: 1, pageSize: 10 })
 const autoPageSize = ref(true)
-const visible = computed(() => options.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-watch([section, referencePath], () => {
-  page.value = 1
-  if (referenceSection.value) void referenceDictionary.refresh()
+watch(dictionaryPath, () => { pagination.value.page = 1 }, { flush: 'sync' })
+
+const { data: result, status, error, refresh } = useAdminRead<DictionaryPage | ReferenceDictionaryOption[]>(
+  dictionaryPath, () => referenceSection.value ? {} : pagination.value,
+)
+// 参考图库按图库和筛选组取小列表，主字典由后端分页，避免标签全量下发。
+const data = computed(() => {
+  const value = result.value
+  if (!value || error.value) return
+  if (!Array.isArray(value)) return value.section === section.value ? value : undefined
+  if (!referenceSection.value || status.value === 'pending') return
+  const { page, pageSize } = pagination.value
+  const start = (page - 1) * pageSize
+  return {
+    items: value.slice(start, start + pageSize), total: value.length,
+    page, pageSize, maxSortOrder: value.at(-1)?.sortOrder ?? 0,
+  }
 })
 
 /** 切换参考图库维度并默认选中该图库的第一个筛选组 */
 function changeLibrary(value: string) {
-  library.value = value as ReferenceLibrary
-  facetGroup.value = referenceFacetGroups[library.value][0].key
+  const library = value as ReferenceLibrary
+  reference.value = { library, group: referenceFacetGroups[library][0].key }
 }
 
 const open = ref(false)
@@ -79,8 +88,8 @@ const draft = reactive({ key: '', name: '', sortOrder: '0', contentSensitive: fa
 
 /** 打开新增或编辑字典项弹窗（新增时默认排在末位之后） */
 function edit(option?: DictionaryOption) {
-  if (busy.value || status.value === 'pending') return
-  const lastOrder = options.value.at(-1)?.sortOrder ?? 0
+  if (busy.value || status.value === 'pending' || !data.value) return
+  const lastOrder = data.value.maxSortOrder
   editingKey.value = option?.key ?? ''
   draft.key = editingKey.value
   draft.name = option?.name ?? ''
@@ -140,24 +149,24 @@ async function changeStatus(item: DictionaryOption) {
     <h1 class="sr-only">字典管理</h1>
     <div class="ops-toolbar">
       <div class="ops-tabs" role="group" aria-label="字典类型">
-        <button v-for="item in tabs" :key="item.value" type="button" :aria-pressed="tab === item.value" @click="tab = item.value">
+        <UiButton unstyled v-for="item in tabs" :key="item.value" type="button" :aria-pressed="tab === item.value" @click="tab = item.value">
           {{ item.label }}
-        </button>
+        </UiButton>
       </div>
       <div v-if="referenceSection" class="admin-actions">
-        <UiSelect :model-value="library" :options="referenceLibraryOptions" label="字典所属图库" @update:model-value="changeLibrary" />
-        <UiSelect v-model="facetGroup" :options="facetGroupOptions" label="参考图库字典组" />
+        <UiSelect :model-value="reference.library" :options="referenceLibraryOptions" label="字典所属图库" @update:model-value="changeLibrary" />
+        <UiSelect v-model="reference.group" :options="facetGroupOptions" label="参考图库字典组" />
       </div>
-      <UiButton type="button" :disabled="busy || status === 'pending'" @click="edit()"><Plus aria-hidden="true" /> 新增{{ label }}</UiButton>
+      <UiButton type="button" :disabled="busy || status === 'pending' || !data" @click="edit()"><Plus aria-hidden="true" /> 新增{{ label }}</UiButton>
     </div>
 
     <section class="admin-list-panel ops-table dictionaries-list" :aria-label="label + '列表'"
              :aria-busy="status === 'pending' || busy">
-      <AdminEmptyState v-if="error && !data" title="字典加载失败" role="alert">
+      <AdminEmptyState v-if="error" title="字典加载失败" role="alert">
         <UiButton variant="outline" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
       <AdminLoading v-else-if="!data" :label="'正在加载' + label" :columns="6" />
-      <UiTable v-else-if="options.length" :label="label + '列表'" :class="autoPageSize && visible.length === pageSize ? 'ops-fill' : ''">
+      <UiTable v-else-if="data.items.length" :label="label + '列表'" :class="autoPageSize && data.items.length === data.pageSize ? 'table-fill' : ''">
         <template #header>
           <tr>
             <th scope="col">{{ label }}名称</th>
@@ -168,7 +177,7 @@ async function changeStatus(item: DictionaryOption) {
             <th scope="col">操作</th>
           </tr>
         </template>
-        <tr v-for="item in visible" :key="item.key" @click="edit(item)">
+        <tr v-for="item in data.items" :key="item.key" @click="edit(item)">
           <th scope="row">
             <div class="flex min-w-0 items-center gap-2">
               <span class="truncate" :title="item.name">{{ item.name }}</span>
@@ -184,27 +193,28 @@ async function changeStatus(item: DictionaryOption) {
           <td><span class="ops-chip" :data-status="item.enabled ? 'success' : undefined">{{ item.enabled ? '已启用' : '已停用' }}</span></td>
           <td>
             <div class="flex items-center justify-end gap-5">
-              <button type="button" class="ops-link" :aria-label="'编辑' + item.name" :disabled="busy || status === 'pending'"
-                      @click.stop="edit(item)">编辑</button>
-              <button type="button" class="ops-link" :class="{ 'ops-pause': item.enabled }"
+              <UiButton unstyled type="button" class="ops-link" :aria-label="'编辑' + item.name" :disabled="busy || status === 'pending'"
+                      @click.stop="edit(item)">编辑</UiButton>
+              <UiButton unstyled type="button" class="ops-link" :class="{ 'ops-pause': item.enabled }"
                       :aria-label="(item.enabled ? '停用' : '启用') + item.name" :disabled="busy || status === 'pending'"
                       @click.stop="statusTarget = item; confirmOpen = true">
                 {{ item.enabled ? '停用' : '启用' }}
-              </button>
+              </UiButton>
             </div>
           </td>
         </tr>
       </UiTable>
       <AdminEmptyState v-else :title="'暂无' + label" />
-      <UiPagination v-if="options.length" :page="page" :page-size="pageSize" :total="options.length"
-                    :auto-fit="autoPageSize" fill-rows :busy="status === 'pending' || busy" @page="page = $event"
-                    @page-size="autoPageSize = false; pageSize = $event; page = 1" @auto-size="autoPageSize = true; pageSize = $event; page = 1" />
+      <UiPagination v-if="data?.total" :page="data.page" :page-size="data.pageSize" :total="data.total"
+                    :auto-fit="autoPageSize" fill-rows :busy="status === 'pending' || busy" @page="pagination.page = $event"
+                    @page-size="autoPageSize = false; pagination = { page: 1, pageSize: $event }"
+                    @auto-size="autoPageSize = true; pagination = { page: 1, pageSize: $event }" />
     </section>
 
     <AdminDrawer v-model:open="open" :width="520" :title="(editingKey ? '编辑' : '新增') + label">
       <form :id="editorId" class="ops-form" @submit.prevent="save">
         <p v-if="referenceSection" class="ops-hint">
-          {{ referenceLibraryOptions.find(item => item.value === library)?.label }} / {{ facetGroupOptions.find(item => item.value === facetGroup)?.label }}
+          {{ referenceLibraryOptions.find(item => item.value === reference.library)?.label }} / {{ facetGroupOptions.find(item => item.value === reference.group)?.label }}
         </p>
         <div class="admin-field">
           <label :for="editorId + '-name'">名称</label>

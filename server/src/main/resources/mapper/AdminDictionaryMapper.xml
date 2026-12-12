@@ -1,38 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mayday.frameset.admin.AdminDictionaryMapper">
-  <select id="listCategories" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
-    SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-    FROM tbl_dict_category d
-    LEFT JOIN tbl_case_item c ON c.category_id = d.id
-    GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled
-    ORDER BY d.sort_order, d.id
+  <!-- 总数和列表共用同一范围，排除没有作品引用的历史来源。 -->
+  <sql id="dictionaryRows">
+    FROM
+    <choose>
+      <when test="section == 'categories'">tbl_dict_category d</when>
+      <when test="section == 'models'">tbl_dict_model d</when>
+      <when test="section == 'tags'">tbl_dict_tag d</when>
+      <when test="section == 'sources'">
+        tbl_dict_source d
+        WHERE d.slug NOT LIKE 'legacy:%'
+           OR EXISTS (SELECT 1 FROM tbl_case_item c WHERE c.source_dict_key = d.slug)
+      </when>
+    </choose>
+  </sql>
+
+  <sql id="dictionaryOrder">
+    ORDER BY d.sort_order,
+    <choose>
+      <when test="section == 'categories'">d.id</when>
+      <when test="section == 'sources'">d.name, d.slug</when>
+      <otherwise>d.name, d.id</otherwise>
+    </choose>
+  </sql>
+
+  <select id="summary" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$Summary">
+    SELECT COUNT(*) AS total, COALESCE(MAX(d.sort_order), 0) AS max_sort_order
+    <include refid="dictionaryRows"/>
   </select>
 
-  <!-- 过滤已无作品引用的 legacy 历史来源，避免字典页残留无效项 -->
-  <select id="listSources" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
-    SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-    FROM tbl_dict_source d
-    LEFT JOIN tbl_case_item c ON c.source_dict_key = d.slug
-    GROUP BY d.slug, d.name, d.sort_order, d.enabled
-    HAVING d.slug NOT LIKE 'legacy:%' OR COUNT(c.id) &gt; 0
-    ORDER BY d.sort_order, d.name, d.slug
-  </select>
-
-  <select id="listModels" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
-    SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(c.id) AS case_count, d.enabled
-    FROM tbl_dict_model d
-    LEFT JOIN tbl_case_item c ON c.model_id = d.id
-    GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled
-    ORDER BY d.sort_order, d.name, d.id
-  </select>
-
-  <select id="listTags" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
-    SELECT d.slug AS `key`, d.name, d.sort_order, COUNT(ct.case_id) AS case_count, d.enabled
-    FROM tbl_dict_tag d
-    LEFT JOIN tbl_case_tag ct ON ct.tag_id = d.id
-    GROUP BY d.id, d.slug, d.name, d.sort_order, d.enabled
-    ORDER BY d.sort_order, d.name, d.id
+  <!-- 先分页，再按关联索引统计本页词条的作品数。旧全量接口不传 limit。 -->
+  <select id="options" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
+    SELECT d.slug AS `key`, d.name, d.sort_order,
+      <choose>
+        <when test="section == 'categories'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.category_id = d.id)</when>
+        <when test="section == 'models'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.model_id = d.id)</when>
+        <when test="section == 'tags'">(SELECT COUNT(*) FROM tbl_case_tag ct WHERE ct.tag_id = d.id)</when>
+        <when test="section == 'sources'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.source_dict_key = d.slug)</when>
+      </choose> AS case_count, d.enabled
+    FROM (
+      SELECT d.* <include refid="dictionaryRows"/>
+      <if test="limit != null">
+        <include refid="dictionaryOrder"/>
+        LIMIT #{limit} OFFSET #{offset}
+      </if>
+    ) d
+    <include refid="dictionaryOrder"/>
   </select>
 
   <!-- 标签检索优先返回前缀匹配项，最多返回 24 条供编辑器下拉选择 -->

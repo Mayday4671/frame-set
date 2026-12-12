@@ -1,5 +1,6 @@
 package com.mayday.frameset.catalog;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -76,8 +77,13 @@ class CatalogService {
     /**
      * 汇总公开图库的分类、模型与标签筛选项。
      */
-    Facets facets() {
-        return new Facets(mapper.findCategories(), mapper.findModels(), mapper.findTags());
+    Facets facets(boolean compact, List<String> selected) {
+        if (!compact) return new Facets(mapper.findCategories(), mapper.findModels(), tags(1));
+        // 折叠时展示前 8 个，多取一个用于判断是否显示「更多标签」。
+        var tags = new ArrayList<>(mapper.findTags(10, 9, List.of()));
+        var missing = selected.stream().filter(slug -> tags.stream().noneMatch(tag -> tag.slug().equals(slug))).toList();
+        if (!missing.isEmpty()) tags.addAll(mapper.findTags(1, null, missing));
+        return new Facets(mapper.findCategories(), mapper.findModels(), tags);
     }
 
     /** 查询公开可用分类列表（独立单表聚合，避免重复查询模型与标签） */
@@ -91,8 +97,8 @@ class CatalogService {
     }
 
     /** 查询公开可用标签列表及关联案例数（独立单表聚合） */
-    List<TagFacet> tags() {
-        return mapper.findTags();
+    List<TagFacet> tags(int minCases) {
+        return mapper.findTags(minCases, null, List.of());
     }
 
     /**

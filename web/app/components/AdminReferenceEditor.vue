@@ -3,12 +3,12 @@ import { Plus, X } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { ReferenceDictionaryOption, ReferenceImage, ReferenceInput, ReferenceVariant, ReferenceView } from '~/types/reference'
 
-const props = defineProps<{ editing: boolean; busy: boolean; error: string }>()
+const props = defineProps<{ editing: boolean; busy: boolean; error: string; initialImage?: number }>()
 const input = defineModel<ReferenceInput>({ required: true })
 const emit = defineEmits<{ save: []; close: [] }>()
 const formId = useId()
 const tab = ref('basic')
-const activeImage = ref(0)
+const activeImage = ref(props.initialImage ?? 0)
 const group = ref(referenceFacetGroups[input.value.library][0].key as string)
 const tagKey = ref('_none')
 const groups = computed(() => referenceFacetGroups[input.value.library].map(item => ({ value: item.key, label: item.label })))
@@ -68,10 +68,9 @@ async function submit(event: Event) {
 </script>
 
 <template>
-  <UiDialog :open="true" :title="editing ? '编辑参考素材' : '新增参考素材'" panel-class="admin-reference-editor max-w-[min(80rem,94vw)]"
-            :close-on-outside="false" :close-on-esc="!busy" :show-close="!busy" @update:open="value => { if (!value && !props.busy) emit('close') }">
+  <AdminReferenceImages v-model="activeImage" :images="input.images" :title="input.title" editing :busy="busy"
+                        :dialog-title="editing ? '编辑参考素材' : '新增参考素材'" @close="emit('close')">
     <form :id="formId" class="reference-editor" novalidate @submit.prevent="submit">
-      <AdminReferenceImages v-model="activeImage" :images="input.images" :title="input.title" editing />
       <TabsRoot v-model="tab" class="min-w-0">
         <TabsList class="reference-tabs" aria-label="参考素材编辑分区">
           <TabsTrigger v-for="item in tabItems" :key="item.value" :value="item.value" type="button" class="reference-tab">
@@ -124,7 +123,7 @@ async function submit(event: Event) {
                         @click="addTag"><Plus aria-hidden="true" /> 添加标签</UiButton>
             </div>
             <p v-if="dictionaryError" class="flex items-center gap-2 text-sm text-muted-foreground" role="alert">
-              字典加载失败 <UiButton type="button" variant="ghost" size="sm" @click="refreshDictionary()">重试</UiButton>
+              字典加载失败 <UiButton type="button" variant="outline" size="sm" @click="refreshDictionary()">重试</UiButton>
             </p>
           </div>
         </TabsContent>
@@ -160,17 +159,10 @@ async function submit(event: Event) {
       <UiButton type="button" variant="outline" :disabled="busy" @click="emit('close')">取消</UiButton>
       <UiButton type="submit" :form="formId" :disabled="busy">{{ busy ? '正在保存…' : '保存素材' }}</UiButton>
     </template>
-  </UiDialog>
+  </AdminReferenceImages>
 </template>
 
 <style scoped>
-.reference-editor {
-  display: grid;
-  grid-template-columns: minmax(0, .75fr) minmax(0, 1fr);
-  gap: clamp(1.5rem, 2vw, 2.5rem);
-  align-items: start;
-  margin-block-start: 1.25rem;
-}
 .reference-tabs { display: flex; flex-wrap: wrap; gap: 1.75em; border-bottom: 1px solid var(--border); }
 .reference-tab {
   color: var(--muted-foreground);
@@ -183,5 +175,4 @@ async function submit(event: Event) {
 .reference-tab[data-state=active] { border-color: currentColor; font-weight: 600; }
 .reference-section { padding-block-start: 1.2rem; }
 .reference-section :deep(input[readonly]) { color: var(--muted-foreground); background: var(--muted); }
-@media (width < 810px) { .reference-editor { grid-template-columns: minmax(0, 1fr); } }
 </style>

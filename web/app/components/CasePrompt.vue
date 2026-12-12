@@ -73,8 +73,10 @@ async function copyPrompt() {
 
 <template>
   <ShadcnCollapsible v-model:open="expanded" class="case-prompt">
-    <div v-if="!inDialog || text.trim()" class="prompt-controls">
-      <component :is="heading" v-if="!inDialog" class="prompt-heading">{{ fullText ? '提示词' : '对应提示词' }}</component>
+    <div v-if="!inDialog || text.trim() || $slots.heading" class="prompt-controls">
+      <slot name="heading">
+        <component :is="heading" v-if="!inDialog" class="prompt-heading">{{ fullText ? '提示词' : '对应提示词' }}</component>
+      </slot>
       <UiSegmentedControl v-if="original && chinese" v-model="version" :options="variants" label="提示词语言" class="prompt-versions" />
       <p v-else-if="!fullText && text.trim()" class="prompt-versions prompt-language">{{ version === 'chinese' ? '中文译文' : originalLabel }}</p>
       <UiButton v-if="text.trim()" type="button" size="sm" class="prompt-copy" @click="copyPrompt">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RotateCcw, Search, UsersRound } from '@lucide/vue'
+import { RotateCcw, UsersRound } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import '~/assets/css/admin-ops.css'
@@ -38,7 +38,6 @@ const statusOptions = [
   { value: 'enabled', label: '正常' },
   { value: 'disabled', label: '已停用' },
 ]
-const pageSizes = [10, 20]
 const autoPageSize = ref(true)
 const search = ref('')
 const query = ref({
@@ -61,11 +60,11 @@ const statusFilter = computed({
     query.value = { ...query.value, page: 1, enabled: value === 'ALL' ? undefined : value === 'enabled' }
   },
 })
-const updateSearch = useDebounceFn((value: string) => {
-  const q = value.trim()
+function applySearch() {
+  const q = search.value.trim()
   if (q !== query.value.q) query.value = { ...query.value, page: 1, q }
-}, 180)
-watch(search, updateSearch)
+}
+watch(search, useDebounceFn(applySearch, 180))
 
 /** 重置全部筛选条件并回到第 1 页 */
 function clearFilters() {
@@ -117,14 +116,12 @@ async function changeStatus() {
   <div class="admin-page-stack admin-table-page users-page">
     <h1 class="sr-only">用户管理</h1>
     <div class="ops-toolbar">
-      <div class="admin-search-field">
-        <Search :size="14" aria-hidden="true" />
-        <UiSearchInput v-model="search" maxlength="200" class="flex-1" aria-label="搜索用户"
-                       placeholder="搜索用户昵称或邮箱…" :has-applied-query="!!query.q" />
-      </div>
+      <InspiraHaloSearch v-model="search" appearance="toolbar" class="admin-search-field" label="搜索用户"
+                         :maxlength="200" placeholder="搜索用户昵称或邮箱…" :has-applied-query="!!query.q"
+                         @submit="applySearch" @clear="applySearch" />
       <UiSelect v-model="loginFilter" label="登录方式" :options="loginOptions" />
       <UiSelect v-model="statusFilter" label="账号状态" :options="statusOptions" />
-      <UiButton type="button" variant="ghost" size="sm" :disabled="!search && !query.q && query.enabled === undefined && !query.login"
+      <UiButton type="button" variant="outline" size="sm" :disabled="!search && !query.q && query.enabled === undefined && !query.login"
                 @click="clearFilters"><RotateCcw aria-hidden="true" /> 清空筛选</UiButton>
     </div>
 
@@ -133,7 +130,7 @@ async function changeStatus() {
         <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
       </AdminEmptyState>
       <AdminLoading v-else-if="!data" label="正在加载用户" :columns="6" />
-      <UiTable v-else-if="data?.items.length" :class="autoPageSize && data.items.length === data.pageSize ? 'ops-fill' : ''" label="用户列表">
+      <UiTable v-else-if="data?.items.length" :class="autoPageSize && data.items.length === data.pageSize ? 'table-fill' : ''" label="用户列表">
         <template #header>
           <tr>
             <th scope="col">用户</th>
@@ -164,13 +161,13 @@ async function changeStatus() {
           <td><span class="ops-chip" :data-status="item.enabled ? 'success' : undefined">{{ item.enabled ? '正常' : '已停用' }}</span></td>
           <td><time :datetime="item.createdAt" class="tabular-nums text-muted-foreground">{{ formatAdminTime(item.createdAt) }}</time></td>
           <td>
-            <button type="button" class="ops-link" :disabled="busy || status === 'pending'" :aria-label="`查看 ${item.email}`" @click.stop="select(item)">查看</button>
+            <UiButton unstyled type="button" class="ops-link" :disabled="busy || status === 'pending'" :aria-label="`查看 ${item.email}`" @click.stop="select(item)">查看</UiButton>
           </td>
         </tr>
       </UiTable>
       <AdminEmptyState v-else :icon="UsersRound"
                        :title="query.q || query.enabled !== undefined || query.login ? '没有匹配的用户' : '暂无注册用户'" />
-      <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :page-sizes="pageSizes"
+      <UiPagination v-if="data && !error" :page="data.page" :page-size="data.pageSize" :max-page-size="50"
                     :total="data.total" :busy="status === 'pending' || busy" :auto-fit="autoPageSize" fill-rows @page="query.page = $event"
                     @page-size="autoPageSize = false; query = { ...query, page: 1, pageSize: $event }"
                     @auto-size="autoPageSize = true; query = { ...query, page: 1, pageSize: $event }" />

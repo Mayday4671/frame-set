@@ -5,27 +5,31 @@ import {
   BookMarked,
   BookmarkPlus,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  CloudCog,
   Copy,
-  Download,
-  ExternalLink,
   ImagePlus,
+  Images,
   KeyRound,
   LayoutGrid,
   Layers3,
   LoaderCircle,
   Maximize2,
-  Plus,
+  PersonStanding,
   RefreshCw,
   ShieldCheck,
+  Shirt,
   Shuffle,
   Sparkles,
-  Square,
   Trash2,
   Upload,
+  UserRound,
   WandSparkles,
   X,
 } from '@lucide/vue'
 import type { ComponentPublicInstance } from 'vue'
+import { useElementSize, useObjectUrl } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import { imageProviderModelOptions, imageProviders, isHostedReferenceImage, isImageProvider, type ImageProvider } from '#shared/utils/imageProviders'
 import type { StudioBaseImageSource } from '~/components/StudioBaseImageDialog.vue'
@@ -33,15 +37,14 @@ import type { StudioFavoritesTab } from '~/components/StudioFavoritesDialog.vue'
 import type { ReferenceImage, ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
 import type { AdminStudioImageProfile, StudioGeneratedImage } from '~/types/studio'
 import type { CharacterExpression, CharacterStyle } from '~/utils/characterPrompt'
+import { decodeLocalImageBlob } from '~/utils/imageApi'
 import type { StudioReferenceRole } from '~/utils/imageGeneration'
 import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
-import { fitStudioImage, studioAspectOptions, studioImageDimensions, studioResolutionPresets } from '~/utils/studioImageSize'
+import { fitStudioImage, studioAspectOptions, studioImageDimensions, studioResolutionPresets, type StudioImageResult } from '~/utils/studioImageSize'
 
 /**
  * AI 角色合成台页面（/references/studio）。
- * 桌面端采用「50:50 左配方控制栏 + 右首屏成图主舞台」双栏工作台布局：
- * - 左侧集成三槽参考配方（支持统一悬浮操作浮层、连续收藏挑选、随机搭配与清空）、模型参数配置、配方提示词与吸底生成按钮；
- * - 右侧为成图主舞台，支持流光生成态、交互式空态引导、会话历史对比与高清缩放预览。
+ * 桌面端左侧配方、右侧预览，窄屏按表单、成图的顺序排列。
  */
 const props = defineProps<{ admin?: boolean }>()
 defineSlots<{ 'result-actions'?: (props: { result: StudioGeneratedImage; optimizingPrompt: boolean }) => unknown }>()
@@ -71,6 +74,7 @@ const {
   saveRecipe,
 } = useReferenceFavorites()
 const studioLibraries = characterReferenceOrder.map(getReferenceLibrary)
+const referenceIcons = { portrait: UserRound, costume: Shirt, pose: PersonStanding }
 const { provider: savedProvider, profiles, profileFor, transfer, proxy, keyPersistence, keyFor } = useImageApiConfig()
 const adminProfiles = props.admin ? useAdminRead<AdminStudioImageProfile[]>('/api/admin/settings/studio-images') : undefined
 const sharedProfiles = computed(() => adminProfiles?.data.value ?? [])
@@ -111,13 +115,46 @@ const { settings: publicSettings, refresh: refreshPublicSettings } = usePublicSe
 const generating = useState('reference-studio-generating', () => false)
 const optimizingPrompt = ref(false)
 const promptOptimized = ref(false)
-const history = useState<StudioGeneratedImage[]>(`${historyKey}-history`, () => [])
+type HistoryEntry = Omit<StudioGeneratedImage, 'src' | 'file'> & StudioImageResult
+const history = useState<HistoryEntry[]>(`${historyKey}-history`, () => [])
 const activeHistoryId = useState<number | null>(`${historyKey}-active-history`, () => null)
-const generated = computed(() => history.value.find(item => item.id === activeHistoryId.value) ?? history.value[0])
-const activeHistoryIndex = computed(() => generated.value ? history.value.findIndex(item => item.id === generated.value!.id) : -1)
+const activeHistoryIndex = computed(() => history.value.length
+  ? Math.max(0, history.value.findIndex(item => item.id === activeHistoryId.value)) : -1)
+const selectedResult = computed(() => history.value[activeHistoryIndex.value])
+// 仅给选中的原图创建临时地址。切图或离开页面时，VueUse 会释放旧地址。
+const resultUrl = useObjectUrl(computed(() => {
+  const src = selectedResult.value?.src
+  return typeof src === 'string' ? undefined : src
+}))
+const generated = computed<StudioGeneratedImage | undefined>(() => {
+  const entry = selectedResult.value
+  if (!entry) return
+  if (typeof entry.src === 'string') return { ...entry, src: entry.src }
+  return resultUrl.value ? { ...entry, src: resultUrl.value, file: entry.src } : undefined
+})
 const previewOpen = ref(false)
 const lightboxRatio = ref(0.75)
+// 历史图按自身尺寸布局，修改下一张图的输出参数时保持当前预览稳定。
+const stageRatio = computed(() => {
+  const size = selectedResult.value ? selectedResult.value.size : outputSize.value
+  return size ? size.width / size.height : lightboxRatio.value
+})
 const stageRef = useTemplateRef<ComponentPublicInstance | HTMLElement>('stageRef')
+// 成图工具栏会换行，缩略图也会占用高度。用剩余画布高度反推预览列宽。
+const { height: canvasHeight } = useElementSize(useTemplateRef<HTMLElement>('stageCanvas'))
+const historyStrip = useTemplateRef<HTMLElement>('historyStrip')
+const { width: stripWidth } = useElementSize(historyStrip)
+
+// 更新选中项和缩放窗口时，仅移动缩略图条，保留配方和页面的滚动位置。
+watch([activeHistoryIndex, activeHistoryId, stripWidth], () => {
+  const strip = historyStrip.value
+  const thumb = strip?.querySelector<HTMLElement>('[aria-pressed="true"]')
+  if (!strip || !thumb || strip.scrollWidth <= strip.clientWidth) return
+  const left = thumb.offsetLeft - 3
+  const right = thumb.offsetLeft + thumb.offsetWidth + 3
+  if (left < strip.scrollLeft) strip.scrollLeft = left
+  else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth
+}, { flush: 'post' })
 
 /** 按成图自然宽高比更新灯箱容器比例（钳制在 0.4–2.4 之间避免极端长图撑爆视口） */
 function setLightboxRatio(width: number, height: number) {
@@ -221,16 +258,25 @@ async function applyImageUrlToTarget(
         return false
       }
     }
-    const response = await fetch(fetchUrl)
-    if (!response.ok) throw new Error('无法拉取该图片')
-    const blob = await response.blob()
+    let blob = generated.value?.src === trimmed ? generated.value.file : undefined
+    // 本地卡片互拖时直接解码，避免对 data: 地址发起被站点策略拦截的 fetch。
+    if (!blob && trimmed.startsWith('data:image/')) blob = decodeLocalImageBlob(trimmed)
+    if (!blob) {
+      const response = await fetch(fetchUrl, { referrerPolicy: 'no-referrer' })
+      if (!response.ok) throw new Error('无法拉取该图片')
+      blob = await response.blob()
+    }
     const mime = blob.type.toLowerCase()
     const normalizedType = mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/webp' ? mime : 'image/png'
     const ext = normalizedType === 'image/jpeg' ? 'jpg' : normalizedType === 'image/webp' ? 'webp' : 'png'
     const file = new File([blob], `${name}.${ext}`, { type: normalizedType })
     await applyLocalFile(target, file, sourceLabel)
     return true
-  } catch {
+  } catch (error) {
+    if (trimmed.startsWith('data:image/')) {
+      notify({ status: 'error', title: '本地图片读取失败', description: error instanceof Error ? error.message : '请重新选择图片。' })
+      return false
+    }
     notify({
       status: 'default',
       title: '该网页图片受跨域限制',
@@ -288,7 +334,7 @@ function handleDrop(target: StudioReferenceRole, event: DragEvent) {
   const dt = event.dataTransfer
   if (!dt) return
 
-  // 1. 页面内图片互拖（如右侧成图拖进主图/人像，或槽位之间互相复用）
+  // 1. 页面内图片互拖（如成图拖进主图/人像，或槽位之间互相复用）
   const internalRaw = dt.getData(INTERNAL_DRAG_MIME)
   if (internalRaw) {
     try {
@@ -432,33 +478,6 @@ const sections = computed(() => studioLibraries.map((library, index) => {
   if (!item) return { ...library, item: null, image: null, isLocal: false }
   return { ...library, item, image: item.images.find(image => image.url === slot.imageUrl) ?? item.images[0], isLocal: false }
 }))
-const visibleSlotSrc = reactive<Partial<Record<ReferenceLibrary, string>>>({})
-
-function targetSlotSrc(section: (typeof sections.value)[number]) {
-  return section.image ? (section.image.thumbnailUrl || section.image.url) : ''
-}
-
-watch(sections, (list) => {
-  for (const section of list) {
-    const target = targetSlotSrc(section)
-    if (!target) {
-      delete visibleSlotSrc[section.key]
-    } else if (!visibleSlotSrc[section.key]) {
-      visibleSlotSrc[section.key] = target
-    }
-  }
-}, { immediate: true })
-
-async function promoteSlotSrc(library: ReferenceLibrary, src: string, event: Event) {
-  const img = event.currentTarget as HTMLImageElement | null
-  if (img?.decode) {
-    try { await img.decode() } catch { /* 解码失败时仍回退展示目标图 */ }
-  }
-  const current = sections.value.find(section => section.key === library)
-  if (current && targetSlotSrc(current) === src) {
-    visibleSlotSrc[library] = src
-  }
-}
 const selected = computed(() => sections.value.flatMap(({ item, image, isLocal }) => item && image ? [{ item, image, isLocal }] : []))
 const gallerySelected = computed(() => selected.value.filter(entry => !entry.isLocal))
 const hasAnyReference = computed(() => Boolean(baseImage.value) || selected.value.length > 0)
@@ -470,10 +489,10 @@ const baseEditSummary = computed(() => {
   return `保留原图底图 · 替换${targets}`
 })
 const synthPreviewThumbs = computed(() => {
-  const list: { key: string; src: string }[] = []
-  if (baseImage.value) list.push({ key: 'base', src: baseImage.value.dataUrl })
-  for (const { item, image } of selected.value) {
-    list.push({ key: String(item.id), src: image.thumbnailUrl || image.url })
+  const list: { key: string; image: Pick<ReferenceImage, 'url' | 'thumbnailUrl'>; local: boolean }[] = []
+  if (baseImage.value) list.push({ key: 'base', image: { url: baseImage.value.dataUrl }, local: true })
+  for (const { item, image, isLocal } of selected.value) {
+    list.push({ key: String(item.id), image, local: isLocal })
   }
   return list.slice(0, 3)
 })
@@ -544,15 +563,6 @@ function openApiConfig() {
 function handleApiConfigSaved(nextProvider: ImageProvider, nextModel: string) {
   providerOverride.value = nextProvider
   if (nextModel) modelOverrides.value[nextProvider] = nextModel
-}
-
-/** 点击空舞台槽位时优先从收藏挑选，否则浏览对应参考图库。 */
-function handleStageSlotClick(library: ReferenceLibrary) {
-  if (favCountFor(library) > 0) {
-    openFavorites(library)
-  } else {
-    openReferenceLibrary(library)
-  }
 }
 
 function libraryLink(library: ReferenceLibrary) {
@@ -891,7 +901,7 @@ function stepHistory(direction: -1 | 1) {
 }
 
 /**
- * 发起多参考图角色合成请求（单次总超时 180 秒，支持手动取消），成功后保留最近 8 条会话内生成历史。
+ * 发起多参考图角色合成请求（单次总超时 180 秒，支持手动取消）。后台保留标签页内的成图，前台保留最近 8 张。
  */
 async function generate() {
   if (generationBusy.value || randomizing.value) return
@@ -941,7 +951,7 @@ async function generate() {
 
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)])
-  const label = imageProviders[config.provider].label + (model ? ' · ' + model : '')
+  const label = imageProviders[config.provider].label + (!props.admin && model ? ' · ' + model : '')
   const currentStyleLabel = style.value.label
   const generationRecipeKey = recipeKey.value
   generationRequest = controller
@@ -949,12 +959,14 @@ async function generate() {
   elapsedSeconds.value = 0
   stopElapsedTimer()
   elapsedTimer = setInterval(() => { elapsedSeconds.value += 1 }, 1000)
-  if (window.innerWidth < 1024) {
+  if (props.admin || window.innerWidth < 1024) {
     void nextTick(() => {
       const stageEl = stageRef.value instanceof HTMLElement
         ? stageRef.value
         : (stageRef.value?.$el instanceof HTMLElement ? stageRef.value.$el : null)
-      stageEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      if (stageEl && (!props.admin || stageEl.getBoundingClientRect().top >= window.innerHeight / 2)) {
+        stageEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      }
     })
   }
   try {
@@ -965,15 +977,15 @@ async function generate() {
       ...config, endpoint, model, key, signal, adminCsrf, outputSize: requestedSize,
     }, requestPrompt, references)
     if (original) {
-      let result = original
+      let result: StudioImageResult = original
       let fitted = true
       try {
-        result = await fitStudioImage(original, requestedSize, AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
+        result = await fitStudioImage(original, requestedSize, AbortSignal.any([signal, AbortSignal.timeout(15_000)]), props.admin)
       } catch {
         signal.throwIfAborted()
         fitted = false
       }
-      const entry: StudioGeneratedImage = {
+      const entry: HistoryEntry = {
         ...result,
         id: Date.now(),
         requestId: crypto.randomUUID(),
@@ -985,7 +997,8 @@ async function generate() {
         recipeKey: generationRecipeKey,
         size: fitted ? requestedSize : undefined,
       }
-      history.value = [entry, ...history.value].slice(0, 8)
+      history.value.unshift(entry)
+      if (!props.admin && history.value.length > 8) history.value.length = 8
       activeHistoryId.value = entry.id
       if (fitted) notify({ status: 'success', title: '角色图已生成' })
       else notify({ status: 'default', title: '角色图已生成', description: '浏览器无法调整成图尺寸，已保留服务商原图。' })
@@ -1013,14 +1026,6 @@ async function generate() {
   }
 }
 
-/** 触发浏览器下载当前预览的生成结果图 */
-function downloadGenerated() {
-  if (!generated.value?.download) return
-  const link = document.createElement('a')
-  link.href = generated.value.src
-  link.download = generated.value.download
-  link.click()
-}
 </script>
 
 <template>
@@ -1030,30 +1035,35 @@ function downloadGenerated() {
       <ReferenceNavigation />
     </UiCard>
 
-    <div class="studio-shell">
-      <!-- 左栏：配方控制区（参考图 + 参数 + 提示词 + 吸底生成操作栏） -->
+    <div class="studio-shell" :style="{
+      '--studio-aspect': stageRatio,
+      '--studio-result-height': generated && canvasHeight ? canvasHeight + 'px' : undefined,
+    }">
+      <!-- 配方控制区（参考图 + 参数 + 提示词 + 吸底生成操作栏） -->
       <div class="studio-controls">
-        <UiCard class="studio-section">
+        <UiCard class="studio-section studio-recipe">
           <input ref="uploadInputRef" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only"
                  aria-label="选择本地参考图片" @change="handleFileInput">
           <div class="studio-section-header flex-wrap">
             <div class="flex items-center gap-2">
               <h2>参考配方</h2>
               <UiBadge variant="secondary" class="h-5 px-2 text-[11px] font-semibold tabular-nums text-primary">
-                {{ baseImage ? `主图 + ${selected.length}/3` : `${selected.length} / 3` }}
+                {{ totalReferenceCount }} / {{ studioLibraries.length + 1 }}
               </UiBadge>
+              <span class="studio-drop-tip">支持拖拽或粘贴</span>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="studio-recipe-actions flex flex-wrap items-center gap-1.5">
               <UiButton v-if="admin" type="button" size="sm" variant="outline" class="h-7 gap-1 px-2 text-xs"
                         :aria-pressed="safe" :disabled="generating" @click="setSafe(!safe)">
                 <ShieldCheck class="size-3.5" aria-hidden="true" /> {{ safe ? '安全模式' : '18+ 完整模式' }}
               </UiButton>
-              <UiButton type="button" size="sm" variant="ghost" class="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              <UiButton type="button" size="sm" :variant="admin ? 'outline' : 'ghost'" class="h-7 gap-1 px-2 text-xs" :class="{ 'text-muted-foreground hover:text-foreground': !admin }"
                         :disabled="generating" title="一键随机搭配人像、服装与姿势" @click="randomizeAll">
                 <Shuffle class="size-3.5" :class="{ 'animate-spin': rollingTarget === 'all' }" aria-hidden="true" /> 随机搭配
               </UiButton>
-              <UiButton type="button" size="sm" variant="secondary"
-                        class="h-7 gap-1 bg-accent px-2.5 text-xs font-medium text-primary hover:bg-accent/80"
+              <UiButton type="button" size="sm" :variant="admin ? 'outline' : 'secondary'"
+                        class="h-7 gap-1 px-2.5 text-xs font-medium"
+                        :class="{ 'bg-accent text-primary hover:bg-accent/80': !admin }"
                         @click="openFavorites()">
                 <Bookmark class="size-3.5" :fill="savedCount > 0 ? 'currentColor' : 'none'" aria-hidden="true" />
                 我的收藏
@@ -1063,16 +1073,17 @@ function downloadGenerated() {
                         :disabled="!gallerySelected.length || !favReady || favBusy" @click="openSaveRecipe">
                 <BookmarkPlus class="size-3.5" aria-hidden="true" /> 收藏组合
               </UiButton>
-              <UiButton v-if="hasAnyReference" type="button" size="sm" variant="ghost"
+              <UiButton v-if="hasAnyReference" type="button" size="sm" :variant="admin ? 'outline' : 'ghost'"
                         class="h-7 gap-1 px-1.5 text-xs text-muted-foreground hover:text-destructive"
-                        :disabled="generating" title="清空当前主图与全部参考槽位" @click="handleClearAll">
+                        :disabled="generating" aria-label="清空" title="清空当前主图与全部参考槽位" @click="handleClearAll">
                 <Trash2 class="size-3.5" aria-hidden="true" />
-                <span class="hidden sm:inline">清空</span>
+                <span class="studio-clear-label hidden sm:inline">清空</span>
               </UiButton>
             </div>
           </div>
 
-          <div :class="baseImage ? 'studio-base-card' : 'studio-base-drop'" tabindex="0"
+          <div class="studio-reference-slot" :class="baseImage ? 'studio-base-card' : 'studio-base-drop'" tabindex="0"
+               :data-filled="Boolean(baseImage)"
                :data-drag-over="dragOverTarget === 'base'"
                :data-paste-target="hoveredTarget === 'base' || focusedTarget === 'base'"
                @mouseenter="hoveredTarget = 'base'"
@@ -1082,93 +1093,61 @@ function downloadGenerated() {
                @dragover.prevent="handleDragOver('base', $event)"
                @dragleave="handleDragLeave('base', $event)"
                @drop.prevent="handleDrop('base', $event)">
-            <template v-if="admin">
-              <div class="studio-slot-head">
+            <AdminMediaGlow v-if="admin" />
+            <InspiraGlowBorder v-else class="studio-slot-glow" :border-radius="10" :border-width="1.5"
+                               :duration="3.2" randomize />
+            <div class="studio-slot-head">
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span class="studio-slot-dot" :data-filled="Boolean(baseImage)" aria-hidden="true" />
                 <span class="studio-slot-name">主图</span>
-                <UiButton v-if="baseImage" type="button" variant="ghost" size="icon" class="size-6" aria-label="移除主图底图"
-                          :disabled="generating" title="移除主图" @click="setBaseImage(null)">
-                  <X aria-hidden="true" />
-                </UiButton>
-                <span v-else class="text-xs text-muted-foreground">可选</span>
               </div>
-              <div class="studio-slot-media" :data-filled="Boolean(baseImage)">
-                <img v-if="baseImage" :src="baseImage.dataUrl" :alt="baseImage.name" :title="baseEditSummary"
-                     class="object-contain" draggable="true"
+              <UiButton v-if="baseImage" type="button" variant="ghost" size="icon" class="size-6" aria-label="移除主图底图"
+                        :disabled="generating" title="移除主图" @click="setBaseImage(null)">
+                <X aria-hidden="true" />
+              </UiButton>
+              <span v-else class="text-xs text-muted-foreground">可选</span>
+            </div>
+            <div class="studio-slot-media" :data-filled="Boolean(baseImage)">
+              <StudioSlotPicture v-if="baseImage" :admin="admin" :disabled="generating"
+                                 label="从图库更换主图" @choose="openBasePicker('gallery')">
+                <img :src="baseImage.dataUrl" :alt="baseImage.name" :title="admin ? undefined : baseEditSummary"
+                     draggable="true"
                      @dragstart="startInternalImageDrag($event, baseImage.dataUrl, baseImage.name, 'base')">
-                <button v-else type="button" class="studio-upload" :disabled="generating" @click="triggerUpload('base')">
-                  <ImagePlus aria-hidden="true" /> 上传主图
-                  <span>支持拖拽或粘贴</span>
-                </button>
-              </div>
-              <div class="studio-slot-foot">
-                <span v-if="baseImage" class="studio-slot-title" :title="baseImage.name + ' · ' + baseEditSummary">
-                  {{ baseImage.width && baseImage.height ? baseImage.width + '×' + baseImage.height : baseImage.name }}
-                </span>
-                <div class="studio-slot-foot-actions">
-                  <UiButton v-if="baseImage" type="button" variant="ghost" size="icon" class="size-6"
-                            :disabled="generating" aria-label="上传更换主图" title="上传更换" @click="triggerUpload('base')">
-                    <Upload aria-hidden="true" />
-                  </UiButton>
-                  <UiButton type="button" variant="ghost" size="icon" class="size-6"
-                            :disabled="generating" aria-haspopup="dialog" aria-label="从图库选主图" title="从图库选" @click="openBasePicker('gallery')">
-                    <LayoutGrid aria-hidden="true" />
-                  </UiButton>
-                  <UiButton type="button" variant="ghost" size="icon" class="size-6"
-                            :disabled="generating" aria-haspopup="dialog" aria-label="从收藏选主图" title="从收藏选" @click="openBasePicker('favorites')">
-                    <Bookmark aria-hidden="true" />
-                  </UiButton>
-                </div>
-              </div>
-            </template>
-            <template v-else>
-              <template v-if="baseImage">
-                <div class="studio-base-thumb">
-                  <img :src="baseImage.dataUrl" :alt="baseImage.name" class="size-full object-cover object-top"
-                       draggable="true"
-                       @dragstart="startInternalImageDrag($event, baseImage.dataUrl, baseImage.name, 'base')">
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <UiBadge variant="secondary" class="h-4.5 shrink-0 px-1.5 text-[10px] font-semibold text-primary">主图底图</UiBadge>
-                    <span class="truncate text-xs font-medium text-foreground" :title="baseImage.name">{{ baseImage.name }}</span>
-                    <span v-if="baseImage.width && baseImage.height" class="hidden shrink-0 text-[10px] tabular-nums text-muted-foreground sm:inline">
-                      {{ baseImage.width }}×{{ baseImage.height }}
-                    </span>
-                  </div>
-                  <p class="mt-0.5 truncate text-[11px] text-muted-foreground">{{ baseEditSummary }}</p>
-                </div>
-              </template>
-              <div v-else class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
-                <UiButton type="button" variant="ghost" size="sm" class="h-7 gap-1 px-1 text-xs [&_svg]:size-3.5"
-                          :disabled="generating" @click="triggerUpload('base')">
-                  <ImagePlus class="text-primary" aria-hidden="true" /> 上传主图 / 底图
+              </StudioSlotPicture>
+              <button v-else-if="admin" type="button" class="studio-upload" :disabled="generating"
+                      aria-haspopup="dialog" @click="openBasePicker('gallery')">
+                <Images aria-hidden="true" /> 选择主图
+                <span>支持拖拽或粘贴</span>
+              </button>
+              <button v-else type="button" class="studio-upload" :disabled="generating" @click="triggerUpload('base')">
+                <ImagePlus aria-hidden="true" /> 上传主图
+                <span>支持拖拽或粘贴</span>
+              </button>
+            </div>
+            <div class="studio-slot-foot">
+              <span v-if="baseImage" class="studio-slot-title" :title="baseImage.name + ' · ' + baseEditSummary">
+                {{ baseImage.width && baseImage.height ? baseImage.width + '×' + baseImage.height : baseImage.name }}
+              </span>
+              <div class="studio-slot-foot-actions">
+                <UiButton v-if="admin || baseImage" type="button" variant="ghost" size="icon" class="size-6"
+                          :disabled="generating" :aria-label="baseImage ? '上传更换主图' : '上传本地主图'"
+                          :title="baseImage ? '上传更换' : '上传本地主图'" @click="triggerUpload('base')">
+                  <Upload aria-hidden="true" />
                 </UiButton>
-                <span class="text-[11px] text-muted-foreground">支持拖拽或粘贴</span>
-              </div>
-              <div class="ml-auto flex flex-wrap items-center justify-end gap-1">
-                <UiButton v-if="baseImage" type="button" variant="outline" size="sm" class="h-7 gap-1 px-2 text-xs [&_svg]:size-3"
-                          :disabled="generating" @click="triggerUpload('base')">
-                  <Upload aria-hidden="true" /> 上传更换
+                <UiButton v-if="!admin || baseImage" type="button" variant="ghost" size="icon" class="size-6"
+                          :disabled="generating" aria-haspopup="dialog" aria-label="从图库选主图" title="从图库选" @click="openBasePicker('gallery')">
+                  <LayoutGrid aria-hidden="true" />
                 </UiButton>
-                <UiButton type="button" variant="outline" size="sm" class="h-7 gap-1 px-2 text-xs [&_svg]:size-3"
-                          :disabled="generating" aria-haspopup="dialog" @click="openBasePicker('gallery')">
-                  <LayoutGrid aria-hidden="true" /> 从图库选
-                </UiButton>
-                <UiButton type="button" variant="outline" size="sm" class="h-7 gap-1 px-2 text-xs [&_svg]:size-3"
-                          :disabled="generating" aria-haspopup="dialog" @click="openBasePicker('favorites')">
-                  <Bookmark aria-hidden="true" /> 从收藏选
-                </UiButton>
-                <UiButton v-if="baseImage" type="button" variant="ghost" size="icon"
-                          class="size-7 text-muted-foreground hover:text-destructive [&_svg]:size-3.5"
-                          :disabled="generating" aria-label="移除主图底图" title="移除主图" @click="setBaseImage(null)">
-                  <X aria-hidden="true" />
+                <UiButton type="button" variant="ghost" size="icon" class="size-6"
+                          :disabled="generating" aria-haspopup="dialog" aria-label="从收藏选主图" title="从收藏选" @click="openBasePicker('favorites')">
+                  <Bookmark aria-hidden="true" />
                 </UiButton>
               </div>
-            </template>
+            </div>
           </div>
 
           <div class="studio-slots-grid" :aria-busy="status === 'pending'">
-            <div v-for="section in sections" :key="section.key" class="studio-slot-card" tabindex="0"
+            <div v-for="section in sections" :key="section.key" class="studio-reference-slot studio-slot-card" tabindex="0"
                  :data-filled="Boolean(section.image)"
                  :data-drag-over="dragOverTarget === section.key"
                  :data-paste-target="hoveredTarget === section.key || focusedTarget === section.key"
@@ -1179,7 +1158,8 @@ function downloadGenerated() {
                  @dragover.prevent="handleDragOver(section.key, $event)"
                  @dragleave="handleDragLeave(section.key, $event)"
                  @drop.prevent="handleDrop(section.key, $event)">
-              <InspiraGlowBorder v-if="section.image && !admin" class="studio-slot-glow" :border-radius="10" :border-width="1.5"
+              <AdminMediaGlow v-if="admin" />
+              <InspiraGlowBorder v-else class="studio-slot-glow" :border-radius="10" :border-width="1.5"
                                  :duration="3.2" randomize />
 
               <!-- 槽位顶栏：状态点 + 槽位名 + 本地标识/收藏 + 移除 -->
@@ -1217,58 +1197,23 @@ function downloadGenerated() {
 
               <!-- 槽位主体预览区：双缓冲无闪烁切换，支持拖拽上传本地图 -->
               <div class="studio-slot-media" :data-kind="section.key" :data-filled="Boolean(section.image)">
-                <template v-if="section.image && section.item">
-                  <img v-if="visibleSlotSrc[section.key]"
-                       :src="visibleSlotSrc[section.key]"
-                       :alt="section.image.alt || section.item.title || section.short"
-                       class="object-contain p-1"
-                       draggable="true"
-                       referrerpolicy="no-referrer"
-                       @dragstart="startInternalImageDrag($event, section.image.url, section.item.title || section.short, section.key)">
-                  <img v-if="targetSlotSrc(section) && targetSlotSrc(section) !== visibleSlotSrc[section.key]"
-                       :key="targetSlotSrc(section)"
-                       :src="targetSlotSrc(section)"
-                       alt=""
-                       aria-hidden="true"
-                       class="pointer-events-none absolute inset-0 object-contain p-1 opacity-0"
-                       referrerpolicy="no-referrer"
-                       @load="promoteSlotSrc(section.key, targetSlotSrc(section), $event)"
-                       @error="visibleSlotSrc[section.key] = targetSlotSrc(section)">
-                </template>
+                <StudioSlotPicture v-if="section.image && section.item" :admin="admin" :disabled="generating"
+                                   :label="'从图库更换' + section.short" @choose="openReferenceLibrary(section.key)">
+                  <ReferencePicture :key="safe ? 'safe' : 'full'"
+                                    :image="section.image" :local="section.isLocal" buffered
+                                    :alt="section.image.alt || section.item.title || section.short"
+                                    class="size-full text-xs" draggable="true"
+                                    @dragstart="startInternalImageDrag($event, section.image.url, section.item.title || section.short, section.key)">
+                    图片暂不可用
+                  </ReferencePicture>
+                </StudioSlotPicture>
 
                 <!-- 空槽位引导状态（全部非必选：支持上传本地图 / 收藏选 / 逛库 / 随机） -->
-                <button v-else-if="admin" type="button" class="studio-upload" :disabled="generating"
-                        aria-haspopup="dialog" @click="openReferenceLibrary(section.key)">
-                  <Plus aria-hidden="true" /> 选择{{ section.short }}
+                <button v-else type="button" class="studio-upload" :disabled="generating"
+                        :aria-haspopup="admin ? 'dialog' : undefined" @click="openReferenceLibrary(section.key)">
+                  <component :is="referenceIcons[section.key]" aria-hidden="true" /> 选择{{ section.short }}
                   <span>支持拖拽或粘贴</span>
                 </button>
-                <div v-else class="studio-slot-empty">
-                  <div class="grid w-full justify-items-center gap-1.5 px-1.5">
-                    <UiButton type="button" variant="outline" size="sm"
-                              class="h-7 w-full max-w-[132px] gap-1 px-2 text-xs [&_svg]:size-3"
-                              :disabled="generating" @click="triggerUpload(section.key)">
-                      <Upload aria-hidden="true" /> 上传{{ section.short }}
-                    </UiButton>
-                    <UiButton v-if="favCountFor(section.key)" type="button" variant="secondary" size="sm"
-                              class="h-7 w-full max-w-[132px] gap-1 bg-accent px-2 text-xs font-medium text-primary hover:bg-accent/80 [&_svg]:size-3"
-                              @click="openFavorites(section.key)">
-                      <Bookmark fill="currentColor" aria-hidden="true" />
-                      收藏选 ({{ favCountFor(section.key) }})
-                    </UiButton>
-                    <UiButton :to="props.admin ? undefined : libraryLink(section.key)" :type="props.admin ? 'button' : undefined"
-                              variant="outline" size="sm" class="h-7 w-full max-w-[132px] gap-1 px-2 text-xs [&_svg]:size-3"
-                              @click="props.admin && openReferenceLibrary(section.key)">
-                      <Plus aria-hidden="true" /> 逛{{ section.short }}库
-                    </UiButton>
-                    <UiButton type="button" variant="ghost" size="sm"
-                              class="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground [&_svg]:size-3"
-                              :disabled="generating" @click="replaceReference(section.key)">
-                      <Shuffle aria-hidden="true" /> 随机一张
-                    </UiButton>
-                    <span class="text-[10px] leading-tight text-muted-foreground/80">支持拖拽 / 悬停 Ctrl+V</span>
-                  </div>
-                </div>
-
                 <!-- 仅拖拽文件经过时显示的落点提示 -->
                 <div v-if="dragOverTarget === section.key" class="studio-slot-drop-hint" aria-hidden="true">
                   <Upload class="size-4" />
@@ -1277,10 +1222,10 @@ function downloadGenerated() {
               </div>
 
               <!-- 槽位底栏：标题 + 常驻紧凑操作按钮（随机换 / 从收藏选 / 逛图库） -->
-              <div v-if="admin || section.item" class="studio-slot-foot">
+              <div class="studio-slot-foot">
                 <span v-if="section.item" class="studio-slot-title" :title="section.item.title">{{ section.item.title }}</span>
                 <div class="studio-slot-foot-actions" role="group" :aria-label="`${section.short}快捷操作`">
-                  <UiButton v-if="admin && !section.image" type="button" variant="ghost" size="icon"
+                  <UiButton v-if="!section.image" type="button" variant="ghost" size="icon"
                             class="size-6" :disabled="generating" :aria-label="'上传本地' + section.short"
                             title="上传本地图片" @click="triggerUpload(section.key)">
                     <Upload aria-hidden="true" />
@@ -1293,11 +1238,11 @@ function downloadGenerated() {
                   </UiButton>
                   <UiButton type="button" variant="ghost" size="icon"
                             class="size-6 text-muted-foreground hover:text-primary [&_svg]:size-3"
-                            :disabled="generating" :aria-label="`从收藏选${section.short}`" title="从收藏选"
+                            :disabled="generating" :aria-label="`从收藏选${section.short}`" :title="`从收藏选（${favCountFor(section.key)}）`"
                             @click="openFavorites(section.key)">
                     <BookMarked aria-hidden="true" />
                   </UiButton>
-                  <UiButton v-if="!admin || section.image" :to="props.admin ? undefined : libraryLink(section.key)" :type="props.admin ? 'button' : undefined"
+                  <UiButton v-if="section.image" :to="props.admin ? undefined : libraryLink(section.key)" :type="props.admin ? 'button' : undefined"
                             variant="ghost" size="icon"
                             class="size-6 text-muted-foreground hover:text-primary [&_svg]:size-3"
                             :aria-label="`逛${section.short}图库`" :title="`逛${section.short}库`"
@@ -1328,7 +1273,7 @@ function downloadGenerated() {
               </button>
             </div>
             <UiButton type="button" size="sm"
-                      :variant="!apiReady || missingKey ? 'secondary' : 'ghost'"
+                      :variant="!apiReady || missingKey ? 'secondary' : admin ? 'outline' : 'ghost'"
                       class="h-7 gap-1 px-2.5 text-xs"
                       :class="{ 'bg-accent font-medium text-primary hover:bg-accent/80': !apiReady || missingKey }"
                       :disabled="generating"
@@ -1338,40 +1283,34 @@ function downloadGenerated() {
             </UiButton>
           </div>
           <div class="studio-params-grid">
-            <div class="studio-param-provider grid min-w-0 gap-1">
-              <span class="text-xs text-muted-foreground">服务商</span>
+            <StudioField label="服务商" class="studio-param-provider">
               <UiSelect :model-value="activeProvider" :options="providerOptions" label="服务商" class="w-full"
                         :disabled="generating" @update:model-value="selectProvider" />
-            </div>
-            <div v-if="activeProvider !== 'comfy'" class="studio-param-model grid min-w-0 gap-1">
-              <span class="text-xs text-muted-foreground">模型 ID</span>
+            </StudioField>
+            <StudioField v-if="activeProvider !== 'comfy'" label="模型 ID" class="studio-param-model">
               <UiSelect :model-value="apiModel" :options="modelOptions" label="模型 ID" class="w-full"
                         :disabled="generating" @update:model-value="selectModel" />
-            </div>
+            </StudioField>
             <div v-else class="studio-param-model grid min-w-0 gap-1">
               <span class="text-xs text-muted-foreground">工作流</span>
               <div class="flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm">
                 {{ apiSettings.workflow ? '已载入' : '未配置' }}
               </div>
             </div>
-            <div class="studio-param-style grid min-w-0 gap-1">
-              <span class="text-xs text-muted-foreground">画风预设</span>
+            <StudioField label="画风预设" class="studio-param-style">
               <UiSelect :model-value="styleKey" :options="styleOptions" label="画风预设" class="w-full"
                         :disabled="generating" @update:model-value="selectStyle" />
-            </div>
-            <div class="studio-param-expression grid min-w-0 gap-1">
-              <span class="text-xs text-muted-foreground">表情神态</span>
+            </StudioField>
+            <StudioField label="表情神态" class="studio-param-expression">
               <UiSelect :model-value="expressionKey" :options="expressionOptions" label="表情神态" class="w-full"
                         :disabled="generating" @update:model-value="selectExpression" />
-            </div>
-            <div class="grid min-w-0 gap-1">
-              <span class="text-xs text-muted-foreground">画幅比例</span>
+            </StudioField>
+            <StudioField label="画幅比例">
               <UiSelect v-model="outputAspect" :options="studioAspectOptions" label="画幅比例" class="w-full" :disabled="generating" />
-            </div>
-            <div class="grid min-w-0 gap-1">
-              <span class="text-xs text-muted-foreground">分辨率</span>
+            </StudioField>
+            <StudioField label="分辨率">
               <UiSelect :key="outputAspect" v-model="shortEdge" :options="resolutionOptions" label="分辨率" class="w-full" :disabled="generating" />
-            </div>
+            </StudioField>
           </div>
 
           <button v-if="!apiReady || missingKey" type="button"
@@ -1397,7 +1336,7 @@ function downloadGenerated() {
             </div>
             <div class="flex flex-wrap items-center gap-1">
               <UiButton type="button" size="sm"
-                        :variant="optimizingPrompt || publicSettings.promptOptimizeEnabled ? 'secondary' : 'ghost'"
+                        :variant="optimizingPrompt || publicSettings.promptOptimizeEnabled ? 'secondary' : admin ? 'outline' : 'ghost'"
                         class="h-7 gap-1 px-2.5 text-xs"
                         :class="publicSettings.promptOptimizeEnabled && !optimizingPrompt ? 'bg-primary/10 font-medium text-primary hover:bg-primary/15' : ''"
                         :disabled="generating || randomizing || (!canCopyPrompt && !optimizingPrompt)"
@@ -1407,14 +1346,14 @@ function downloadGenerated() {
                 <WandSparkles v-else class="size-3" aria-hidden="true" />
                 {{ optimizingPrompt ? '优化中…' : 'AI 优化' }}
               </UiButton>
-              <UiButton v-if="custom" type="button" size="sm" variant="ghost"
+              <UiButton v-if="custom" type="button" size="sm" :variant="admin ? 'outline' : 'ghost'"
                         class="h-7 px-2 text-xs" :class="{ 'text-primary': customNeedsReview }"
                         :disabled="generating || optimizingPrompt" @click="resetPromptToDefault">恢复默认</UiButton>
-              <UiButton type="button" size="sm" variant="ghost" class="h-7 gap-1 px-2 text-xs"
+              <UiButton type="button" size="sm" :variant="admin ? 'outline' : 'ghost'" class="h-7 gap-1 px-2 text-xs"
                         :disabled="!canCopyPrompt || optimizingPrompt" @click="copy(prompt.trim())">
                 <Copy class="size-3" aria-hidden="true" /> 复制
               </UiButton>
-              <UiButton type="button" size="sm" variant="ghost" class="h-7 px-2 text-xs"
+              <UiButton type="button" size="sm" :variant="admin ? 'outline' : 'ghost'" class="h-7 px-2 text-xs"
                         :disabled="!canCopyPrompt || !hasAnyReference || optimizingPrompt" @click="copyRecipe">复制配方</UiButton>
             </div>
           </div>
@@ -1429,117 +1368,99 @@ function downloadGenerated() {
             </UiButton>
           </div>
 
-          <UiTextarea v-model="prompt" rows="6" class="studio-prompt-editor" aria-label="配方提示词"
-                      :disabled="generating || optimizingPrompt"
-                      placeholder="选择素材后自动整理提示词，也可以直接编辑或点击右上角「AI 优化」。" />
+          <StudioField class="flex-auto">
+            <UiTextarea v-model="prompt" rows="6" class="studio-prompt-editor" aria-label="配方提示词"
+                        :disabled="generating || optimizingPrompt"
+                        placeholder="选择素材后自动整理提示词，也可以直接编辑或点击右上角「AI 优化」。" />
+          </StudioField>
         </UiCard>
 
         <!-- 吸底主生成 CTA 栏（结合 InspiraShimmerButton 流光按钮效果） -->
         <div class="studio-sticky-cta" :aria-busy="generating">
           <InspiraShimmerButton type="button"
                                 border-radius="10px"
-                                background="var(--primary)"
-                                shimmer-color="rgba(255, 255, 255, 0.85)"
-                                shimmer-size="0.08em"
-                                shimmer-duration="2.8s"
-                                class="studio-generate-btn flex-1 gap-2 px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-65"
+                                background="var(--studio-generate-surface)"
+                                shimmer-color="var(--studio-generate-beam)"
+                                shimmer-size="2px"
+                                shimmer-duration="3.6s"
+                                class="studio-generate-btn flex-1 gap-2 px-4 py-2.5 text-sm font-semibold text-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-65"
                                 :disabled="generationBusy"
                                 @click="generate">
             <LoaderCircle v-if="generating" class="size-4 animate-spin" aria-hidden="true" />
             <Sparkles v-else class="size-4" aria-hidden="true" />
             <span>{{ generating ? `正在生成角色图 (${elapsedSeconds}s)` : '生成角色图' }}</span>
             <span v-if="!generating && totalReferenceCount" class="rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-medium tabular-nums">
-              {{ totalReferenceCount }} 图
+              {{ admin ? `${totalReferenceCount} 张参考图` : `${totalReferenceCount} 图` }}
             </span>
           </InspiraShimmerButton>
-          <UiButton v-if="generating" type="button" variant="outline" class="h-10 shrink-0 px-3.5" @click="cancelGeneration">
-            <Square class="size-3" aria-hidden="true" /> 取消
-          </UiButton>
         </div>
       </div>
 
-      <!-- 右栏：首屏成图主舞台 -->
+      <!-- 成图主舞台 -->
       <UiCard ref="stageRef" class="studio-stage" :aria-busy="generating">
         <InspiraBorderBeam v-if="generating" :size="300" :duration="4.5" :border-width="2"
                            color-from="#5551b7" color-to="#a855f7" />
         <header class="studio-stage-header">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <h2>{{ admin ? '成图预览' : '成图舞台' }}</h2>
+            <h2>{{ admin ? (generated ? '成图预览' : '画幅预览') : '成图舞台' }}</h2>
+            <UiBadge v-if="baseImage && !generated && !generating" variant="secondary"
+                     title="按目标画幅居中裁切预览，保留上传的完整主图">主图参考</UiBadge>
+            <UiBadge v-if="admin && generated?.size" variant="outline" class="studio-result-size font-normal tabular-nums">
+              {{ generated.size.width }} × {{ generated.size.height }}
+            </UiBadge>
+            <UiButton v-if="admin && generated" to="/admin/settings?group=studio-drive" variant="ghost" size="icon"
+                      class="studio-drive-link" title="云盘同步设置" aria-label="云盘同步设置">
+              <CloudCog aria-hidden="true" />
+            </UiButton>
             <template v-if="generated && !admin">
-              <UiBadge variant="secondary" class="max-w-[165px] justify-start font-normal" :title="generated.providerLabel">
+              <UiBadge variant="secondary" class="studio-result-provider max-w-[165px] justify-start font-normal" :title="generated.providerLabel">
                 <span class="truncate">{{ generated.providerLabel }}</span>
               </UiBadge>
               <UiBadge variant="outline" class="font-normal">{{ generated.styleLabel }}</UiBadge>
               <UiBadge v-if="generated.size" variant="outline" class="font-normal tabular-nums">{{ generated.size.width }} × {{ generated.size.height }}</UiBadge>
-              <span class="hidden text-xs tabular-nums text-muted-foreground 2xl:inline">{{ generated.createdAt }}</span>
+              <span class="studio-result-time hidden text-xs tabular-nums text-muted-foreground 2xl:inline">{{ generated.createdAt }}</span>
             </template>
           </div>
-          <div v-if="generated" class="flex flex-wrap items-center gap-1.5">
-            <slot name="result-actions" :result="generated" :optimizing-prompt="optimizingPrompt" />
+          <div v-if="admin && !generated" class="studio-target-size">
+            <span>目标画幅</span>
+            <strong>{{ outputAspect }}</strong>
+            <span>{{ outputSize.width }} × {{ outputSize.height }}</span>
+          </div>
+          <div v-if="generated" class="studio-result-actions flex flex-wrap items-center gap-1.5">
             <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1 px-2.5" @click="previewOpen = true">
               <Maximize2 class="size-3.5" aria-hidden="true" /> 放大
             </UiButton>
             <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1 px-2.5" :disabled="generationBusy" @click="generate">
               <RefreshCw class="size-3.5" aria-hidden="true" /> 再生成
             </UiButton>
-            <UiButton v-if="generated.download" type="button" size="sm" class="h-8 gap-1 px-2.5" @click="downloadGenerated">
-              <Download class="size-3.5" aria-hidden="true" /> 下载
-            </UiButton>
-            <UiButton v-else :to="generated.src" external target="_blank" rel="noopener noreferrer" size="sm" class="h-8 gap-1 px-2.5">
-              <ExternalLink class="size-3.5" aria-hidden="true" /> 打开原图
-            </UiButton>
+            <StudioImageDownload :image="generated" />
+            <slot name="result-actions" :result="generated" :optimizing-prompt="optimizingPrompt" />
           </div>
         </header>
 
-        <div class="studio-stage-canvas">
+        <div ref="stageCanvas" class="studio-stage-canvas">
           <button v-if="generated" type="button" class="studio-stage-figure" aria-label="点击放大查看生成的角色图" @click="previewOpen = true">
             <img :src="generated.src" alt="生成的角色图" referrerpolicy="no-referrer"
                  draggable="true"
-                 title="点击放大查看，也可直接拖入左侧主图或任意槽位继续二创"
+                 title="点击放大查看，也可直接拖入主图或任意槽位继续二创"
                  @dragstart="startInternalImageDrag($event, generated.src, '生成结果图')"
                  @load="handleStageImageLoad"
                  @error="notifyGenerationError('接口已返回结果，图片加载失败，请重试或点击打开原图。', '图片加载失败')">
           </button>
 
-          <div v-else-if="!generating" class="studio-stage-empty">
-            <span class="studio-stage-empty-icon" aria-hidden="true"><Sparkles class="size-6" /></span>
-            <h3>{{ admin ? '生成的角色图会显示在这里' : '准备合成你的专属角色' }}</h3>
-            <p v-if="admin">可以直接输入提示词，也可以先搭配主图、人像、服装和姿势。</p>
-            <p v-else>可上传自己的照片作主图或单槽素材，也可自由搭配人像、服装与姿势（全部非必选），生成结果将在此实时展示。</p>
-            <div class="studio-stage-checklist" role="group" aria-label="参考图准备状态">
-              <button type="button" class="studio-stage-check" :data-ready="Boolean(baseImage)"
-                      title="上传自己的照片作为主图底图" @click="triggerUpload('base')">
-                <Check v-if="baseImage" class="size-3" aria-hidden="true" />
-                <ImagePlus v-else class="size-3" aria-hidden="true" />
-                主图{{ baseImage ? '已选' : '可选' }}
-              </button>
-              <button v-for="section in sections" :key="section.key" type="button"
-                      class="studio-stage-check" :data-ready="Boolean(section.image)"
-                      :title="favCountFor(section.key) > 0 ? `从收藏选择${section.short}` : `前往${section.navLabel}挑选`"
-                      @click="handleStageSlotClick(section.key)">
-                <Check v-if="section.image" class="size-3" aria-hidden="true" />
-                <Plus v-else class="size-3" aria-hidden="true" />
-                {{ section.short }}{{ section.image ? '已选' : '未选' }}
-              </button>
-            </div>
-            <div v-if="!hasAnyReference" class="mt-2 flex flex-wrap items-center justify-center gap-2">
-              <UiButton type="button" size="sm" variant="secondary"
-                        class="h-8 gap-1.5 bg-accent px-3 text-xs text-primary hover:bg-accent/80"
-                        @click="triggerUpload('base')">
-                <Upload class="size-3.5" aria-hidden="true" /> 上传本地主图
-              </UiButton>
-              <UiButton v-if="savedCount" type="button" size="sm" variant="outline"
-                        class="h-8 gap-1.5 px-3 text-xs"
-                        @click="openFavorites()">
-                <Bookmark class="size-3.5" fill="currentColor" aria-hidden="true" /> 从收藏选
-              </UiButton>
-              <UiButton type="button" size="sm" variant="outline" class="h-8 gap-1.5 px-3 text-xs"
-                        :disabled="generating" @click="randomizeAll">
-                <Shuffle class="size-3.5" :class="{ 'animate-spin': rollingTarget === 'all' }" aria-hidden="true" /> 随机搭配试试
-              </UiButton>
+          <div v-else-if="!generating && (admin || baseImage)" class="studio-frame">
+            <img v-if="baseImage" :src="baseImage.dataUrl" alt="主图在目标画幅中的参考效果" draggable="false">
+            <div v-else class="studio-frame-hint">
+              <Sparkles aria-hidden="true" />
+              <h3>等待生成</h3>
+              <p>输入提示词或选择参考图</p>
             </div>
           </div>
-
+          <div v-else-if="!generating" class="studio-stage-empty">
+            <span class="studio-stage-empty-icon" aria-hidden="true"><Sparkles class="size-6" /></span>
+            <h3>准备合成你的专属角色</h3>
+            <p>可上传自己的照片作主图或单槽素材，也可自由搭配人像、服装与姿势（全部非必选），生成结果将在此实时展示。</p>
+          </div>
           <div v-if="generating" class="studio-stage-loading" role="status" aria-live="polite">
             <div class="studio-synth-frame">
               <InspiraBorderBeam :size="220" :duration="3.6" :border-width="1.5"
@@ -1564,7 +1485,7 @@ function downloadGenerated() {
                   <div v-if="synthPreviewThumbs.length" class="studio-synth-stack" :data-count="synthPreviewThumbs.length">
                     <figure v-for="(thumb, index) in synthPreviewThumbs" :key="thumb.key"
                             class="studio-synth-thumb" :data-slot="index">
-                      <img :src="thumb.src" alt="" referrerpolicy="no-referrer">
+                      <ReferencePicture :image="thumb.image" :local="thumb.local" thumbnail alt="" />
                     </figure>
                   </div>
                   <div v-else class="studio-synth-orb" aria-hidden="true">
@@ -1590,27 +1511,30 @@ function downloadGenerated() {
           </div>
         </div>
 
-        <div v-if="admin && generated" class="studio-output-info">
-          <span>{{ generated.providerLabel }}</span>
-          <span v-if="generated.model && generated.model !== generated.providerLabel">{{ generated.model }}</span>
-          <span>{{ generated.styleLabel }}</span>
-          <span v-if="generated.size">{{ generated.size.width }} × {{ generated.size.height }}</span>
-          <span>{{ generated.createdAt }}</span>
-          <NuxtLink to="/admin/settings?group=studio-drive" class="ml-auto text-primary hover:underline">云盘同步设置</NuxtLink>
-        </div>
         <footer v-if="history.length" class="studio-stage-footer">
           <span class="text-xs font-medium text-muted-foreground">本次生成 ({{ history.length }})</span>
-          <div class="studio-history-strip" role="group" aria-label="本次生成历史">
+          <UiButton v-if="admin && history.length > 1" type="button" size="icon" variant="outline"
+                    aria-label="上一张生成结果" :disabled="activeHistoryIndex <= 0" @click="stepHistory(-1)">
+            <ChevronLeft aria-hidden="true" />
+          </UiButton>
+          <div ref="historyStrip" class="studio-history-strip relative" role="group" aria-label="本次生成历史">
             <button v-for="(entry, index) in history" :key="entry.id" type="button"
                     class="studio-history-thumb"
                     :data-active="entry.id === generated?.id"
                     :aria-pressed="entry.id === generated?.id"
+                    :title="admin ? [entry.providerLabel, entry.model, entry.styleLabel, entry.createdAt].filter(Boolean).join(' · ') : undefined"
                     :aria-label="`查看第 ${history.length - index} 张生成结果（${entry.createdAt}）`"
                     @click="activeHistoryId = entry.id">
-              <img :src="entry.src" alt="" referrerpolicy="no-referrer">
+              <AdminMediaGlow v-if="admin" :radius="8" />
+              <img :src="entry.thumbnail ?? (typeof entry.src === 'string' ? entry.src : undefined)"
+                   alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
               <span v-if="entry.id === generated?.id" class="image-picker-check" aria-hidden="true"><Check /></span>
             </button>
           </div>
+          <UiButton v-if="admin && history.length > 1" type="button" size="icon" variant="outline"
+                    aria-label="下一张生成结果" :disabled="activeHistoryIndex >= history.length - 1" @click="stepHistory(1)">
+            <ChevronRight aria-hidden="true" />
+          </UiButton>
         </footer>
       </UiCard>
     </div>
@@ -1651,6 +1575,7 @@ function downloadGenerated() {
                               :can-next="activeHistoryIndex >= 0 && activeHistoryIndex < history.length - 1"
                               @size="setLightboxRatio"
                               @step="stepHistory" />
+        <StudioImageDownload v-if="admin" :image="generated" class="absolute left-2.5 top-2.5 z-10" />
       </div>
     </UiDialog>
   </section>

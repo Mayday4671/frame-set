@@ -146,9 +146,8 @@ const clearDescription = computed(() => {
 function resolveRecipeThumb(itemId: number | null, preferredUrl: string | null) {
   if (!itemId) return null
   const item = refsById.value.get(itemId)
-  if (!item) return preferredUrl
-  const image = item.images.find(img => img.url === preferredUrl) ?? item.images[0]
-  return image?.thumbnailUrl || image?.url || preferredUrl
+  if (!item) return !safe.value && preferredUrl ? { url: preferredUrl } : undefined
+  return item.images.find(img => img.url === preferredUrl) ?? item.images[0]
 }
 
 /** 将画风预设编码映射为中文展示文案 */
@@ -257,9 +256,10 @@ async function clearCurrent() {
             { key: 'costume', label: '服装', src: resolveRecipeThumb(recipe.costumeItemId, recipe.costumeImageUrl) },
             { key: 'pose', label: '姿势', src: resolveRecipeThumb(recipe.poseItemId, recipe.poseImageUrl) },
           ]" :key="slot.key" class="relative aspect-[3/4] overflow-hidden rounded-lg border border-border bg-muted">
-            <img v-if="slot.src" :src="slot.src" :alt="slot.label"
-                 :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain p-1'"
-                 loading="lazy" referrerpolicy="no-referrer">
+            <ReferencePicture v-if="slot.src" :image="slot.src" thumbnail :alt="slot.label" loading="lazy"
+                              :class="slot.key === 'portrait' ? 'size-full object-cover object-top' : 'size-full object-contain'">
+              暂不可用
+            </ReferencePicture>
             <span v-else class="grid size-full place-items-center text-xs text-muted-foreground">未选{{ slot.label }}</span>
           </div>
         </div>
