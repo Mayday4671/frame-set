@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -25,8 +26,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 管理后台参考素材管理接口，支持分页检索、ZIP 清单导出、单条增改删、上下架切换与批量 JSON 导入。
@@ -93,7 +96,13 @@ class AdminReferenceController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     References.Item create(@RequestBody JsonNode body) {
-        return references.create(read(body, ReferenceManifest.Item.class));
+        return references.create(read(body, ReferenceManifest.Item.class), List.of());
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    References.Item createWithImages(@RequestPart("item") JsonNode body, @RequestPart("images") List<MultipartFile> images) {
+        return references.create(read(body, ReferenceManifest.Item.class), images);
     }
 
     /**
@@ -101,7 +110,13 @@ class AdminReferenceController {
      */
     @PutMapping("/{id}")
     References.Item edit(@PathVariable @Min(1) long id, @RequestBody JsonNode body) {
-        return references.edit(id, read(body, ReferenceManifest.Item.class));
+        return references.edit(id, read(body, ReferenceManifest.Item.class), List.of());
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    References.Item editWithImages(@PathVariable @Min(1) long id, @RequestPart("item") JsonNode body,
+                                   @RequestPart("images") List<MultipartFile> images) {
+        return references.edit(id, read(body, ReferenceManifest.Item.class), images);
     }
 
     /**

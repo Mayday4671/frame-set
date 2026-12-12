@@ -13,7 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{ size: [width: number, height: number] }>()
 const sources = computed(() => {
   const url = props.image?.url
-  if (props.local) return url && /^data:image\/(png|jpeg|webp);base64,/i.test(url) ? [url] : []
+  if (props.local) return url && /^(?:data:image\/(png|jpeg|webp);base64,|blob:)/i.test(url) ? [url] : []
   return referenceImageSources(props.image, props.thumbnail)
 })
 const attempt = ref(0)

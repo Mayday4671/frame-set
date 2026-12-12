@@ -22,6 +22,8 @@ import com.mayday.frameset.admin.AdminPage;
 import com.mayday.frameset.entity.ReferenceImageEntity;
 import com.mayday.frameset.entity.ReferenceItemEntity;
 import com.mayday.frameset.entity.ReferenceItemFacetEntity;
+import com.mayday.frameset.media.MediaStorage;
+import com.mayday.frameset.media.UploadedImage;
 import com.mayday.frameset.reference.ReferenceManifest.Facet;
 import com.mayday.frameset.reference.ReferenceManifest.Image;
 import com.mayday.frameset.reference.ReferenceManifest.Source;
@@ -29,6 +31,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -41,10 +44,12 @@ class References {
     private final ReferenceItemFacetMapper itemFacetMapper;
     private final ReferenceMapper referenceMapper;
     private final ObjectWriter manifestWriter;
+    private final MediaStorage media;
 
     References(ReferenceItemMapper itemMapper, ReferenceImageMapper imageMapper,
                ReferenceItemFacetMapper itemFacetMapper, ReferenceMapper referenceMapper,
-               ObjectMapper json) {
+               ObjectMapper json, MediaStorage media) {
+        this.media = media;
         this.itemMapper = itemMapper;
         this.imageMapper = imageMapper;
         this.itemFacetMapper = itemFacetMapper;
@@ -164,8 +169,8 @@ class References {
      * 新增单条参考素材（默认草稿状态），同步写入图片与标签关联。
      */
     @Transactional
-    Item create(ReferenceManifest.Item item) {
-        validate(item);
+    Item create(ReferenceManifest.Item item, List<MultipartFile> files) {
+        validate(item, files.size());
         var entity = toEntity(item, false);
         try {
             itemMapper.insert(entity);
@@ -173,7 +178,7 @@ class References {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "该来源编号已存在，可使用批量导入更新");
         }
         long id = Objects.requireNonNull(entity.getId());
-        replaceRelations(id, item);
+        replaceRelations(id, item, files);
         return withRelations(List.of(find(id, false, false, false))).getFirst();
     }
 
@@ -181,8 +186,8 @@ class References {
      * 编辑单条参考素材：加排他锁校验自然主键（图库/来源编码/原站编号）未被篡改，随后更新主表与关联关系。
      */
     @Transactional
-    Item edit(long id, ReferenceManifest.Item item) {
-        validate(item);
+    Item edit(long id, ReferenceManifest.Item item, List<MultipartFile> files) {
+        validate(item, files.size());
         var row = find(id, false, false, true);
         if (!identity(item).equals(new Identity(row.library(), row.sourceKey(), row.externalId()))) {
             throw invalid("已入库素材的图库、来源编码和原站编号固定");
@@ -199,7 +204,7 @@ class References {
                 .set(ReferenceItemEntity::getContentSensitive, Boolean.TRUE.equals(item.sensitive()))
                 .set(ReferenceItemEntity::getPopularityRank, item.popularityRank())
                 .eq(ReferenceItemEntity::getId, id));
-        replaceRelations(id, item);
+        replaceRelations(id, item, files);
         return withRelations(List.of(find(id, false, false, false))).getFirst();
     }
 
@@ -212,7 +217,7 @@ class References {
         for (int i = 0; i < manifest.items().size(); i++) {
             var item = manifest.items().get(i);
             try {
-                validate(item);
+                validate(item, 0);
                 if (!unique.add(identity(item))) throw invalid("同批文件内存在重复来源编号");
             } catch (ResponseStatusException error) {
                 throw invalid("第 " + (i + 1) + " 条（" + item.externalId() + "）：" + error.getReason());
@@ -227,7 +232,7 @@ class References {
             referenceMapper.upsertItem(entity);
             ids.add(Objects.requireNonNull(referenceMapper.lockItemId(entity.getLibrary(), entity.getSourceKey(), entity.getExternalId())));
         }
-        for (int i = 0; i < items.size(); i++) replaceRelations(ids.get(i), items.get(i));
+        for (int i = 0; i < items.size(); i++) replaceRelations(ids.get(i), items.get(i), List.of());
         return new ImportResult(items.size(), publish ? items.size() : 0);
     }
 
@@ -266,11 +271,28 @@ class References {
     /**
      * 重建指定参考素材的图片列表与标签关联；若属于动作库且命中敏感标签，自动提升主记录为敏感内容。
      */
-    private void replaceRelations(long id, ReferenceManifest.Item item) {
+    private void replaceRelations(long id, ReferenceManifest.Item item, List<MultipartFile> files) {
         imageMapper.delete(Wrappers.<ReferenceImageEntity>lambdaQuery().eq(ReferenceImageEntity::getItemId, id));
         itemFacetMapper.delete(Wrappers.<ReferenceItemFacetEntity>lambdaQuery().eq(ReferenceItemFacetEntity::getItemId, id));
         int position = 0;
+        var uploads = files.iterator();
         for (var image : item.images()) {
+            if (image.url().startsWith("upload:")) {
+                var file = uploads.next();
+                try {
+                    var asset = UploadedImage.inspect(file, file.getOriginalFilename());
+                    media.saveUpload("references", asset);
+                    image = new Image(ReferenceMediaController.url(id, asset.filename()), null, image.variant(),
+                            image.view(), image.alt(), asset.width(), asset.height());
+                } catch (IOException ex) {
+                    throw invalid("图片 " + (position + 1) + " 无法读取，请检查文件是否损坏");
+                }
+            } else if (image.url().matches(ReferenceMediaController.LOCAL_URL)) {
+                String file = image.url().substring(image.url().lastIndexOf('/') + 1);
+                media.localImage("references/" + file, ReferenceMediaController.mime(file));
+                image = new Image(ReferenceMediaController.url(id, file), image.thumbnailUrl(), image.variant(),
+                        image.view(), image.alt(), image.width(), image.height());
+            }
             var entity = new ReferenceImageEntity();
             entity.setItemId(id);
             entity.setPosition(++position);
@@ -298,12 +320,17 @@ class References {
     private List<Item> withRelations(List<Row> rows) {
         if (rows.isEmpty()) return List.of();
         var ids = rows.stream().map(Row::id).toList();
+        var drafts = new HashSet<>(rows.stream().filter(row -> !row.published()).map(Row::id).toList());
         var images = new LinkedHashMap<Long, List<Image>>();
         for (var img : imageMapper.selectList(Wrappers.<ReferenceImageEntity>lambdaQuery()
                 .in(ReferenceImageEntity::getItemId, ids)
                 .orderByAsc(ReferenceImageEntity::getItemId, ReferenceImageEntity::getPosition))) {
+            String url = img.getUrl();
+            if (url.startsWith("/api/v1/references/") && drafts.contains(img.getItemId())) {
+                url = url.replace("/api/v1/", "/api/admin/");
+            }
             images.computeIfAbsent(img.getItemId(), ignored -> new ArrayList<>()).add(new Image(
-                    img.getUrl(), img.getThumbnailUrl(), img.getVariant(), img.getCameraView(),
+                    url, img.getThumbnailUrl(), img.getVariant(), img.getCameraView(),
                     img.getAlt(), img.getWidth(), img.getHeight()));
         }
         var facets = new LinkedHashMap<Long, List<Facet>>();
@@ -330,18 +357,21 @@ class References {
                 .toList();
     }
 
-    private static void validate(ReferenceManifest.Item item) {
+    private static void validate(ReferenceManifest.Item item, int fileCount) {
         checkUrl(item.source().url(), "来源");
         var keys = new HashSet<List<String>>();
         for (var facet : facetsOf(item)) {
             if (!ReferenceManifest.GROUPS.get(item.library()).contains(facet.group())) throw invalid("当前图库没有该筛选组：" + facet.group());
             if (!keys.add(List.of(facet.group(), facet.key()))) throw invalid("筛选项重复：" + facet.key());
         }
+        int uploads = 0;
         for (var image : item.images()) {
-            checkUrl(image.url(), "图片");
+            if (image.url().equals("upload:" + uploads)) uploads++;
+            else if (!image.url().matches(ReferenceMediaController.LOCAL_URL)) checkUrl(image.url(), "图片");
             if (image.thumbnailUrl() != null) checkUrl(image.thumbnailUrl(), "缩略图");
             if ((image.width() == null) != (image.height() == null)) throw invalid("图片宽高须同时填写");
         }
+        if (uploads != fileCount) throw invalid("参考图片与上传文件数量不一致");
     }
 
     private static void checkUrl(String value, String label) {

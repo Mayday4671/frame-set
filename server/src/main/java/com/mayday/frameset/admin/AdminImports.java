@@ -5,7 +5,6 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,11 +23,10 @@ import com.mayday.frameset.entity.PromptCaseEntity;
 import com.mayday.frameset.entity.PromptCaseTagEntity;
 import com.mayday.frameset.entity.PromptMediaEntity;
 import com.mayday.frameset.media.MediaStorage;
+import com.mayday.frameset.media.UploadedImage;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import static com.mayday.frameset.admin.ImportFiles.invalid;
@@ -166,7 +164,7 @@ class AdminImports {
     private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId, String sourceName) {
         var source = input.manifest().source();
         Long model = item.model() == null ? null : modelId(item.model());
-        var prefix = HexFormat.of().formatHex(ImportFiles.digest()
+        var prefix = HexFormat.of().formatHex(UploadedImage.digest()
                 .digest(item.externalId().getBytes(StandardCharsets.UTF_8))).substring(0, 24);
         adminCaseMapper.insertImportedCaseIgnore(source.key() + "-" + prefix, item.title(), categoryId, model,
                 sourceName, item.sourceUrl(), source.key(), item.externalId(), item.author(),
@@ -185,36 +183,14 @@ class AdminImports {
      * 若当前数据库事务回滚，自动清理本次新落盘的文件避免产生孤儿文件。
      */
     void saveImages(long caseId, ImportFiles.Batch input, List<ImportManifest.Image> images) {
-        var createdKeys = new ArrayList<String>();
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
-                        for (String key : createdKeys) {
-                            media.deleteImportQuietly(key);
-                        }
-                    }
-                }
-            });
-        }
         int position = 0;
         for (var image : images) {
             var asset = image.file() == null ? null : input.assets().get(image.file());
-            if (asset != null) {
-                try (var stream = asset.file().getInputStream()) {
-                    if (media.saveImport(asset.storageKey(), stream)) {
-                        createdKeys.add(asset.storageKey());
-                    }
-                } catch (IOException error) {
-                    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "保存图片失败", error);
-                }
-            }
             var prompt = image.prompt();
             var entity = new PromptMediaEntity();
             entity.setCaseId(caseId);
             entity.setPosition(++position);
-            entity.setStorageKey(asset == null ? null : asset.storageKey());
+            entity.setStorageKey(asset == null ? null : media.saveUpload("imports", asset));
             entity.setMimeType(asset == null ? null : asset.type());
             entity.setRemoteUrl(image.url());
             entity.setWidth(image.width());

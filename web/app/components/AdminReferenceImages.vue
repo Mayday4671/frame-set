@@ -4,7 +4,19 @@ import { useElementSize, useEventListener } from '@vueuse/core'
 import type { ReferenceImage } from '~/types/reference'
 
 const props = defineProps<{ images: ReferenceImage[]; title: string; dialogTitle: string; editing?: boolean; busy?: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; files: [files: File[]] }>()
+const dragging = ref(false)
+
+function dragOver(event: DragEvent) {
+  if (!props.editing || props.busy || !event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  dragging.value = true
+}
+
+function drop(event: DragEvent) {
+  dragging.value = false
+  if (props.editing && !props.busy) emit('files', Array.from(event.dataTransfer?.files ?? []))
+}
 const active = defineModel<number>({ default: 0 })
 const current = computed(() => props.images[active.value])
 const views = useTemplateRef<HTMLElement>('views')
@@ -68,10 +80,13 @@ useEventListener('keydown', event => {
             :close-on-outside="!editing" :close-on-esc="!busy" :show-close="!busy"
             @update:open="value => { if (!value && !busy) emit('close') }">
     <div :class="editing ? 'admin-media-split' : 'reference-preview-layout'">
-      <figure class="reference-art" :class="{ 'admin-media-art': editing }">
-        <ReferencePicture v-if="editing || !previewSources[0]" :image="current" :alt="current?.alt || title"
+      <figure class="reference-art" :class="{ 'admin-media-art': editing, 'is-dragging': dragging }"
+              @dragover="dragOver" @dragleave.self="dragging = false" @drop.prevent="drop">
+        <slot v-if="editing && !current?.url && !current?.thumbnailUrl" name="upload" />
+        <ReferencePicture v-else-if="editing || !previewSources[0]" :image="current" :alt="current?.alt || title"
+                          :local="editing && current?.url.startsWith('blob:')"
                           class="size-full min-h-0 object-contain" @size="measure">
-          {{ editing && !current?.url ? '在「参考图片」中填写图片地址' : '暂无可用预览' }}
+          暂无可用预览
         </ReferencePicture>
         <ReferenceImageViewer v-else :src="previewSources[0]" :fallback-src="previewSources[1]"
                               :alt="current?.alt || title" fill @size="measure" />
@@ -83,7 +98,7 @@ useEventListener('keydown', event => {
             <AdminMediaThumbnail v-for="(image, index) in images" :key="index" :active="index === active"
                                  :aria-label="'图片 ' + (index + 1) + ' ' + imageName(image)"
                                  :title="image.alt || imageName(image)" @click="active = index">
-              <ReferencePicture :image="image" thumbnail alt="" loading="lazy" class="size-full object-contain" />
+              <ReferencePicture :image="image" :local="editing && image.url.startsWith('blob:')" thumbnail alt="" loading="lazy" class="size-full object-contain" />
             </AdminMediaThumbnail>
           </div>
           <UiButton type="button" size="icon" variant="ghost" class="size-8" aria-label="下一张图片"
@@ -115,6 +130,8 @@ useEventListener('keydown', event => {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--strip-height);
 }
+.reference-art.is-dragging { outline: 2px dashed var(--primary); outline-offset: -6px; }
+.reference-art.is-dragging > * { pointer-events: none; }
 @media (width > 700px) {
   :global(.wide-dialog.reference-detail-dialog.admin-reference-preview) {
     --reference-preview-height: min(84dvh - var(--strip-height), 590px, 620px - var(--strip-height));

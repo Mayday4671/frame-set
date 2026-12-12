@@ -34,6 +34,7 @@
 - 同一个站点固定使用一个 `source.key`。用稳定的原站编号作为 `externalId`。导入以 `library + source.key + externalId` 更新已有记录，并保留原记录 ID。
 - `title` 用于卡片显示。可提供 `description`、`prompt`、`author`、`license`、`sensitive` 和 `popularityRank`。仅在来源明确时填写授权及热榜名次。敏感素材须标记 `sensitive: true`。
 - `source.url` 填素材对应原页面的 HTTP(S) 地址。`images[].url` 填浏览器可直接打开的图片地址。可提供 `thumbnailUrl`、`alt`、`width`、`height`。宽高要同时填写。
+- 后台新增或编辑素材时可以直接上传 JPG、PNG，也可以和外链混排。导出的 JSON 只包含本地图片的接口路径，不含文件内容。跨环境迁移时需一并复制 `FRAMESET_MEDIA_ROOT` 下的 `references/` 目录，再导入清单。
 - 同一姿势的多角度和白模、深度图放在同一条记录的 `images` 下。数组顺序控制展示顺序。图片类型 `variant` 可填 `reference`、`mannequin`、`depth`，角度 `view` 可填 `front`、`top`、`low`、`side`、`three-quarter`、`back`。未知角度可省略。
 - 筛选项写入 `facets` 数组。每项包含 `group`、`key`、`label`，例如 `{"group":"hair-length","key":"short","label":"短发"}`。同库、同组、同编码使用统一名称。动作、穿搭和发型等分类按导入文件的标签入库。省略 `facets` 的素材发布后也可通过「全部」或「素材来源」查找。来源和热榜名次由独立字段提供。
 - [参考站分类字典 CSV](reference-dictionary.csv) 列出了预置名称和对应编码。已有选项按字典编码匹配，重复导入会保留管理员维护的名称。CSV 中服装的 `source` 行对应导入文件里的 `source.key` 和 `source.name`。

@@ -143,12 +143,12 @@ function edit(item: ReferenceItem, index = 0) {
 }
 
 /** 提交新建或更新参考素材的请求 */
-async function save() {
+async function save(body: ReferenceInput | FormData) {
   if (!draft.value || busy.value) return
   editError.value = ''
   busy.value = true
   try {
-    await mutate(editingId.value ? endpoint + '/' + editingId.value : endpoint, editingId.value ? 'PUT' : 'POST', draft.value)
+    await mutate(editingId.value ? endpoint + '/' + editingId.value : endpoint, editingId.value ? 'PUT' : 'POST', body)
     draft.value = undefined
     notify({ status: 'success', title: '参考素材已保存' })
     await refreshList()

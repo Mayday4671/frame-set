@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { Plus, X } from '@lucide/vue'
+import { ImagePlus, Plus, Upload, X } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { ReferenceDictionaryOption, ReferenceImage, ReferenceInput, ReferenceVariant, ReferenceView } from '~/types/reference'
 
 const props = defineProps<{ editing: boolean; busy: boolean; error: string; initialImage?: number }>()
 const input = defineModel<ReferenceInput>({ required: true })
-const emit = defineEmits<{ save: []; close: [] }>()
+const emit = defineEmits<{ save: [body: ReferenceInput | FormData]; close: [] }>()
 const formId = useId()
 const tab = ref('basic')
 const activeImage = ref(props.initialImage ?? 0)
+const { picker, chooseFiles, selectFiles, fileName, isStored, release, clearFile, reading, uploadError, payload } =
+  useReferenceUploads(input, activeImage)
+const locked = computed(() => props.busy || reading.value)
 const group = ref(referenceFacetGroups[input.value.library][0].key as string)
 const tagKey = ref('_none')
 const groups = computed(() => referenceFacetGroups[input.value.library].map(item => ({ value: item.key, label: item.label })))
@@ -41,6 +44,7 @@ function addImage() {
 
 /** 移除指定下标的参考图并调整当前激活标签下标 */
 function removeImage(index: number) {
+  release(input.value.images[index]!.url)
   input.value.images.splice(index, 1)
   activeImage.value = Math.min(index, input.value.images.length - 1)
 }
@@ -52,10 +56,12 @@ function dimension(image: ReferenceImage, key: 'width' | 'height', value: string
 
 /** 执行全表单 HTML5 约束校验，若隐藏标签页内有非法项则自动切回对应分区并聚焦提示 */
 async function submit(event: Event) {
+  if (locked.value) return
+  uploadError.value = ''
   const form = event.currentTarget as HTMLFormElement
   const invalid = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:invalid, textarea:invalid')
   if (!invalid) {
-    emit('save')
+    emit('save', payload())
     return
   }
   tab.value = invalid.closest<HTMLElement>('[data-reference-tab]')?.dataset.referenceTab ?? 'basic'
@@ -68,16 +74,24 @@ async function submit(event: Event) {
 </script>
 
 <template>
-  <AdminReferenceImages v-model="activeImage" :images="input.images" :title="input.title" editing :busy="busy"
-                        :dialog-title="editing ? '编辑参考素材' : '新增参考素材'" @close="emit('close')">
+  <AdminReferenceImages v-model="activeImage" :images="input.images" :title="input.title" editing :busy="locked"
+                        :dialog-title="editing ? '编辑参考素材' : '新增参考素材'" @close="emit('close')" @files="selectFiles">
+    <template #upload>
+      <button type="button" class="reference-upload" :disabled="locked" @click="picker?.click()">
+        <ImagePlus class="size-8 text-primary" aria-hidden="true" />
+        <strong class="text-base text-foreground">{{ reading ? '正在读取图片…' : '点击上传或拖入图片' }}</strong>
+        <span>JPG / PNG · 每张最多 6 MiB · 支持多选</span>
+      </button>
+    </template>
     <form :id="formId" class="reference-editor" novalidate @submit.prevent="submit">
+      <input ref="uploadPicker" type="file" accept="image/jpeg,image/png" multiple hidden :disabled="locked" @change="chooseFiles">
       <TabsRoot v-model="tab" class="min-w-0">
         <TabsList class="reference-tabs" aria-label="参考素材编辑分区">
           <TabsTrigger v-for="item in tabItems" :key="item.value" :value="item.value" type="button" class="reference-tab">
             {{ item.label }}
           </TabsTrigger>
         </TabsList>
-        <p v-if="error" class="admin-error mt-3" role="alert">{{ error }}</p>
+        <p v-if="uploadError || error" class="admin-error mt-3" role="alert">{{ uploadError || error }}</p>
         <TabsContent v-show="tab === 'basic'" value="basic" force-mount data-reference-tab="basic" class="reference-section">
           <div class="admin-form-grid">
             <ShadcnLabel class="admin-field grid">标题 <UiInput v-model="input.title" maxlength="180" required /></ShadcnLabel>
@@ -130,13 +144,20 @@ async function submit(event: Event) {
         <TabsContent v-show="tab === 'images'" value="images" force-mount data-reference-tab="images" class="reference-section">
           <div class="mb-4 flex flex-wrap items-center gap-2">
             <strong class="mr-auto">{{ activeImage === 0 ? '封面' : '图片 ' + (activeImage + 1) }} · 共 {{ input.images.length }} 张</strong>
-            <UiButton type="button" size="sm" variant="outline" :disabled="busy || input.images.length >= 20" @click="addImage"><Plus aria-hidden="true" /> 添加图片</UiButton>
-            <UiButton v-if="input.images.length > 1" type="button" size="sm" variant="destructive-outline" :disabled="busy" @click="removeImage(activeImage)">移除图片</UiButton>
+            <UiButton type="button" size="sm" variant="outline" :disabled="locked" @click="picker?.click()">
+              <Upload aria-hidden="true" />{{ input.images[activeImage]?.url ? '替换图片' : '本地上传' }}
+            </UiButton>
+            <UiButton type="button" size="sm" variant="outline" :disabled="locked || input.images.length >= 20" @click="addImage"><Plus aria-hidden="true" /> 添加图片</UiButton>
+            <UiButton v-if="input.images.length > 1" type="button" size="sm" variant="destructive-outline" :disabled="locked" @click="removeImage(activeImage)">移除图片</UiButton>
           </div>
           <div v-for="(image, index) in input.images" v-show="activeImage === index" :key="index"
                :data-reference-image="index" class="admin-form-grid">
-            <ShadcnLabel class="admin-field grid sm:col-span-2">图片地址 <UiInput v-model="image.url" type="url" maxlength="2048" required /></ShadcnLabel>
-            <ShadcnLabel class="admin-field grid sm:col-span-2">缩略图地址
+            <div v-if="fileName(image.url) || isStored(image.url)" class="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3 py-2 sm:col-span-2">
+              <span class="flex-1 truncate text-sm">{{ fileName(image.url) || '已上传的本地图片' }}</span>
+              <UiButton type="button" variant="outline" size="sm" :disabled="locked" @click="clearFile(image)">改用网址</UiButton>
+            </div>
+            <ShadcnLabel v-else class="admin-field grid sm:col-span-2">图片地址 <UiInput v-model="image.url" type="url" maxlength="2048" required /></ShadcnLabel>
+            <ShadcnLabel v-if="!fileName(image.url) && !isStored(image.url)" class="admin-field grid sm:col-span-2">缩略图地址
               <UiInput :model-value="image.thumbnailUrl || ''" type="url" maxlength="2048" @update:model-value="image.thumbnailUrl = $event || null" />
             </ShadcnLabel>
             <div class="admin-field">图片类型
@@ -148,21 +169,32 @@ async function submit(event: Event) {
                         :label="'图片 ' + (index + 1) + ' 角度'" portal-to=".admin-reference-editor" class="w-full"
                         @update:model-value="image.view = $event === '_none' ? null : $event as ReferenceView" />
             </div>
-            <ShadcnLabel class="admin-field grid">宽度 <UiInput :model-value="image.width?.toString() || ''" type="number" min="1" max="20000" :required="Boolean(image.height)" @update:model-value="dimension(image, 'width', $event)" /></ShadcnLabel>
-            <ShadcnLabel class="admin-field grid">高度 <UiInput :model-value="image.height?.toString() || ''" type="number" min="1" max="20000" :required="Boolean(image.width)" @update:model-value="dimension(image, 'height', $event)" /></ShadcnLabel>
+            <ShadcnLabel class="admin-field grid">宽度 <UiInput :model-value="image.width?.toString() || ''" type="number" min="1" max="20000" :readonly="Boolean(fileName(image.url))" :required="Boolean(image.height)" @update:model-value="dimension(image, 'width', $event)" /></ShadcnLabel>
+            <ShadcnLabel class="admin-field grid">高度 <UiInput :model-value="image.height?.toString() || ''" type="number" min="1" max="20000" :readonly="Boolean(fileName(image.url))" :required="Boolean(image.width)" @update:model-value="dimension(image, 'height', $event)" /></ShadcnLabel>
             <ShadcnLabel class="admin-field grid sm:col-span-2">图片说明 <UiInput :model-value="image.alt || ''" maxlength="180" @update:model-value="image.alt = $event || null" /></ShadcnLabel>
           </div>
         </TabsContent>
       </TabsRoot>
     </form>
     <template #footer>
-      <UiButton type="button" variant="outline" :disabled="busy" @click="emit('close')">取消</UiButton>
-      <UiButton type="submit" :form="formId" :disabled="busy">{{ busy ? '正在保存…' : '保存素材' }}</UiButton>
+      <UiButton type="button" variant="outline" :disabled="locked" @click="emit('close')">取消</UiButton>
+      <UiButton type="submit" :form="formId" :disabled="locked">{{ busy ? '正在保存…' : '保存素材' }}</UiButton>
     </template>
   </AdminReferenceImages>
 </template>
 
 <style scoped>
+.reference-upload {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  font-size: 13px;
+}
+.reference-upload:is(:hover, :focus-visible) { background: var(--selected); }
 .reference-tabs { display: flex; flex-wrap: wrap; gap: 1.75em; border-bottom: 1px solid var(--border); }
 .reference-tab {
   color: var(--muted-foreground);

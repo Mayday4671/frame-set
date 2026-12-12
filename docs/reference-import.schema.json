@@ -76,7 +76,10 @@
       },
       "properties": {
         "url": {
-          "$ref": "#/$defs/url"
+          "anyOf": [
+            { "$ref": "#/$defs/url" },
+            { "type": "string", "pattern": "^/api/(admin|v1)/references/[1-9][0-9]*/images/[a-f0-9]{64}\\.(jpg|png)$" }
+          ]
         },
         "thumbnailUrl": {
           "$ref": "#/$defs/url"

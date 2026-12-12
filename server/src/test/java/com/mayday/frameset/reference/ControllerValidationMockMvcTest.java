@@ -2,6 +2,7 @@ package com.mayday.frameset.reference;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mayday.frameset.config.GlobalExceptionHandler;
+import com.mayday.frameset.media.MediaStorage;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.util.List;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -18,6 +20,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -72,10 +75,35 @@ class ControllerValidationMockMvcTest {
         verifyNoInteractions(mapper);
     }
 
+    @Test
+    void rejectsExtraUploadBeforeInsertingReference() throws Exception {
+        var mapper = mock(ReferenceMapper.class);
+        String body = """
+                {"library":"portrait","externalId":"test","title":"Portrait",
+                 "source":{"name":"Local","key":"local","url":"https://example.com"},
+                 "images":[{"url":"https://example.com/image.jpg","variant":"reference"}]}
+                """;
+        var item = new MockMultipartFile("item", "item.json", "application/json", body.getBytes());
+        adminMvc(mapper).perform(multipart("/api/admin/references").file(item).file("images", new byte[]{1}))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void unpublishedImagesCannotBeReadFromThePublicRoute() throws Exception {
+        var images = mock(ReferenceImageMapper.class);
+        var media = mock(MediaStorage.class);
+        String path = ReferenceMediaController.url(7, "a".repeat(64) + ".png");
+        var mvc = MockMvcBuilders.standaloneSetup(new ReferenceMediaController(images, media)).build();
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        verify(images).canRead(7, path, false);
+        verifyNoInteractions(media);
+    }
+
     private static MockMvc adminMvc(ReferenceMapper mapper) {
         var json = new ObjectMapper();
         var references = new References(mock(ReferenceItemMapper.class), mock(ReferenceImageMapper.class),
-                mock(ReferenceItemFacetMapper.class), mapper, json);
+                mock(ReferenceItemFacetMapper.class), mapper, json, mock(MediaStorage.class));
         return MockMvcBuilders.standaloneSetup(new AdminReferenceController(references, json, mock(Validator.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

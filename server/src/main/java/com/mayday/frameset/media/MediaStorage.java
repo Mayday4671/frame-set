@@ -22,6 +22,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -42,6 +44,25 @@ public class MediaStorage {
         this.demoEnabled = environment.acceptsProfiles(Profiles.of("demo"));
     }
 
+    public String saveUpload(String folder, UploadedImage image) {
+        String key = folder + "/" + image.filename();
+        try (var stream = image.file().getInputStream()) {
+            if (saveImport(key, stream) && TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_ROLLED_BACK) deleteImportQuietly(key);
+                    }
+                });
+            }
+            return key;
+        } catch (IOException error) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "保存图片失败", error);
+        }
+    }
+
+    private static final String UPLOAD_KEY = "(?:imports|references)/[a-f0-9]{64}\\.(?:jpg|png)";
+
     /**
      * 按内容哈希键保存导入的本地图片。
      * <p>采用“先写临时文件再原子移动”的策略，避免并发导入或写入中断导致产生半截损坏文件；
@@ -52,10 +73,10 @@ public class MediaStorage {
      * @return {@code true} 表示本次新落盘了文件；{@code false} 表示同哈希文件已存在（内容去重跳过）
      */
     public boolean saveImport(String key, InputStream content) throws IOException {
-        if (!key.matches("imports/[a-f0-9]{64}\\.(?:jpg|png)")) {
+        if (!key.matches(UPLOAD_KEY)) {
             throw new IllegalArgumentException("Invalid import storage key");
         }
-        var directory = Files.createDirectories(root.resolve("imports")).toRealPath();
+        var directory = Files.createDirectories(root.resolve(key).getParent()).toRealPath();
         // 校验解析符号链接后的真实路径仍在媒体根目录下，防止路径逃逸。
         if (!directory.startsWith(root.toRealPath())) {
             throw new IOException("Invalid import directory");
@@ -82,7 +103,7 @@ public class MediaStorage {
      * 事务回滚时静默清理本次新落盘的导入图片文件，避免磁盘遗留孤儿文件。
      */
     public void deleteImportQuietly(String key) {
-        if (key == null || !key.matches("imports/[a-f0-9]{64}\\.(?:jpg|png)")) return;
+        if (key == null || !key.matches(UPLOAD_KEY)) return;
         try {
             var actualRoot = root.toRealPath();
             var target = actualRoot.resolve(key).normalize();
