@@ -207,7 +207,6 @@ function pointerEnd(event: PointerEvent) {
   left: 50%;
   max-width: none;
   translate: -50% -50%;
-  pointer-events: none;
 }
 .plain-image-viewer {
   width: 100%;
