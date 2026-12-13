@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 封装业务弹窗的标题、内容、操作区与关闭行为。 */
 import type { StyleValue } from 'vue'
 import { cn } from '~/lib/utils'
 

@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 后台素材导入历史批次列表组件。
+ * 独立管理分页、自适应每页行数与历史 CSV 导出，并向外暴露 `refreshFirstPage()` 供导入完成后回刷第一页。
+ */
 import { Download, History } from '@lucide/vue'
 import type { AdminImportBatch, AdminPage } from '~/types/admin'
 
 type Batch = AdminImportBatch & { complete: boolean }
 
-/**
- * 后台素材导入历史批次列表组件。
- * 独立管理分页、自适应每页行数与历史 CSV 导出，并向外暴露 `refreshFirstPage()` 供导入完成后回刷第一页。
- */
 const { download, exporting } = useAdminExport()
 const options = ref({ page: 1, pageSize: 10 })
 const autoPageSize = ref(true)

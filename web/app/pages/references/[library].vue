@@ -1,14 +1,14 @@
 <script setup lang="ts">
+/**
+ * 前台三大参考图库浏览页（/references/:library）。
+ * 支持多维筛选、安全模式/18+ 切换、组图/单图展示模式、无限滚动翻页、弹窗左右切换预览及加入合成台配方。
+ */
 import { Bookmark, ImageOff, Lock, RotateCcw, SearchX } from '@lucide/vue'
 import { useIntersectionObserver, useMounted } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceFacetOption, ReferenceFacets, ReferenceImage, ReferenceItem, ReferenceLibrary } from '~/types/reference'
 
-/**
- * 前台三大参考图库浏览页（/references/:library）。
- * 支持多维筛选、安全模式/18+ 切换、组图/单图展示模式、无限滚动翻页、弹窗左右切换预览及加入合成台配方。
- */
 definePageMeta({
   key: route => route.path,
   validate: route => ['pose', 'costume', 'portrait'].includes(String(route.params.library)),

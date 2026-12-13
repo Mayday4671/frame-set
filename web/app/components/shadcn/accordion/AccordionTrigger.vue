@@ -1,21 +1,21 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/accordion.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { AccordionTriggerProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import { ChevronDown } from "@lucide/vue"
-import { reactiveOmit } from "@vueuse/core"
-import { cn } from "~/lib/utils"
-import {
-  AccordionHeader,
-  AccordionTrigger,
-} from "reka-ui"
+/** 显示折叠项标题与随展开状态变化的指示图标。 */
+import type { AccordionTriggerProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { ChevronDown } from '@lucide/vue'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from '~/lib/utils'
+import { AccordionHeader, AccordionTrigger } from 'reka-ui'
 
-const props = defineProps<AccordionTriggerProps & {
-  class?: HTMLAttributes["class"]
-  headerClass?: HTMLAttributes["class"]
-}>()
+const props = defineProps<
+  AccordionTriggerProps & {
+    class?: HTMLAttributes['class']
+    headerClass?: HTMLAttributes['class']
+  }
+>()
 
-const delegatedProps = reactiveOmit(props, "class", "headerClass")
+const delegatedProps = reactiveOmit(props, 'class', 'headerClass')
 </script>
 
 <template>

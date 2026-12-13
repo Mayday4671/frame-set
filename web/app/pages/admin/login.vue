@@ -1,4 +1,7 @@
 <script setup lang="ts">
+/** 处理管理员登录、滑块校验与登录后跳转。 */
+import { useToastManager } from 'reka-ui'
+
 definePageMeta({ layout: 'admin' })
 useSeoMeta({ title: '管理员登录', robots: 'noindex' })
 
@@ -9,7 +12,7 @@ const username = ref('')
 const password = ref('')
 const captchaTicket = ref('')
 const submitting = ref(false)
-const loginError = ref('')
+const { add: notify } = useToastManager()
 
 const captchaRequired = computed(() => publicSettings.value.loginCaptchaAdmin)
 
@@ -22,26 +25,26 @@ async function submit() {
   if (submitting.value) return
   const account = username.value.trim()
   if (!account || !password.value) {
-    loginError.value = !account ? '请输入账号。' : '请输入密码。'
+    notify({ status: 'error', title: !account ? '请输入账号。' : '请输入密码。' })
     return
   }
   await ensurePublicSettings()
   if (captchaRequired.value && !captchaTicket.value) {
-    loginError.value = '请先向右拖动滑块完成安全验证。'
+    notify({ status: 'error', title: '请先向右拖动滑块完成安全验证。' })
     return
   }
   submitting.value = true
-  loginError.value = ''
   try {
     await login(account, password.value, captchaRequired.value ? captchaTicket.value : undefined)
     await navigateTo('/admin', { replace: true })
   } catch (error) {
     const status = adminRequestStatus(error)
-    loginError.value = status === 401
+    const title = status === 401
       ? '账号或密码有误，请检查后重试。'
       : status === 429
         ? '尝试次数过多，请稍后再试。'
         : adminErrorMessage(error, '暂时无法登录，请稍后重试。')
+    notify({ status: 'error', title })
     if (status === 400) void refreshPublicSettings()
     if (captchaRequired.value) {
       captchaTicket.value = ''
@@ -67,9 +70,8 @@ async function submit() {
       <LoginField v-model="password" label="密码" type="password" name="password" autocomplete="current-password"
                   maxlength="72" placeholder="请输入密码" required />
       <UiSliderCaptcha v-if="captchaRequired" ref="captchaRef" :disabled="submitting"
-                       @verified="captchaTicket = $event; loginError = ''"
+                       @verified="captchaTicket = $event"
                        @cleared="captchaTicket = ''" />
-      <p v-if="loginError" class="admin-error rounded-lg bg-[var(--admin-red-bg)] px-3 py-2 text-sm" role="alert">{{ loginError }}</p>
       <LoginSubmitButton :busy="submitting">
         {{ submitting ? '正在登录…' : '登录' }}
       </LoginSubmitButton>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 在详情与编辑器间共用大图、缩略图导航和自适应尺寸。 */
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { useElementSize, useEventListener } from '@vueuse/core'
 import type { ReferenceImage } from '~/types/reference'

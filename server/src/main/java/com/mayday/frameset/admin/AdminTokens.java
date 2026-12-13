@@ -240,5 +240,6 @@ class AdminTokens {
                 .path("/").httpOnly(true).secure(secure).sameSite("Lax").maxAge(maxAge).build().toString());
     }
 
+    /** 刷新令牌中的授权标识与轮换代次。 */
     private record RefreshToken(String id, long generation) { }
 }

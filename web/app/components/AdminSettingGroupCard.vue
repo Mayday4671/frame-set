@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Eye, EyeOff, KeyRound, Pencil, RotateCcw } from '@lucide/vue'
-import { SwitchRoot, SwitchThumb } from 'reka-ui'
-import type { SystemSettingGroup, SystemSettingItem } from '~/types/settings'
-
 /**
  * 可扩展的全局系统配置分组卡片组件。
  * 根据后端配置元数据 `valueType`（BOOLEAN / INTEGER / STRING / SELECT）动态渲染对应控件，
  * 内置未保存变更高亮、单条/整组恢复默认值及保存提交能力，便于后续新增任意全局配置分组复用。
  */
+import { Eye, EyeOff, KeyRound, Pencil, RotateCcw } from '@lucide/vue'
+import { SwitchRoot, SwitchThumb } from 'reka-ui'
+import type { SystemSettingGroup, SystemSettingItem } from '~/types/settings'
+
 const props = defineProps<{
   /** 当前渲染的配置分组元数据及配置项列表 */
   group: SystemSettingGroup
@@ -18,7 +18,6 @@ const props = defineProps<{
   /** 当前分组是否正在提交保存 */
   saving?: boolean
   open: boolean
-  problem?: string
 }>()
 
 const emit = defineEmits<{
@@ -213,7 +212,6 @@ const hasNonDefault = computed(() => props.group.items.some(differsFromDefault))
                    @update:model-value="emit('update:value', item.key, String($event))" />
         </div>
       </div>
-      <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
     </form>
     <template #footer>
       <UiButton type="button" variant="outline" class="me-auto" :disabled="busy || !hasNonDefault"

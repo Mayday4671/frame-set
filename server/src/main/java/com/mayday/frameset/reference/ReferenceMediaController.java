@@ -30,17 +30,20 @@ class ReferenceMediaController {
         return file.endsWith(".png") ? "image/png" : "image/jpeg";
     }
 
+    /** 验证素材与文件的关联后供后台预览，允许读取草稿。 */
     @GetMapping("/api/admin/references/{id}/images/{file}")
     ResponseEntity<Resource> preview(@PathVariable long id, @PathVariable String file) {
         return serve(id, file, true);
     }
 
+    /** 只向前台提供仍与已发布素材关联的图片。 */
     @GetMapping("/api/v1/references/{id}/images/{file}")
     ResponseEntity<Resource> published(@PathVariable long id, @PathVariable String file) {
         return serve(id, file, false);
     }
 
     private ResponseEntity<Resource> serve(long id, String file, boolean admin) {
+        // 文件摘要可被多条记录复用，不能仅凭文件名判定当前素材的访问权限。
         if (!file.matches(FILE) || !images.canRead(id, url(id, file), admin)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "图片不存在");
         }

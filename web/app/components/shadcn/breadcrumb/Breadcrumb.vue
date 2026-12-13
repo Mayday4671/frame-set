@@ -1,9 +1,9 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/breadcrumb.json. See ../LICENSE. -->
-<script lang="ts" setup>
-import type { HTMLAttributes } from "vue"
+<script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
 
 const props = defineProps<{
-  class?: HTMLAttributes["class"]
+  class?: HTMLAttributes['class']
 }>()
 </script>
 

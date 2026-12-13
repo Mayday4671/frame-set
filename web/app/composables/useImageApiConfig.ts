@@ -1,3 +1,4 @@
+/** 管理生图服务商配置与用户选择的浏览器密钥保留策略。 */
 import { useLocalStorage } from '@vueuse/core'
 import { imageProviderDefault, isImageProvider, type ImageApiProfile, type ImageProvider, type ImageTransfer } from '#shared/utils/imageProviders'
 

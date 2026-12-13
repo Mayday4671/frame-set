@@ -1,4 +1,9 @@
 <script setup lang="ts">
+/**
+ * 后台全局配置「AI 提示词优化」专属结构化配置卡片。
+ * 将厂家预设、接口地址、模型名称、脱敏 API Key、总开关与「测试连接」收拢为一体式表单，
+ * 避免平铺键值对导致的输入区过窄与信息噪音。
+ */
 import {
   Eye,
   EyeOff,
@@ -11,18 +16,12 @@ import {
 import { SwitchRoot, SwitchThumb, useToastManager } from 'reka-ui'
 import type { SystemSettingGroup, SystemSettingItem } from '~/types/settings'
 
-/**
- * 后台全局配置「AI 提示词优化」专属结构化配置卡片。
- * 将厂家预设、接口地址、模型名称、脱敏 API Key、总开关与「测试连接」收拢为一体式表单，
- * 避免平铺键值对导致的输入区过窄与信息噪音。
- */
 const props = defineProps<{
   group: SystemSettingGroup
   values: Record<string, string>
   busy?: boolean
   saving?: boolean
   open: boolean
-  problem?: string
 }>()
 
 const emit = defineEmits<{
@@ -420,7 +419,6 @@ async function testConnection() {
           <p v-else-if="keyOnly && dirtyCount > Number(secretChanged)" class="ops-hint">保存时也会一并提交本组保留的草稿。</p>
         </template>
       </div>
-      <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
     </form>
     <template #footer>
       <UiButton v-if="!keyOnly" type="button" variant="outline" class="me-auto" :disabled="busy || testing || !hasNonDefault"

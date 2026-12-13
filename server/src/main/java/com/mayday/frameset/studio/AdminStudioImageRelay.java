@@ -72,6 +72,7 @@ class AdminStudioImageRelay {
         this.settings = settings;
     }
 
+    /** 关闭转发客户端并释放连接资源。 */
     @PreDestroy
     void close() throws IOException {
         try {
@@ -86,6 +87,7 @@ class AdminStudioImageRelay {
                 .setDefaultRequestConfig(RequestConfig.custom().setResponseTimeout(Timeout.ofSeconds(180)).build());
     }
 
+    /** 校验服务商目标地址并使用服务端密钥转发。 */
     JsonNode relay(String provider, String address, String method, String type, HttpServletRequest incoming) {
         var credential = settings.get(provider);
         URI target = permittedTarget(provider, credential.endpoint(), address, method);
@@ -217,7 +219,9 @@ class AdminStudioImageRelay {
         return new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "生图请求超过 64 MiB。");
     }
 
+    /** 仅返回公网地址，避免连接阶段重新解析到内网。 */
     private static class PublicDnsResolver implements DnsResolver {
+        /** 连接前逐一核对解析结果，拒绝非公网地址。 */
         @Override
         public InetAddress[] resolve(String host) throws UnknownHostException {
             var addresses = InetAddress.getAllByName(host);
@@ -226,7 +230,7 @@ class AdminStudioImageRelay {
         }
 
         private static boolean isPublic(InetAddress address) {
-            if (PromptOptimizeService.isBlockedAddress(address)) return false;
+            if (StudioNetwork.isBlockedAddress(address)) return false;
             byte[] bytes = address.getAddress();
             if (bytes.length == 16) {
                 return (bytes[0] & 0xe0) == 0x20 && !(bytes[0] == 0x20 && bytes[1] == 0x02);
@@ -234,6 +238,7 @@ class AdminStudioImageRelay {
             return (bytes[0] & 0xff) < 224;
         }
 
+        /** 保留请求主机名用于连接识别。 */
         @Override
         public String resolveCanonicalHostname(String host) {
             return host;

@@ -87,7 +87,8 @@ function rejectedSizeMessage(detail: string) {
   return `服务商不支持当前请求的图片尺寸 ${requested}。${resolutions}`
 }
 
-export function adminImageErrorMessage(status: number, detail: string, code: string, moderationStage: string) {
+/** 公共代理只返回本地翻译。后台可保留已由 Java 服务脱敏的业务错误说明。 */
+export function imageProviderError(status: number, detail: string, code: string, moderationStage: string, trustedDetail = false) {
   const cleanDetail = cleanProviderErrorDetail(detail)
   const reason = `${code} ${cleanDetail}`
   if (/moderation[_ ]blocked|content[_ ]policy[_ ]violation|content filter|safety system|safety_violations|data_inspection_failed|(?:prompt|input image|output image)[^.\n]*violates[^.\n]*(?:safety|content policy)/i.test(reason)) {
@@ -104,13 +105,15 @@ export function adminImageErrorMessage(status: number, detail: string, code: str
   if (sizeMessage) return sizeMessage
 
   const missing = cleanDetail.match(/\bmissing required (?:parameter|field)\s*:?\s*['"`]?([\w.\[\]-]+)/i)
+  if (missing && !trustedDetail) return '生图请求缺少必填参数，请检查模型配置。'
   if (missing) return `生图请求缺少必填参数 ${missing[1]?.replace(/\.$/, '')}。`
   const unsupported = cleanDetail.match(/\b(?:unknown|unrecognized|unsupported) (?:parameter|field|name)\s*:?\s*['"`]?([\w.\[\]-]+)/i)
+  if (unsupported && !trustedDetail) return '当前模型不支持所选参数，请检查模型配置。'
   if (unsupported) return `服务商不支持参数 ${unsupported[1]?.replace(/\.$/, '')}。`
 
   const translation = providerErrorTranslations.find(([pattern]) => pattern.test(reason))
   if (translation) return translation[1]
 
-  if (cleanDetail && !/^(?:bad request|unauthorized|forbidden|not found)[.。]?$/i.test(cleanDetail)) return cleanDetail
+  if (trustedDetail && cleanDetail && !/^(?:bad request|unauthorized|forbidden|not found)[.。]?$/i.test(cleanDetail)) return cleanDetail
   return statusReasons[status] ?? '服务商拒绝了生图请求。'
 }

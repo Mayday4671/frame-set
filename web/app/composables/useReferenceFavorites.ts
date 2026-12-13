@@ -1,3 +1,4 @@
+/** 管理参考图收藏，在本地存储与已登录账号间同步选图。 */
 import type { ReferenceFavorite, ReferenceItem, ReferenceLibrary, SaveCharacterRecipeInput, SavedCharacterRecipe } from '~/types/reference'
 
 const referenceStorageKey = 'frameset:reference-favorites'

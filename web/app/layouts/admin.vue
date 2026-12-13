@@ -1,4 +1,6 @@
 <script setup lang="ts">
+/** 提供后台导航、面包屑、全局搜索和会话退出入口。 */
+import { useToastManager } from 'reka-ui'
 import { Aperture, BookOpen, FileText, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Shirt, SlidersHorizontal, Sparkles, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
@@ -63,18 +65,17 @@ watch(isLogin, loginPage => {
   if (!loginPage) void refreshCounts()
 })
 const submitting = ref(false)
-const problem = ref('')
+const { add: notify } = useToastManager()
 
 /** 退出管理员登录态并跳转至登录页 */
 async function signOut() {
   if (submitting.value) return
   submitting.value = true
-  problem.value = ''
   try {
     await logout()
     await navigateTo('/admin/login', { replace: true })
   } catch {
-    problem.value = '退出未完成，请重试。'
+    notify({ status: 'error', title: '退出未完成，请重试。' })
   } finally {
     submitting.value = false
   }
@@ -174,7 +175,6 @@ async function signOut() {
         </div>
       </header>
       <main id="admin-main" class="admin-content" tabindex="-1">
-        <p v-if="problem" class="admin-error mb-4" role="alert">{{ problem }}</p>
         <slot />
       </main>
     </div>

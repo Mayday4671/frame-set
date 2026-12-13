@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 按作品标识加载公开案例详情。 */
 import { ArrowLeft } from '@lucide/vue'
 import type { CatalogDetail } from '~/types/catalog'
 

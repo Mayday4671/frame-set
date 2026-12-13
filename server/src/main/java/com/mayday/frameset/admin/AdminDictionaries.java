@@ -52,6 +52,7 @@ class AdminDictionaries {
                 dictionaryMapper.options("models", null, 0), dictionaryMapper.options("tags", null, 0));
     }
 
+    /** 分页读取指定字典的选项和使用统计。 */
     @Transactional(readOnly = true)
     Page page(String section, int requestedPage, int pageSize) {
         Dictionary.forSection(section);
@@ -234,6 +235,7 @@ class AdminDictionaries {
         return registerSource(source, false);
     }
 
+    /** 登记导入素材所需的来源字典项。 */
     String registerSource(ImportManifest.Source source, boolean lockForUpdate) {
         if (lockForUpdate || source(source.key(), false).isEmpty()) {
             // 即使来源行已存在，upsert 也会对其加行级写锁以串行化并发操作。
@@ -309,6 +311,7 @@ class AdminDictionaries {
         if (!category.enabled()) throw invalid("分类已停用：" + key);
     }
 
+    /** 按字典类型限定可操作的数据范围。 */
     private enum Dictionary {
         CATEGORY(100),
         SOURCE(180),
@@ -331,6 +334,7 @@ class AdminDictionaries {
             };
         }
 
+        /** 去除首尾空白后按字典类型校验名称长度。 */
         String checkedName(String value) {
             var name = value.strip();
             if (name.length() > maxNameLength) throw invalid("名称最多 " + maxNameLength + " 个字符");
@@ -338,13 +342,21 @@ class AdminDictionaries {
         }
     }
 
+    /** 分类选项的查询结果。 */
     private record Category(long id, boolean enabled) {}
+    /** 素材来源的查询结果。 */
     private record Source(String name, boolean enabled) {}
+    /** 后台字典选项及关联案例数量。 */
     record Option(String key, String name, int sortOrder, long caseCount, boolean enabled) {}
+    /** 单个字典分区的分页数据及排序上限。 */
     record Page(String section, List<Option> items, int page, int pageSize, long total, int maxSortOrder) {}
+    /** 供编辑表单使用的分类、来源、模型和标签索引。 */
     record Index(List<Option> categories, List<Option> sources, List<Option> models, List<Option> tags) {}
+    /** 新字典项的编码和展示属性。 */
     record Create(@NotBlank @Size(max = 80) @Pattern(regexp = ImportManifest.KEY) String key,
                   @NotBlank @Size(max = 180) String name, @Min(0) @Max(9999) int sortOrder) {}
+    /** 允许修改的名称与排序值。 */
     record Edit(@NotBlank @Size(max = 180) String name, @Min(0) @Max(9999) int sortOrder) {}
+    /** 字典项的启用状态。 */
     record Status(@NotNull Boolean enabled) {}
 }

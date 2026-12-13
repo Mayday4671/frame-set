@@ -1,3 +1,4 @@
+/** 定义合成台的服务商配置、参考输入与生成结果类型。 */
 import type { GeneratedRoleImage } from '~/utils/imageApi'
 import type { ImageProvider } from '#shared/utils/imageProviders'
 import type { StudioImageSize } from '~/utils/studioImageSize'

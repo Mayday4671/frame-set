@@ -1,6 +1,6 @@
+/** 后台 CSV/ZIP 导出下载 Composable，防重复点击并在下载完成后释放 ObjectURL */
 import { useToastManager } from 'reka-ui'
 
-/** 后台 CSV/ZIP 导出下载 Composable，防重复点击并在下载完成后释放 ObjectURL */
 export function useAdminExport() {
   const { add: notify } = useToastManager()
   const exporting = ref(false)

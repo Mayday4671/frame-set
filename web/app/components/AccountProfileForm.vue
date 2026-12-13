@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 编辑当前账号的公开资料及头像，提交前保留本地预览。 */
 import { Trash2, Upload } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { UserIdentity } from '~/composables/useUserAuth'
@@ -14,7 +15,6 @@ const previewUrl = ref<string | null>(null)
 const removeAvatar = ref(false)
 const picker = useTemplateRef<HTMLInputElement>('picker')
 const saving = ref(false)
-const problem = ref('')
 const avatar = computed(() => previewUrl.value ?? (removeAvatar.value ? null : props.user.avatarUrl))
 const locked = computed(() => saving.value || props.busy)
 const changed = computed(() => displayName.value.trim() !== props.user.displayName
@@ -33,10 +33,9 @@ function selectAvatar(event: Event) {
   input.value = ''
   if (!file) return
   if (file.size > 5 * 1024 * 1024 || (file.type && !['image/jpeg', 'image/png'].includes(file.type))) {
-    problem.value = '请选择 5 MB 以内的 JPG 或 PNG 图片。'
+    notify({ status: 'error', title: '请选择 5 MB 以内的 JPG 或 PNG 图片。' })
     return
   }
-  problem.value = ''
   removeAvatar.value = false
   avatarFile.value = file
 }
@@ -45,7 +44,6 @@ function selectAvatar(event: Event) {
 function clearAvatar() {
   avatarFile.value = undefined
   removeAvatar.value = Boolean(props.user.avatarUrl)
-  problem.value = ''
 }
 
 /** 以 multipart 形式提交昵称、简介及头像变更 */
@@ -53,12 +51,11 @@ async function save() {
   if (locked.value || !changed.value) return
   const name = displayName.value.trim()
   if (!name) {
-    problem.value = '请输入昵称。'
+    notify({ status: 'error', title: '请输入昵称。' })
     return
   }
   saving.value = true
   closeNotification('profile-save')
-  problem.value = ''
   const data = new FormData()
   data.set('displayName', name)
   data.set('bio', bio.value?.trim() ?? '')
@@ -114,7 +111,6 @@ async function save() {
         <ShadcnLabel :for="`${formId}-bio`">简介</ShadcnLabel>
         <UiTextarea :id="`${formId}-bio`" v-model="bio" rows="3" maxlength="160" :disabled="locked" />
       </div>
-      <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
     </div>
     <footer class="flex flex-wrap items-center gap-3 border-t border-border pt-4 sm:col-span-2">
       <div class="flex flex-wrap items-center gap-2"><slot name="actions" :busy="locked" /></div>

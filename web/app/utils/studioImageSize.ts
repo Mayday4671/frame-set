@@ -1,3 +1,4 @@
+/** 根据画幅与分辨率计算目标尺寸并校正成图。 */
 import type { GeneratedRoleImage } from './imageApi'
 
 export interface StudioImageSize {

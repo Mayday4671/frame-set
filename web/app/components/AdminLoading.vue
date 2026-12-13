@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 按后台列表、详情或图表的布局预留加载空间。 */
 withDefaults(defineProps<{ label: string; variant?: 'table' | 'list' | 'grid' | 'detail' | 'chart'; rows?: number; columns?: number }>(), {
   variant: 'table', rows: 5, columns: 5,
 })

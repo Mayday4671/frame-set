@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 将业务选项转换为支持键盘选择的下拉列表。 */
 import { cn } from '~/lib/utils'
 
 const model = defineModel<string>({ default: '' })
@@ -77,4 +78,3 @@ const selectedLabel = computed(() => props.options.find(option => option.value =
 }
 .ui-filter-select-menu [data-slot="select-item"][data-state="checked"] svg { color: currentColor; }
 </style>
-

@@ -1,3 +1,4 @@
+/** 适配各生图服务商的请求体、任务状态及返回图片。 */
 import type { ImageApiProfile, ImageTransfer } from '#shared/utils/imageProviders'
 import type { ReferenceLibrary } from '~/types/reference'
 import { closestStudioAspect, limitStudioPixels, type StudioImageSize } from './studioImageSize'

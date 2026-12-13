@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 处理公开图库的关键词输入、搜索提交及清空操作。 */
 import { useEventListener } from '@vueuse/core'
 
 const props = defineProps<{ appearance?: 'toolbar' }>()

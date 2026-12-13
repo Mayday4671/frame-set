@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 复用案例与纯提示词列表，在嵌套路由中保留列表状态。 */
 import '~/assets/css/admin-cases.css'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })

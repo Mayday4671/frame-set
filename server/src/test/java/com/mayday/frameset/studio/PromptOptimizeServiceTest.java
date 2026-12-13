@@ -48,15 +48,15 @@ class PromptOptimizeServiceTest {
 
     @Test
     void blocksLoopbackAndPrivateEndpointsForSsrfProtection() throws Exception {
-        assertThat(PromptOptimizeService.isBlockedAddress(InetAddress.getByName("127.0.0.1"))).isTrue();
-        assertThat(PromptOptimizeService.isBlockedAddress(InetAddress.getByName("10.0.0.8"))).isTrue();
-        assertThat(PromptOptimizeService.isBlockedAddress(InetAddress.getByName("192.168.1.5"))).isTrue();
-        assertThat(PromptOptimizeService.isBlockedAddress(InetAddress.getByName("100.64.0.1"))).isTrue();
-        assertThat(PromptOptimizeService.isBlockedAddress(InetAddress.getByName("1.1.1.1"))).isFalse();
+        assertThat(StudioNetwork.isBlockedAddress(InetAddress.getByName("127.0.0.1"))).isTrue();
+        assertThat(StudioNetwork.isBlockedAddress(InetAddress.getByName("10.0.0.8"))).isTrue();
+        assertThat(StudioNetwork.isBlockedAddress(InetAddress.getByName("192.168.1.5"))).isTrue();
+        assertThat(StudioNetwork.isBlockedAddress(InetAddress.getByName("100.64.0.1"))).isTrue();
+        assertThat(StudioNetwork.isBlockedAddress(InetAddress.getByName("1.1.1.1"))).isFalse();
 
-        assertThatThrownBy(() -> PromptOptimizeService.validatePublicHttpsUri(URI.create("https://localhost/v1")))
+        assertThatThrownBy(() -> StudioNetwork.validatePublicHttpsUri(URI.create("https://localhost/v1")))
                 .isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> PromptOptimizeService.validatePublicHttpsUri(URI.create("http://api.openai.com/v1")))
+        assertThatThrownBy(() -> StudioNetwork.validatePublicHttpsUri(URI.create("http://api.openai.com/v1")))
                 .isInstanceOf(ResponseStatusException.class);
     }
 
@@ -88,10 +88,31 @@ class PromptOptimizeServiceTest {
         assertThat(PromptOptimizeService.sanitizeOutput(service.extractText("openai_responses", responsesJson)))
                 .isEqualTo("Responses API 优化后的提示词");
 
-        assertThat(PromptOptimizeService.resolveAndValidateEndpoint("custom", "openai_responses", "https://1.1.1.1/v1", "gpt-5").toString())
+        assertThat(StudioNetwork.resolveAndValidateEndpoint("custom", "openai_responses", "https://1.1.1.1/v1", "gpt-5").toString())
                 .isEqualTo("https://1.1.1.1/v1/responses");
-        assertThat(PromptOptimizeService.resolveAndValidateEndpoint("custom", "anthropic_messages", "https://1.1.1.1/v1", "claude-sonnet-4-5").toString())
+        assertThat(StudioNetwork.resolveAndValidateEndpoint("custom", "anthropic_messages", "https://1.1.1.1/v1", "claude-sonnet-4-5").toString())
                 .isEqualTo("https://1.1.1.1/v1/messages");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void hidesUpstreamCredentialsAndPrivatePaths() throws Exception {
+        var settings = mock(SystemSettings.class);
+        when(settings.promptOptimizeConfig()).thenReturn(
+                new SystemSettings.PromptOptimizeConfig(true, "openrouter", "openai_chat", "https://1.1.1.1/v1", "model", "sk-test"));
+        var client = mock(HttpClient.class);
+        HttpResponse<String> refused = mock(HttpResponse.class);
+        when(refused.statusCode()).thenReturn(401);
+        when(refused.body()).thenReturn("""
+                {"error":{"message":"Authorization: Bearer private-token","metadata":{"raw":"/private/trace"}}}
+                """);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(refused);
+        var service = new PromptOptimizeService(settings, objectMapper, client);
+        var request = new PromptOptimizeService.OptimizeRequest("草稿", "摄影", "自然", List.of());
+        assertThatThrownBy(() -> service.optimize(request))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex ->
+                        assertThat(ex.getReason()).contains("HTTP 401").doesNotContain("private-token", "/private/trace", "Bearer"));
+        verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
 
     @Test
@@ -233,12 +254,12 @@ class PromptOptimizeServiceTest {
 
     @Test
     void parsesEnvironmentProxyUrls() {
-        var httpProxy = PromptOptimizeService.parseEnvProxy("http://127.0.0.1:9527");
+        var httpProxy = StudioNetwork.parseEnvProxy("http://127.0.0.1:9527");
         assertThat(httpProxy).isNotNull();
         assertThat(httpProxy.type()).isEqualTo(java.net.Proxy.Type.HTTP);
         assertThat(httpProxy.address().toString()).contains("9527");
 
-        var socksProxy = PromptOptimizeService.parseEnvProxy("socks5://127.0.0.1:10808");
+        var socksProxy = StudioNetwork.parseEnvProxy("socks5://127.0.0.1:10808");
         assertThat(socksProxy).isNotNull();
         assertThat(socksProxy.type()).isEqualTo(java.net.Proxy.Type.SOCKS);
     }

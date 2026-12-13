@@ -1,10 +1,10 @@
 <script setup lang="ts">
+/** 后台全局配置「AI 合成台生图服务商」密钥与模型加密托管配置卡片。 */
 import { KeyRound, Pencil } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import { imageProviderDefault, imageProviders, isImageProvider } from '#shared/utils/imageProviders'
 import type { AdminStudioImageProfile } from '~/types/studio'
 
-/** 后台全局配置「AI 合成台生图服务商」密钥与模型加密托管配置卡片。 */
 const route = useRoute()
 const initial = route.query.provider
 const provider = ref(typeof initial === 'string' && isImageProvider(initial) && initial !== 'comfy' ? initial : 'openai')
@@ -17,7 +17,6 @@ const endpoint = ref('')
 const model = ref('')
 const apiKey = ref('')
 const busy = ref(false)
-const problem = ref('')
 
 const editorId = useId()
 const open = ref(false)
@@ -29,7 +28,6 @@ function resetFields() {
   endpoint.value = profile.value.endpoint
   model.value = profile.value.model
   apiKey.value = ''
-  problem.value = ''
 }
 
 watch([provider, saved], resetFields, { immediate: true })
@@ -55,7 +53,6 @@ function selectProvider(value: string) {
 async function save() {
   if (busy.value) return
   busy.value = true
-  problem.value = ''
   try {
     const updated = await mutate<AdminStudioImageProfile>(`/api/admin/settings/studio-images/${provider.value}`, 'PUT', {
       endpoint: endpoint.value.trim(), model: model.value.trim(), apiKey: apiKey.value.trim(),
@@ -65,8 +62,9 @@ async function save() {
     open.value = false
     notify({ status: 'success', title: '后台生图密钥已加密保存' })
   } catch (err) {
-    problem.value = adminRequestStatus(err) === 503 ? '服务器加密主密钥不可用，请检查 FRAMESET_STUDIO_ENCRYPTION_KEY。'
-      : adminErrorMessage(err, '保存后台生图配置失败，请重试。')
+    const description = adminRequestStatus(err) === 503 ? '服务器加密主密钥不可用，请检查 FRAMESET_STUDIO_ENCRYPTION_KEY。'
+      : adminErrorMessage(err, '请稍后重试。')
+    notify({ status: 'error', title: '保存生图配置失败', description })
   } finally {
     busy.value = false
   }
@@ -132,7 +130,6 @@ async function save() {
                  :required="keyOnly || !saved" :placeholder="saved && !keyOnly ? '留空保留现有密钥' : '输入服务商 API Key'" :disabled="busy" />
         <p class="ops-hint">密钥加密保存在服务器，供后台角色合成台使用。</p>
       </div>
-      <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
     </form>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="cancel">取消</UiButton>

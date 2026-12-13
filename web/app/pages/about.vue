@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 展示站点使用说明与内容声明。 */
 import { ArrowUpRight, KeyRound, LayoutGrid, ShieldCheck, Sparkles } from '@lucide/vue'
 
 useSeoMeta({ title: '使用说明与免责声明' })

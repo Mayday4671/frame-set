@@ -1,15 +1,15 @@
 <!-- Adapted from https://registry.inspira-ui.com/animated-modal.json. See LICENSE. -->
 <script setup lang="ts">
-import { cn } from "@inspira-ui/plugins";
+import { cn } from '@inspira-ui/plugins'
 interface Props {
-  class?: string;
-  padded?: boolean;
+  class?: string
+  padded?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  class: "",
+  class: '',
   padded: true,
-});
+})
 </script>
 
 <template>

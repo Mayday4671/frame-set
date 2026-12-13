@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { Bookmark, Check, ExternalLink, Search, Sparkles, Trash2 } from '@lucide/vue'
-import { useToastManager } from 'reka-ui'
-import type { ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
-
-export type StudioFavoritesTab = 'recipes' | ReferenceLibrary
-
 /**
  * AI 角色合成台「我的收藏」选择器弹窗。
  * 采用「顶部固定分类与搜索 + 中部独立滚动网格 + 底部实时三槽配方装配条」三段式交互：
  * - 单类素材支持点击卡片连续装配（人像 → 服装 → 姿势），不自动关闭弹窗；
  * - 角色组合支持搜索筛选、二次确认防误删与一键套用回填。
  */
+import { Bookmark, Check, ExternalLink, Search, Sparkles, Trash2 } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
+import type { ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
+
+export type StudioFavoritesTab = 'recipes' | ReferenceLibrary
+
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{ initialTab?: StudioFavoritesTab }>()
 const emit = defineEmits<{

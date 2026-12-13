@@ -1,10 +1,10 @@
+/** 按应用实例缓存后台只读请求，合并并发读取并在写入后按接口清除缓存。 */
 import type { NuxtApp } from '#app'
 import type { MaybeRefOrGetter } from 'vue'
 
 type Query = Record<string, MaybeRefOrGetter<string | number | boolean | null | undefined>>
 type CachedRead = { value?: unknown; until: number; pending?: Promise<unknown>; controller?: AbortController }
 
-/** 客户端后台只读接口缓存有效期（45 秒）与最大条目数（LRU 淘汰） */
 const cacheLifetime = 45_000
 const cacheLimit = 40
 const keyPrefix = 'admin-read:'

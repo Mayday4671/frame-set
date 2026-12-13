@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 编辑纯提示词条目的正文、语言与来源资料。 */
 import type { AdminPrompt } from '~/types/admin'
 
 const prompt = defineModel<AdminPrompt>({ required: true })

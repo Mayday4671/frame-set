@@ -1,8 +1,8 @@
 <script setup lang="ts">
+/** 后台详情、新增与编辑通用居中弹窗容器（保留组件原名，关闭时恢复焦点至触发元素）。 */
 import { X } from '@lucide/vue'
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 
-/** 后台详情、新增与编辑通用居中弹窗容器（保留组件原名，关闭时恢复焦点至触发元素）。 */
 const open = defineModel<boolean>('open', { required: true })
 withDefaults(defineProps<{ title: string; description?: string; width?: number; nested?: boolean }>(), { width: 460 })
 const descriptionId = useId()

@@ -1,13 +1,15 @@
 <script setup lang="ts">
+/**
+ * AI 角色合成台「从图库或收藏选择主图/底图」弹窗。
+ * 支持按关键词检索公开案例、多图案例逐图选图并转换为合成台底图输入。
+ */
+import { useToastManager } from 'reka-ui'
+
 import { ArrowLeft } from '@lucide/vue'
 import { watchDebounced } from '@vueuse/core'
 import type { CatalogCard, CatalogDetail, CatalogPage, Cover } from '~/types/catalog'
 import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
 
-/**
- * AI 角色合成台「从图库或收藏选择主图/底图」弹窗。
- * 支持按关键词检索公开案例、多图案例逐图选图并转换为合成台底图输入。
- */
 export type StudioBaseImageSource = 'gallery' | 'favorites'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -27,7 +29,7 @@ function applySearch() {
 watchDebounced(search, applySearch, { debounce: 250 })
 const detail = shallowRef<CatalogDetail>()
 const selecting = ref(false)
-const selectionError = ref('')
+const { add: notify } = useToastManager()
 let selectionRequest: AbortController | undefined
 
 const galleryKey = computed(() => `studio-base-gallery:${source.value === 'gallery' ? keyword.value : 'closed:'}`)
@@ -84,7 +86,6 @@ function resetSelection() {
   selectionRequest = undefined
   detail.value = undefined
   selecting.value = false
-  selectionError.value = ''
 }
 
 watch(galleryKey, resetPages)
@@ -127,12 +128,11 @@ async function select(action: (signal: AbortSignal) => Promise<void>) {
   const controller = new AbortController()
   selectionRequest = controller
   selecting.value = true
-  selectionError.value = ''
   try {
     await action(controller.signal)
   } catch (error) {
     if (!controller.signal.aborted) {
-      selectionError.value = error instanceof Error ? error.message : '无法读取所选图片，请重试。'
+      notify({ status: 'error', title: error instanceof Error ? error.message : '无法读取所选图片，请重试。' })
     }
   } finally {
     if (selectionRequest === controller) {
@@ -189,7 +189,6 @@ function chooseCard(card: CatalogCard) {
       </div>
 
       <p v-if="selecting" class="text-sm text-muted-foreground" role="status">正在读取图片…</p>
-      <p v-if="selectionError" class="text-sm text-destructive" role="alert">{{ selectionError }}</p>
 
       <div v-if="detail" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <GalleryCardSurface v-for="({ media }, index) in detail.images" :key="media.position"

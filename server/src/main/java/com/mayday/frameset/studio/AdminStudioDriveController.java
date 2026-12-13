@@ -54,6 +54,7 @@ class AdminStudioDriveController {
         this.authorization = authorization;
     }
 
+    /** 查询云盘连接状态和近期上传任务。 */
     @GetMapping
     Status status(@CookieValue(name = SETUP_COOKIE, required = false) String setup, Principal admin) {
         var grant = authorization.grant(validSetup(setup), admin.getName());
@@ -62,6 +63,7 @@ class AdminStudioDriveController {
                 connection == null ? null : connection.folderName(), sync.recent());
     }
 
+    /** 为当前管理员发起云盘授权。 */
     @PostMapping("/authorize")
     ResponseEntity<Authorize> authorize(@CookieValue(name = SETUP_COOKIE, required = false) String previous, Principal admin) {
         String state = randomToken();
@@ -73,6 +75,7 @@ class AdminStudioDriveController {
                 .header(HttpHeaders.SET_COOKIE, setupCookie(state)).body(new Authorize(url));
     }
 
+    /** 校验授权回调并交换临时凭据。 */
     @GetMapping("/callback")
     ResponseEntity<Void> callback(@RequestParam(defaultValue = "") String state, @RequestParam(defaultValue = "") String code,
                                   @CookieValue(name = SETUP_COOKIE, required = false) String cookie, Principal admin) {
@@ -91,6 +94,7 @@ class AdminStudioDriveController {
         }
     }
 
+    /** 获取选择云盘目录所需的短期配置。 */
     @PostMapping("/picker")
     ResponseEntity<GoogleDriveClient.Picker> picker(@CookieValue(name = SETUP_COOKIE, required = false) String cookie, Principal admin) {
         String previous = validSetup(cookie);
@@ -114,6 +118,7 @@ class AdminStudioDriveController {
         return response.body(drive.picker(grant.accessToken()));
     }
 
+    /** 核验所选目录并保存同步目标。 */
     @PostMapping("/connect")
     ResponseEntity<Void> connect(@RequestBody @Valid Selection input,
                                  @CookieValue(name = SETUP_COOKIE, required = false) String cookie, Principal admin) {
@@ -129,6 +134,7 @@ class AdminStudioDriveController {
         }
     }
 
+    /** 解除当前云盘连接。 */
     @DeleteMapping
     ResponseEntity<Void> disconnect(@CookieValue(name = SETUP_COOKIE, required = false) String setup, Principal admin) {
         authorization.clear(validSetup(setup), admin.getName());
@@ -136,6 +142,7 @@ class AdminStudioDriveController {
         return clearCookie();
     }
 
+    /** 重新安排指定的失败任务。 */
     @PostMapping("/uploads/{id}/retry")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void retry(@PathVariable long id) { sync.retry(id); }
@@ -186,8 +193,11 @@ class AdminStudioDriveController {
         return redirect.build();
     }
 
+    /** 云盘配置状态、目录和近期上传记录。 */
     record Status(boolean configured, boolean choosingFolder, String folderId, String folderName,
                   List<StudioDriveSync.UploadView> uploads) {}
+    /** 供浏览器跳转的授权地址。 */
     record Authorize(String url) {}
+    /** 管理员选定的目标文件夹标识。 */
     record Selection(@NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,128}") String folderId) {}
 }

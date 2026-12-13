@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 从标签字典检索并维护当前案例选中的标签。 */
 import { Check, Search } from '@lucide/vue'
 import { refDebounced } from '@vueuse/core'
 import type { AdminOption } from '~/types/admin'

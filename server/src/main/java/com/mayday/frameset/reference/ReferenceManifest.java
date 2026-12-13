@@ -33,6 +33,7 @@ record ReferenceManifest(
             "costume", Set.of("style", "category", "garment", "color"),
             "portrait", Set.of("type", "hair-length", "hairstyle"));
 
+    /** 单条参考素材及其图片与筛选标签。 */
     record Item(
             @NotNull @Pattern(regexp = LIBRARY) String library,
             @NotBlank @Size(max = 180) String externalId,
@@ -47,13 +48,16 @@ record ReferenceManifest(
             @Size(max = 24) List<@NotNull @Valid Facet> facets,
             @NotNull @Size(min = 1, max = 20) List<@NotNull @Valid Image> images) {}
 
+    /** 定位原站资源的来源信息。 */
     record Source(@NotBlank @Size(max = 80) @Pattern(regexp = KEY) String key,
                   @NotBlank @Size(max = 180) String name, @NotBlank @Size(max = 2048) String url) {}
 
+    /** 筛选项所属分组及编码。 */
     record Facet(@NotBlank @Size(max = 32) String group,
                  @NotBlank @Size(max = 80) @Pattern(regexp = KEY) String key,
                  @NotBlank @Size(max = 100) String label) {}
 
+    /** 按展示顺序提交的参考图与机位信息。 */
     record Image(@NotBlank @Size(max = 2048) String url, @Size(max = 2048) String thumbnailUrl,
                  @NotNull @Pattern(regexp = VARIANT) String variant, @Pattern(regexp = VIEW) String view,
                  @Size(max = 180) String alt, @Min(1) @Max(20000) Integer width, @Min(1) @Max(20000) Integer height) {}

@@ -190,7 +190,9 @@ class Accounts {
         return password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 
+    /** 会话中保留的用户标识与登录版本。 */
     record SessionUser(long id, int version) implements Serializable {}
+    /** 对外展示的用户资料与登录方式。 */
     record Identity(long id, String email, boolean passwordLogin, boolean googleLogin, String displayName, String bio,
                     String avatarUrl) {}
 }

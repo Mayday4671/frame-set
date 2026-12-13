@@ -1,109 +1,110 @@
 <!-- Adapted from https://registry.inspira-ui.com/animated-modal.json. See LICENSE. -->
 <script setup lang="ts">
-import type { ComponentPublicInstance } from "vue";
-import { cn } from "@inspira-ui/plugins";
-import { useEventListener, useScrollLock } from "@vueuse/core";
-import { AnimatePresence, Motion } from "motion-v";
-import { FocusScope } from "reka-ui";
-import { inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { ANIMATED_MODAL_KEY } from "./AnimatedModalContext";
+/** 为弹窗内容提供遮罩及进出场动画。 */
+import type { ComponentPublicInstance } from 'vue'
+import { cn } from '@inspira-ui/plugins'
+import { useEventListener, useScrollLock } from '@vueuse/core'
+import { AnimatePresence, Motion } from 'motion-v'
+import { FocusScope } from 'reka-ui'
+import { inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ANIMATED_MODAL_KEY } from './AnimatedModalContext'
 
-defineOptions({ inheritAttrs: false });
+defineOptions({ inheritAttrs: false })
 
 interface Props {
-  class?: string;
-  overlayClass?: string;
-  contentClass?: string;
-  showClose?: boolean;
-  closeLabel?: string;
-  closeOnOutside?: boolean;
-  lockScroll?: boolean;
-  zIndex?: number;
-  teleportTo?: string | HTMLElement;
+  class?: string
+  overlayClass?: string
+  contentClass?: string
+  showClose?: boolean
+  closeLabel?: string
+  closeOnOutside?: boolean
+  lockScroll?: boolean
+  zIndex?: number
+  teleportTo?: string | HTMLElement
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  class: "",
-  overlayClass: "",
-  contentClass: "",
+  class: '',
+  overlayClass: '',
+  contentClass: '',
   showClose: true,
-  closeLabel: "Close",
+  closeLabel: 'Close',
   closeOnOutside: true,
   lockScroll: true,
   zIndex: 10000,
-  teleportTo: "body",
-});
+  teleportTo: 'body',
+})
 
-const modal = inject(ANIMATED_MODAL_KEY, null);
+const modal = inject(ANIMATED_MODAL_KEY, null)
 if (!modal) {
-  throw new Error("AnimatedModalBody must be used within <AnimatedModal>");
+  throw new Error('AnimatedModalBody must be used within <AnimatedModal>')
 }
 
-const panelRef = ref<HTMLElement | ComponentPublicInstance | null>(null);
-const previousActive = ref<HTMLElement | null>(null);
+const panelRef = ref<HTMLElement | ComponentPublicInstance | null>(null)
+const previousActive = ref<HTMLElement | null>(null)
 
 const getPanelEl = (): HTMLElement | null => {
-  const raw = panelRef.value;
-  if (!raw) return null;
-  if (raw instanceof HTMLElement) return raw;
-  if (raw.$el instanceof HTMLElement) return raw.$el;
-  return null;
-};
+  const raw = panelRef.value
+  if (!raw) return null
+  if (raw instanceof HTMLElement) return raw
+  if (raw.$el instanceof HTMLElement) return raw.$el
+  return null
+}
 
 const focusPanel = async () => {
-  if (!import.meta.client) return;
-  await nextTick();
-  getPanelEl()?.focus?.();
-};
+  if (!import.meta.client) return
+  await nextTick()
+  getPanelEl()?.focus?.()
+}
 
 const closeIfOutside = (event: Event) => {
-  if (!props.closeOnOutside) return;
-  const el = getPanelEl();
-  if (!el) return;
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (el.contains(target)) return;
-  if (target instanceof Element && target.closest('[data-slot="select-content"], [data-slot="popover-content"]')) return;
-  modal.closeModal();
-};
+  if (!props.closeOnOutside) return
+  const el = getPanelEl()
+  if (!el) return
+  const target = event.target as Node | null
+  if (!target) return
+  if (el.contains(target)) return
+  if (target instanceof Element && target.closest('[data-slot="select-content"], [data-slot="popover-content"]')) return
+  modal.closeModal()
+}
 
-const scrollLock = useScrollLock(import.meta.client ? document.body : null);
+const scrollLock = useScrollLock(import.meta.client ? document.body : null)
 
 function restorePage() {
-  scrollLock.value = false;
-  const trigger = previousActive.value;
-  previousActive.value = null;
-  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+  scrollLock.value = false
+  const trigger = previousActive.value
+  previousActive.value = null
+  if (trigger?.isConnected) trigger.focus({ preventScroll: true })
 }
 
 function afterExit() {
-  if (!modal?.open.value) restorePage();
+  if (!modal?.open.value) restorePage()
 }
 
 watch(
   () => modal.open.value,
-  async (value) => {
-    if (!import.meta.client || !value) return;
-    const activeElement = document.activeElement;
-    if (!previousActive.value && activeElement instanceof HTMLElement) previousActive.value = activeElement;
-    if (props.lockScroll) scrollLock.value = true;
-    await focusPanel();
+  async value => {
+    if (!import.meta.client || !value) return
+    const activeElement = document.activeElement
+    if (!previousActive.value && activeElement instanceof HTMLElement) previousActive.value = activeElement
+    if (props.lockScroll) scrollLock.value = true
+    await focusPanel()
   },
   { immediate: true },
-);
+)
 
 if (import.meta.client) {
-  useEventListener(document, "mousedown", (e) => {
-    if (!modal.open.value) return;
-    closeIfOutside(e);
-  });
-  useEventListener(document, "touchstart", (e) => {
-    if (!modal.open.value) return;
-    closeIfOutside(e);
-  });
+  useEventListener(document, 'mousedown', e => {
+    if (!modal.open.value) return
+    closeIfOutside(e)
+  })
+  useEventListener(document, 'touchstart', e => {
+    if (!modal.open.value) return
+    closeIfOutside(e)
+  })
 }
 
-onBeforeUnmount(restorePage);
+onBeforeUnmount(restorePage)
 </script>
 
 <template>

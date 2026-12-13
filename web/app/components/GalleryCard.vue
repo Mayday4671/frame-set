@@ -1,9 +1,9 @@
 <script setup lang="ts">
+/** 前台公开图库与收藏页单件作品卡片，支持快捷收藏与弹窗详情预览。 */
 import { Bookmark } from '@lucide/vue'
 import { NuxtLink, UiButton } from '#components'
 import type { CatalogCard } from '~/types/catalog'
 
-/** 前台公开图库与收藏页单件作品卡片，支持快捷收藏与弹窗详情预览。 */
 const props = defineProps<{ item: CatalogCard; returnTo?: string; priority?: boolean; compact?: boolean }>()
 const route = useRoute()
 const previewSlug = useGalleryPreview()

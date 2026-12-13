@@ -1,15 +1,15 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/pagination.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { PaginationEllipsisProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import { MoreHorizontal } from "@lucide/vue"
-import { reactiveOmit } from "@vueuse/core"
-import { cn } from "~/lib/utils"
-import { PaginationEllipsis } from "reka-ui"
+import type { PaginationEllipsisProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { MoreHorizontal } from '@lucide/vue'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from '~/lib/utils'
+import { PaginationEllipsis } from 'reka-ui'
 
-const props = defineProps<PaginationEllipsisProps & { class?: HTMLAttributes["class"] }>()
+const props = defineProps<PaginationEllipsisProps & { class?: HTMLAttributes['class'] }>()
 
-const delegatedProps = reactiveOmit(props, "class")
+const delegatedProps = reactiveOmit(props, 'class')
 </script>
 
 <template>

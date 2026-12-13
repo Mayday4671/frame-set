@@ -1,3 +1,6 @@
+/**
+ * 同源读取托管参考图或已发布的图库图片，供合成台生成前读取原图。
+ */
 import { isHostedReferenceImage } from '#shared/utils/imageProviders'
 import { enforceStudioRateLimit } from '../../utils/studioRateLimit'
 
@@ -5,9 +8,6 @@ const catalogImageOrigins = new Set([
   'https://img.opennana.com', 'https://img1.aiart.pics', 'https://r2.qqsrc.com', 'https://pbs.twimg.com',
 ])
 
-/**
- * 同源读取托管参考图或已发布的图库图片，供合成台生成前读取原图。
- */
 export default defineEventHandler(async (event) => {
   enforceStudioRateLimit(event, 'studio-ref-image', 120)
   const { url: value, slug, position } = getQuery(event)
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
     let url: URL
     try { url = new URL(value) } catch { throw createError({ statusCode: 400 }) }
     if (!isHostedReferenceImage(url)) throw createError({ statusCode: 403 })
-    return readImage(await fetchImage(url, signal), url)
+    return readImage(await fetchImage(url, signal))
   }
 
   if (typeof slug !== 'string' || !/^[a-z0-9-]{1,120}$/.test(slug)
@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
   const url = new URL(`/api/v1/media/${slug}/${position}`, useRuntimeConfig(event).catalogApiBase)
   const response = await fetchImage(url, signal, 'manual')
   if (response.status === 404) throw createError({ statusCode: 404 })
-  if (response.status !== 307) return readImage(response, url)
+  if (response.status !== 307) return readImage(response)
 
   // 仅跟随已发布案例的媒体重定向，且目标域名必须位于已知可信图床白名单内。
   const location = response.headers.get('location')
@@ -36,7 +36,7 @@ export default defineEventHandler(async (event) => {
   if (!catalogImageOrigins.has(remote.origin) || remote.username || remote.password || remote.hash) {
     throw createError({ statusCode: 403 })
   }
-  return readImage(await fetchImage(remote, signal), remote)
+  return readImage(await fetchImage(remote, signal))
 })
 
 async function fetchImage(url: URL, signal: AbortSignal, redirect: RequestRedirect = 'error') {
@@ -44,17 +44,17 @@ async function fetchImage(url: URL, signal: AbortSignal, redirect: RequestRedire
     return await fetch(url, { redirect, signal })
   } catch (error) {
     const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
-    console.error(`[studio/reference-image] fetch failed (${url.href}):`, error instanceof Error ? error.message : String(error))
+    console.warn('[studio/reference-image] fetch failed', timedOut ? 504 : 502)
     throw createError({ statusCode: timedOut ? 504 : 502 })
   }
 }
 
-async function readImage(response: Response, url: URL) {
+async function readImage(response: Response) {
   const rawType = response.headers.get('content-type') ?? ''
   const mediaType = rawType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
   const limit = 15 * 1024 * 1024
   if (!response.ok || !response.body || !/^image\/(png|webp|jpeg)$/.test(mediaType)) {
-    console.error(`[studio/reference-image] invalid response (${url.href}): status=${response.status} content-type=${rawType}`)
+    console.warn('[studio/reference-image] invalid response', response.status)
     await response.body?.cancel().catch(() => {})
     throw createError({ statusCode: 502 })
   }
@@ -80,7 +80,7 @@ async function readImage(response: Response, url: URL) {
     if (isError(error)) throw error
     await reader.cancel().catch(() => {})
     const timedOut = error instanceof DOMException && error.name === 'TimeoutError'
-    console.error(`[studio/reference-image] stream read failed (${url.href}):`, error instanceof Error ? error.message : String(error))
+    console.warn('[studio/reference-image] stream read failed', timedOut ? 504 : 502)
     throw createError({ statusCode: timedOut ? 504 : 502 })
   } finally {
     reader.releaseLock()

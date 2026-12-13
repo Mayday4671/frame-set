@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 后台案例/纯提示词单条与批量上架/下架/删除确认弹窗。
+ * 统一封装单条与批量接口分发、通知提示及完成回调。
+ */
 import { useToastManager } from 'reka-ui'
 import type { AdminCaseDeletion, AdminCaseSummary, CaseReviewAction } from '~/types/admin'
 
 export type CaseListAction = CaseReviewAction | 'delete'
 
-/**
- * 后台案例/纯提示词单条与批量上架/下架/删除确认弹窗。
- * 统一封装单条与批量接口分发、通知提示及完成回调。
- */
 const props = defineProps<{
   open: boolean
   action: CaseListAction

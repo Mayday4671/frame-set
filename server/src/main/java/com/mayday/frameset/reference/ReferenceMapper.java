@@ -58,7 +58,9 @@ interface ReferenceMapper {
     List<AdminReferenceDictionaryController.Option> listDictionaryOptions(@Param("library") String library,
                                                                           @Param("group") String group);
 
+    /** 同一筛选组内可匹配的选项编码。 */
     record FacetGroup(String group, List<String> values) {}
 
+    /** 参考素材与筛选项的关联投影。 */
     record ItemFacetRow(long itemId, String groupKey, String valueKey, String label) {}
 }

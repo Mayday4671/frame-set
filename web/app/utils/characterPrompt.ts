@@ -1,3 +1,4 @@
+/** 根据参考素材、画风与表情生成角色合成提示词。 */
 import type { ReferenceImage, ReferenceItem, ReferenceLibrary } from '~/types/reference'
 import type { LocalReferenceUpload } from './localReferenceImage'
 import { referenceViewNames } from './referenceGallery'

@@ -1,3 +1,4 @@
+/** 定义参考图库入口、筛选分组、画面标签与图片回退顺序。 */
 import type { ReferenceFacets, ReferenceImage, ReferenceLibrary, ReferenceVariant, ReferenceView } from '~/types/reference'
 
 /** 三大参考图库元信息配置（导航、标题、引导文案共用） */

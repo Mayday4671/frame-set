@@ -60,5 +60,6 @@ class AdminAccountsController {
         mapper.setEnabled(id, status.enabled());
     }
 
+    /** 管理员设置的账号启用状态。 */
     record Status(@NotNull Boolean enabled) {}
 }

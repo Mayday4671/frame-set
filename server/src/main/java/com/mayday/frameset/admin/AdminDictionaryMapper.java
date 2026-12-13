@@ -32,9 +32,12 @@ interface AdminDictionaryMapper {
 
     String findEditableSourceForShare(@Param("slug") String slug);
 
+    /** 字典项使用情况的查询摘要。 */
     record Summary(long total, int maxSortOrder) {}
 
+    /** 变更分类前锁定的记录。 */
     record CategoryLock(long id, boolean enabled) {}
 
+    /** 变更来源前锁定的记录。 */
     record SourceLock(String name, boolean enabled) {}
 }

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Archive, CheckCircle2, Download, FilePenLine, FileText, ImageOff, Images, LayoutGrid, Link2, List, Minus, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
-import type { CaseListAction } from '~/components/AdminCaseActionDialog.vue'
-import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/types/admin'
-
 /**
  * 后台案例管理与纯提示词管理共用的列表工作区组件。
  * 负责 URL 查询参数双向同步、状态/分类/来源/关键词筛选、表格与画廊视图切换、多选批量操作及分页导出。
  */
+import { Archive, CheckCircle2, Download, FilePenLine, FileText, ImageOff, Images, LayoutGrid, Link2, List, Minus, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
+import type { CaseListAction } from '~/components/AdminCaseActionDialog.vue'
+import type { AdminCaseSummary, AdminOption, AdminPage, CaseStatus } from '~/types/admin'
+
 interface CaseFilters {
   /** 可选分类列表 */
   categories: AdminOption[]

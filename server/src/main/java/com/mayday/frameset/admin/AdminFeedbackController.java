@@ -74,11 +74,15 @@ class AdminFeedbackController {
         }
     }
 
+    /** 待处理反馈的列表摘要。 */
     record Feedback(long id, long caseId, String title, String kind, String message, String status,
                     LocalDateTime createdAt, String resolvedBy) {}
+    /** 关联案例与处理状态的反馈详情。 */
     record FeedbackDetail(long id, long caseId, String title, String kind, String message, String status,
                           LocalDateTime createdAt, String resolvedBy, LocalDateTime resolvedAt) {}
+    /** 按条件统计的反馈数量。 */
     record Counts(long openCount, long resolvedCount) {}
+    /** 带状态统计的反馈分页结果。 */
     record FeedbackPage(List<FeedbackDetail> items, int page, int pageSize, long total, long openCount,
                         long resolvedCount) {}
 }

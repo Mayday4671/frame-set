@@ -290,6 +290,7 @@ public class SliderCaptchaService {
         return challenge == null ? null : challenge.targetX();
     }
 
+    /** 等待核验的滑块挑战及有效期。 */
     private record PendingChallenge(int targetX, long createdAt, long expiresAt) {}
 
     /** 下发给前端渲染的滑块拼图挑战对象（不含目标横坐标） */

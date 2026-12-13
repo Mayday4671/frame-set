@@ -1,17 +1,18 @@
 <!-- Adapted from https://inspira-ui.com/r/border-beam.json. See LICENSE. -->
 <script setup lang="ts">
-import { cn } from "@inspira-ui/plugins";
-import { computed } from "vue";
+/** 沿容器边缘绘制循环移动的高光。 */
+import { cn } from '@inspira-ui/plugins'
+import { computed } from 'vue'
 
 interface BorderBeamProps {
-  class?: string;
-  size?: number;
-  duration?: number;
-  borderWidth?: number;
-  anchor?: number;
-  colorFrom?: string;
-  colorTo?: string;
-  delay?: number;
+  class?: string
+  size?: number
+  duration?: number
+  borderWidth?: number
+  anchor?: number
+  colorFrom?: string
+  colorTo?: string
+  delay?: number
 }
 
 const props = withDefaults(defineProps<BorderBeamProps>(), {
@@ -19,13 +20,13 @@ const props = withDefaults(defineProps<BorderBeamProps>(), {
   duration: 15,
   anchor: 90,
   borderWidth: 1.5,
-  colorFrom: "#ffaa40",
-  colorTo: "#9c40ff",
+  colorFrom: '#ffaa40',
+  colorTo: '#9c40ff',
   delay: 0,
-});
+})
 
-const durationInSeconds = computed(() => `${props.duration}s`);
-const delayInSeconds = computed(() => `${props.delay}s`);
+const durationInSeconds = computed(() => `${props.duration}s`)
+const delayInSeconds = computed(() => `${props.delay}s`)
 </script>
 
 <template>

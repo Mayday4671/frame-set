@@ -1,27 +1,30 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/toggle-group.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { VariantProps } from "class-variance-authority"
-import type { ToggleGroupItemProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import { reactiveOmit } from "@vueuse/core"
-import { cn } from "~/lib/utils"
-import { ToggleGroupItem, useForwardProps } from "reka-ui"
-import { inject } from "vue"
-import { toggleVariants } from "../toggle/variants"
+/** 读取按钮组的配置并展示单项切换状态。 */
+import type { VariantProps } from 'class-variance-authority'
+import type { ToggleGroupItemProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from '~/lib/utils'
+import { ToggleGroupItem, useForwardProps } from 'reka-ui'
+import { inject } from 'vue'
+import { toggleVariants } from '../toggle/variants'
 
 type ToggleGroupVariants = VariantProps<typeof toggleVariants> & {
   spacing?: number
 }
 
-const props = defineProps<ToggleGroupItemProps & {
-  class?: HTMLAttributes["class"]
-  variant?: ToggleGroupVariants["variant"]
-  size?: ToggleGroupVariants["size"]
-}>()
+const props = defineProps<
+  ToggleGroupItemProps & {
+    class?: HTMLAttributes['class']
+    variant?: ToggleGroupVariants['variant']
+    size?: ToggleGroupVariants['size']
+  }
+>()
 
-const context = inject<ToggleGroupVariants>("toggleGroup")
+const context = inject<ToggleGroupVariants>('toggleGroup')
 
-const delegatedProps = reactiveOmit(props, "class", "size", "variant")
+const delegatedProps = reactiveOmit(props, 'class', 'size', 'variant')
 const forwardedProps = useForwardProps(delegatedProps)
 </script>
 

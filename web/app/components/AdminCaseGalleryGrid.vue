@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 后台案例/纯提示词卡片画廊视图组件。
+ * 支持多选勾选、封面图容错、纯提示词正文摘要展示及悬停/聚焦预取详情。
+ */
 import { Ellipsis, ImageOff } from '@lucide/vue'
 import type { RouteLocationRaw } from 'vue-router'
 import type { CaseListAction } from '~/components/AdminCaseActionDialog.vue'
 import type { AdminCaseSummary } from '~/types/admin'
 
-/**
- * 后台案例/纯提示词卡片画廊视图组件。
- * 支持多选勾选、封面图容错、纯提示词正文摘要展示及悬停/聚焦预取详情。
- */
 const props = defineProps<{
   promptOnly: boolean
   items: AdminCaseSummary[]

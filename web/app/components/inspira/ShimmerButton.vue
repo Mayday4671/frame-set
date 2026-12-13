@@ -1,22 +1,23 @@
 <!-- Adapted from https://inspira-ui.com/r/shimmer-button.json. See LICENSE. -->
-<script lang="ts" setup>
-import { cn } from "@inspira-ui/plugins";
+<script setup lang="ts">
+/** 为按钮内容提供循环流光效果。 */
+import { cn } from '@inspira-ui/plugins'
 interface ShimmerButtonProps {
-  shimmerColor?: string;
-  shimmerSize?: string;
-  borderRadius?: string;
-  shimmerDuration?: string;
-  background?: string;
-  class?: string;
+  shimmerColor?: string
+  shimmerSize?: string
+  borderRadius?: string
+  shimmerDuration?: string
+  background?: string
+  class?: string
 }
 
 withDefaults(defineProps<ShimmerButtonProps>(), {
-  shimmerColor: "#ffffff",
-  shimmerSize: "0.05em",
-  shimmerDuration: "3s",
-  borderRadius: "100px",
-  background: "rgba(0, 0, 0, 1)",
-});
+  shimmerColor: '#ffffff',
+  shimmerSize: '0.05em',
+  shimmerDuration: '3s',
+  borderRadius: '100px',
+  background: 'rgba(0, 0, 0, 1)',
+})
 </script>
 
 <template>

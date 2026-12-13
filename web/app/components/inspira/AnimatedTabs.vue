@@ -1,130 +1,127 @@
 <!-- Adapted from https://registry.inspira-ui.com/animated-tabs.json. See LICENSE. -->
 <script setup lang="ts">
-import type { AnimatedTab } from "./AnimatedTabsTypes";
-import { cn } from "@inspira-ui/plugins";
-import { motion } from "motion-v";
-import { ToggleGroupItem, ToggleGroupRoot } from "reka-ui";
-import { usePreferredReducedMotion } from "@vueuse/core";
-import AnimatedTabsFadeInDiv from "./AnimatedTabsFadeInDiv.vue";
+/** 同步受控选项卡、悬浮指示与内容过渡。 */
+import type { AnimatedTab } from './AnimatedTabsTypes'
+import { cn } from '@inspira-ui/plugins'
+import { motion } from 'motion-v'
+import { ToggleGroupItem, ToggleGroupRoot } from 'reka-ui'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import AnimatedTabsFadeInDiv from './AnimatedTabsFadeInDiv.vue'
 
 const props = withDefaults(
   defineProps<{
-    tabs: AnimatedTab[];
-    modelValue?: string;
-    controlsOnly?: boolean;
-    fadeIndicator?: boolean;
-    label?: string;
-    containerClassName?: string;
-    activeTabClassName?: string;
-    tabClassName?: string;
-    contentClassName?: string;
+    tabs: AnimatedTab[]
+    modelValue?: string
+    controlsOnly?: boolean
+    fadeIndicator?: boolean
+    label?: string
+    containerClassName?: string
+    activeTabClassName?: string
+    tabClassName?: string
+    contentClassName?: string
   }>(),
   {
-    containerClassName: "",
-    activeTabClassName: "",
-    tabClassName: "",
-    contentClassName: "",
+    containerClassName: '',
+    activeTabClassName: '',
+    tabClassName: '',
+    contentClassName: '',
   },
-);
+)
 
 const emit = defineEmits<{
-  "update:modelValue": [value: string];
-}>();
+  'update:modelValue': [value: string]
+}>()
 
-const isControlled = computed(() => props.modelValue !== undefined);
-const uncontrolledValue = ref<string | null>(props.tabs[0]?.value ?? null);
-const selectedValue = computed(() =>
-  isControlled.value ? props.modelValue : uncontrolledValue.value,
-);
-const id = useId();
-const pillLayoutId = computed(() => `animated-tabs-pill-${id}`);
-const reducedMotion = usePreferredReducedMotion();
+const isControlled = computed(() => props.modelValue !== undefined)
+const uncontrolledValue = ref<string | null>(props.tabs[0]?.value ?? null)
+const selectedValue = computed(() => (isControlled.value ? props.modelValue : uncontrolledValue.value))
+const id = useId()
+const pillLayoutId = computed(() => `animated-tabs-pill-${id}`)
+const reducedMotion = usePreferredReducedMotion()
 const indicatorTransition = computed(() => {
-  if (reducedMotion.value === 'reduce') return { duration: 0 };
+  if (reducedMotion.value === 'reduce') return { duration: 0 }
   return props.fadeIndicator
     ? { duration: 0.14, ease: 'easeOut' as const }
-    : { type: 'spring' as const, bounce: 0.3, duration: 0.6 };
-});
+    : { type: 'spring' as const, bounce: 0.3, duration: 0.6 }
+})
 
 const reorderTabs = (tabs: AnimatedTab[], value: string | null | undefined) => {
-  const next = tabs.slice();
-  if (!value) return next;
+  const next = tabs.slice()
+  if (!value) return next
 
-  const idx = next.findIndex((t) => t.value === value);
-  if (idx <= 0) return next;
+  const idx = next.findIndex(t => t.value === value)
+  if (idx <= 0) return next
 
-  const selected = next.splice(idx, 1)[0];
-  if (!selected) return next;
+  const selected = next.splice(idx, 1)[0]
+  if (!selected) return next
 
-  next.unshift(selected);
-  return next;
-};
+  next.unshift(selected)
+  return next
+}
 
-const stackedTabs = ref<AnimatedTab[]>(reorderTabs(props.tabs, selectedValue.value));
-const active = ref<AnimatedTab | null>(stackedTabs.value[0] ?? null);
-const pointerHovering = ref(false);
-const programmaticHovering = ref(false);
-const hovering = computed(() => pointerHovering.value || programmaticHovering.value);
+const stackedTabs = ref<AnimatedTab[]>(reorderTabs(props.tabs, selectedValue.value))
+const active = ref<AnimatedTab | null>(stackedTabs.value[0] ?? null)
+const pointerHovering = ref(false)
+const programmaticHovering = ref(false)
+const hovering = computed(() => pointerHovering.value || programmaticHovering.value)
 
-let programmaticHoverTimer: ReturnType<typeof setTimeout> | null = null;
+let programmaticHoverTimer: ReturnType<typeof setTimeout> | null = null
 const triggerProgrammaticHover = () => {
-  if (pointerHovering.value) return;
+  if (pointerHovering.value) return
 
-  programmaticHovering.value = true;
-  if (programmaticHoverTimer) clearTimeout(programmaticHoverTimer);
+  programmaticHovering.value = true
+  if (programmaticHoverTimer) clearTimeout(programmaticHoverTimer)
   programmaticHoverTimer = setTimeout(() => {
-    programmaticHoverTimer = null;
-    // If the user moved the mouse onto the component while the timer was running,
-    // keep the hover state driven by the pointer.
-    if (!pointerHovering.value) programmaticHovering.value = false;
-  }, 320);
-};
+    programmaticHoverTimer = null
+    // 定时期间指针已进入时，保留真实悬浮状态。
+    if (!pointerHovering.value) programmaticHovering.value = false
+  }, 320)
+}
 
 onScopeDispose(() => {
-  if (programmaticHoverTimer) clearTimeout(programmaticHoverTimer);
-});
+  if (programmaticHoverTimer) clearTimeout(programmaticHoverTimer)
+})
 
 watch(
   [() => props.tabs, () => selectedValue.value],
   ([nextTabs, value]) => {
-    const nextStack = reorderTabs(nextTabs, value);
-    stackedTabs.value = nextStack;
-    active.value = nextStack[0] ?? null;
+    const nextStack = reorderTabs(nextTabs, value)
+    stackedTabs.value = nextStack
+    active.value = nextStack[0] ?? null
 
     if (!isControlled.value) {
-      // If the selected value disappears (tabs list replaced), keep internal state valid.
-      if (!value || !nextTabs.some((t) => t.value === value)) {
-        uncontrolledValue.value = nextStack[0]?.value ?? null;
+      // 选项被替换时修正失效的内部选中值。
+      if (!value || !nextTabs.some(t => t.value === value)) {
+        uncontrolledValue.value = nextStack[0]?.value ?? null
       }
     }
   },
   { deep: false, immediate: true },
-);
+)
 
-// When controlled externally, a modelValue change can happen without the pointer hovering
-// over the tabs. Briefly simulate hover to match the "click while hovering" visuals.
+// 外部切换选项时短暂模拟悬浮，保持与点击操作相同的动效。
 watch(
   () => props.modelValue,
   (value, oldValue) => {
-    if (props.controlsOnly || !isControlled.value) return;
-    if (value === undefined) return;
-    if (oldValue === undefined) return; // skip initial mount
-    if (value === oldValue) return;
+    if (props.controlsOnly || !isControlled.value) return
+    if (value === undefined) return
+    if (oldValue === undefined) return // 首次挂载不播放切换动效
+    if (value === oldValue) return
 
-    triggerProgrammaticHover();
+    triggerProgrammaticHover()
   },
-);
+)
 
 const selectTab = (value: unknown) => {
-  if (typeof value !== "string" || !value) return;
+  if (typeof value !== 'string' || !value) return
 
   if (isControlled.value) {
-    emit("update:modelValue", value);
-    return;
+    emit('update:modelValue', value)
+    return
   }
 
-  uncontrolledValue.value = value;
-};
+  uncontrolledValue.value = value
+}
 </script>
 
 <template>

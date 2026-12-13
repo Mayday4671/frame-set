@@ -1,10 +1,10 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/skeleton.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import { cn } from "~/lib/utils"
+import type { HTMLAttributes } from 'vue'
+import { cn } from '~/lib/utils'
 
 interface SkeletonProps {
-  class?: HTMLAttributes["class"]
+  class?: HTMLAttributes['class']
   animated?: boolean
 }
 

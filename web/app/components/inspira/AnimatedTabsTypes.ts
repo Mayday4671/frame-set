@@ -1,25 +1,14 @@
 // From https://registry.inspira-ui.com/animated-tabs.json. See LICENSE.
-import type { Component } from "vue";
+/** 定义选项卡标识、面板组件和传入属性。 */
+import type { Component } from 'vue'
 
 export interface AnimatedTab {
-  title: string;
-  value: string;
-  /**
-   * Optional class name for the panel/card background (used by demos).
-   * Prefer keeping design decisions in the consumer via `#content` slot.
-   */
-  panelClassName?: string;
-  /**
-   * Optional tab panel content. For maximum flexibility, prefer the `#content` slot.
-   * When provided, it should be a Vue component (including functional components).
-   *
-   * Note: if the consumer provides the `#content` slot, that slot takes precedence
-   * and this `content` component will not be rendered.
-   */
-  content?: Component;
-  /**
-   * Optional props to pass to the content component.
-   * These props will be passed to the component when it's rendered.
-   */
-  contentProps?: Record<string, any>;
+  title: string
+  value: string
+  /** 面板背景样式，也可通过内容插槽自定义。 */
+  panelClassName?: string
+  /** 可选的面板组件，调用方提供内容插槽时优先使用插槽。 */
+  content?: Component
+  /** 传入面板组件的属性。 */
+  contentProps?: Record<string, unknown>
 }

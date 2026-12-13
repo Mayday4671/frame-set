@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 统一业务按钮的样式、尺寸与禁用反馈。 */
 import { computed, type HTMLAttributes } from 'vue'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { NuxtLink } from '#components'
@@ -29,4 +30,3 @@ const classes=computed(()=>props.unstyled ? props.class : cn(variants({variant:p
     <slot />
   </InspiraRippleButton>
 </template>
-

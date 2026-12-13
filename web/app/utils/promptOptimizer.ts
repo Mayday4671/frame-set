@@ -1,3 +1,4 @@
+/** 整理合成台参考信息并请求服务端优化提示词。 */
 import { referenceImageBlob } from '~/utils/imageApi'
 import type { StudioReferenceRole } from '~/utils/imageGeneration'
 

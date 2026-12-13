@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 根据当前页和总页数生成翻页控件及省略项。 */
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
 

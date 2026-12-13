@@ -1,8 +1,8 @@
 <script setup lang="ts">
+/** 后台案例与纯提示词通用编辑表单壳，承载基础信息字段、标签选择与多图逐图提示词切换。 */
 import { TabsContent, TabsList, TabsRoot, TabsTrigger, useToastManager } from 'reka-ui'
 import type { AdminCaseFields } from '~/types/admin'
 
-/** 后台案例与纯提示词通用编辑表单壳，承载基础信息字段、标签选择与多图逐图提示词切换。 */
 const props = defineProps<{
   formId: string
   title: string

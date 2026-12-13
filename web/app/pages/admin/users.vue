@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 管理前台用户的检索、分页与账号启用状态。 */
 import { RotateCcw, UsersRound } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
@@ -78,7 +79,6 @@ const { add: notify } = useToastManager()
 const selection = ref<SiteUser>()
 const drawerOpen = ref(false)
 const busy = ref(false)
-const problem = ref('')
 
 /** 提取用户昵称或邮箱的首字符作为文字头像 */
 function userInitial(user: SiteUser) {
@@ -89,7 +89,6 @@ function userInitial(user: SiteUser) {
 function select(item: SiteUser) {
   if (busy.value || status.value === 'pending') return
   selection.value = item
-  problem.value = ''
   drawerOpen.value = true
 }
 
@@ -98,14 +97,13 @@ async function changeStatus() {
   const target = selection.value
   if (busy.value || !target) return
   busy.value = true
-  problem.value = ''
   try {
     await mutate(`/api/admin/users/${target.id}/status`, 'PUT', { enabled: !target.enabled })
     drawerOpen.value = false
     notify({ status: 'success', title: target.enabled ? '账号已停用' : '账号已启用' })
     await refresh()
   } catch (error) {
-    problem.value = adminErrorMessage(error, '无法更新账号状态，请重试。')
+    notify({ status: 'error', title: adminErrorMessage(error, '无法更新账号状态，请重试。') })
   } finally {
     busy.value = false
   }
@@ -199,7 +197,6 @@ async function changeStatus() {
       <p class="rounded-lg border border-border bg-muted px-3.5 py-3 text-muted-foreground">
         {{ selection.enabled ? '停用后，此账号的登录会话将失效，已保存的收藏会保留。' : '启用后，此账号将恢复登录权限。' }}
       </p>
-      <p v-if="problem" class="text-destructive" role="alert">{{ problem }}</p>
     </div>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="drawerOpen = false">取消</UiButton>

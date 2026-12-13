@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { useEventListener, useResizeObserver } from '@vueuse/core'
-import type { PromptDetail, PromptPage } from '~/types/catalog'
-
 /**
  * 前台纯提示词浏览页（/prompts）。
  * 根据视口高度与网格列数动态计算每页条数与行高，支持关键词检索、页码分页及页内详情弹窗。
  */
+import { useEventListener, useResizeObserver } from '@vueuse/core'
+import type { PromptDetail, PromptPage } from '~/types/catalog'
+
 useSeoMeta({ title: '纯提示词', description: '浏览并复制创作提示词，使用自己的生图工具生成作品。' })
 const route = useRoute()
 const baseRowHeight = 200

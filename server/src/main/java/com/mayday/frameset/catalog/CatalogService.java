@@ -8,7 +8,21 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import static com.mayday.frameset.catalog.CatalogModels.*;
+import static com.mayday.frameset.catalog.CatalogModels.Anchor;
+import static com.mayday.frameset.catalog.CatalogModels.Card;
+import static com.mayday.frameset.catalog.CatalogModels.CardRow;
+import static com.mayday.frameset.catalog.CatalogModels.Detail;
+import static com.mayday.frameset.catalog.CatalogModels.Facet;
+import static com.mayday.frameset.catalog.CatalogModels.Facets;
+import static com.mayday.frameset.catalog.CatalogModels.Filter;
+import static com.mayday.frameset.catalog.CatalogModels.GalleryPage;
+import static com.mayday.frameset.catalog.CatalogModels.NumberedPromptPage;
+import static com.mayday.frameset.catalog.CatalogModels.PromptCard;
+import static com.mayday.frameset.catalog.CatalogModels.PromptDetail;
+import static com.mayday.frameset.catalog.CatalogModels.PromptPage;
+import static com.mayday.frameset.catalog.CatalogModels.Source;
+import static com.mayday.frameset.catalog.CatalogModels.StoredImage;
+import static com.mayday.frameset.catalog.CatalogModels.TagFacet;
 
 /**
  * 公开图库与纯提示词只读查询服务。

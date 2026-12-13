@@ -40,18 +40,20 @@ export async function readLocalReferenceFile(file: File): Promise<LocalReference
   if (!dataUrl.startsWith('data:image/')) {
     throw new Error('本地图片解析失败，请重新选择文件。')
   }
-  const dims = await new Promise<{ width?: number; height?: number }>((resolve) => {
-    const img = new Image()
-    img.onload = () => resolve({ width: img.naturalWidth || undefined, height: img.naturalHeight || undefined })
-    img.onerror = () => resolve({})
-    img.src = dataUrl
-  })
+  // 文件类型由浏览器推断，损坏的图片也可能通过初筛。解码成功后才能替换已选素材。
+  const img = new Image()
+  img.src = dataUrl
+  try {
+    await img.decode()
+  } catch {
+    throw new Error('无法解码图片，请重新选择有效的 PNG、JPG 或 WebP 文件。')
+  }
   const cleanName = (file.name || '本地图片').replace(/\.[^.]+$/, '').trim() || '本地图片'
   return {
     dataUrl,
     name: cleanName.slice(0, 60),
     mimeType: mime,
-    width: dims.width,
-    height: dims.height,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
   }
 }

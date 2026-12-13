@@ -43,6 +43,7 @@ public class StudioImageSettings {
         this.encodedMasterKey = encodedMasterKey;
     }
 
+    /** 列出已脱敏的服务商配置。 */
     public List<ProfileView> profiles() {
         return mapper.selectList(Wrappers.<SystemSettingEntity>lambdaQuery()
                         .eq(SystemSettingEntity::getSettingGroup, "studio-images")
@@ -52,6 +53,7 @@ public class StudioImageSettings {
                 .toList();
     }
 
+    /** 读取指定服务商配置。 */
     public Credential get(String provider) {
         String key = settingKey(provider);
         var row = mapper.selectById(key);
@@ -59,6 +61,7 @@ public class StudioImageSettings {
         return decrypt(key, row.getSettingValue());
     }
 
+    /** 保存生图配置并返回脱敏视图。 */
     @Transactional
     public ProfileView save(String provider, String rawEndpoint, String rawModel, String rawApiKey, String username) {
         String key = settingKey(provider);
@@ -158,9 +161,12 @@ public class StudioImageSettings {
         return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "后台生图密钥暂不可用，请检查服务器加密主密钥配置。");
     }
 
+    /** 可向管理页面展示的服务商配置。 */
     public record ProfileView(String provider, String endpoint, String model) {}
 
+    /** 仅供服务端转发请求使用的凭据。 */
     public record Credential(String provider, String endpoint, String model, String apiKey) {
+        /** 生成不含密钥原文的配置摘要。 */
         ProfileView view() { return new ProfileView(provider, endpoint, model); }
     }
 }

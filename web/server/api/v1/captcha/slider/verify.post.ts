@@ -1,9 +1,9 @@
-import { prepareTrustedProxyHeaders } from '../../../../utils/upstreamProxy'
-
 /**
  * 滑块人机验证校验代理（POST /api/v1/captcha/slider/verify）。
  * 覆写可信客户端 IP 并在 onResponse 中强制 no-store 避免缓存一次性校验凭证。
  */
+import { prepareTrustedProxyHeaders } from '../../../../utils/upstreamProxy'
+
 export default defineEventHandler((event) => {
   const headers = prepareTrustedProxyHeaders(event)
   const config = useRuntimeConfig(event)

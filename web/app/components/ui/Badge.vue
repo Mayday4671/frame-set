@@ -10,4 +10,3 @@ const props = withDefaults(defineProps<{ variant?: BadgeVariants['variant']; cla
     <slot />
   </ShadcnBadge>
 </template>
-

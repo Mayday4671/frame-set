@@ -1,13 +1,13 @@
 <!-- Adapted from https://registry.inspira-ui.com/animated-modal.json. See LICENSE. -->
 <script setup lang="ts">
-import { cn } from "@inspira-ui/plugins";
+import { cn } from '@inspira-ui/plugins'
 interface Props {
-  class?: string;
+  class?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  class: "",
-});
+  class: '',
+})
 </script>
 
 <template>

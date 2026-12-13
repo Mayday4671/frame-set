@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ChevronDown, ImageOff, SearchX } from '@lucide/vue'
-import { useIntersectionObserver, useMounted } from '@vueuse/core'
-import type { CatalogCard, CatalogPage, Facets, TagFacet } from '~/types/catalog'
-
 /**
  * 公开图库瀑布流浏览核心组件。
  * 负责首屏 SSR 加载筛选项与第一页卡片、多条件筛选联动、游标无限滚动加载（带页面状态缓存）及页内详情弹窗打开。
  */
+import { ChevronDown, ImageOff, SearchX } from '@lucide/vue'
+import { useIntersectionObserver, useMounted } from '@vueuse/core'
+import type { CatalogCard, CatalogPage, Facets, TagFacet } from '~/types/catalog'
+
 const route = useRoute()
 const { get, update } = useGalleryFilters()
 const filters = computed(() => get(route.query))

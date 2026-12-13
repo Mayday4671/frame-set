@@ -1,31 +1,24 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/select.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { SelectContentEmits, SelectContentProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import { reactiveOmit } from "@vueuse/core"
-import { cn } from "~/lib/utils"
-import {
-  SelectContent,
-  SelectPortal,
-  SelectViewport,
-  useForwardPropsEmits,
-} from "reka-ui"
-import SelectScrollDownButton from "./SelectScrollDownButton.vue"
-import SelectScrollUpButton from "./SelectScrollUpButton.vue"
+/** 负责下拉面板的挂载位置、可滚动区域与过渡。 */
+import type { SelectContentEmits, SelectContentProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from '~/lib/utils'
+import { SelectContent, SelectPortal, SelectViewport, useForwardPropsEmits } from 'reka-ui'
+import SelectScrollDownButton from './SelectScrollDownButton.vue'
+import SelectScrollUpButton from './SelectScrollUpButton.vue'
 
 defineOptions({
   inheritAttrs: false,
 })
 
-const props = withDefaults(
-  defineProps<SelectContentProps & { class?: HTMLAttributes["class"]; portalTo?: string }>(),
-  {
-    position: "popper",
-  },
-)
+const props = withDefaults(defineProps<SelectContentProps & { class?: HTMLAttributes['class']; portalTo?: string }>(), {
+  position: 'popper',
+})
 const emits = defineEmits<SelectContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class", "portalTo")
+const delegatedProps = reactiveOmit(props, 'class', 'portalTo')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>

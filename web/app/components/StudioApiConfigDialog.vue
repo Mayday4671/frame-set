@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 在合成台编辑当前生图服务商、模型及浏览器密钥设置。 */
 import {
   Check,
   ChevronDown,

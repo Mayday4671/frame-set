@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 按原图与缩略图的优先级回退，换图时可保留上一张直至解码完成。 */
 import { Image as ImageIcon } from '@lucide/vue'
 import type { ReferenceImage } from '~/types/reference'
 

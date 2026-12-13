@@ -1,5 +1,6 @@
+/** 读取参考图并按认证方式调用直连或同源生图接口。 */
 import { allowsImageApiProxy, isHostedReferenceImage, type ImageProvider } from '#shared/utils/imageProviders'
-import { adminImageErrorMessage } from './imageProviderError'
+import { imageProviderError } from '#shared/utils/imageProviderError'
 
 function isLoopback(url: URL) {
   return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
@@ -192,16 +193,10 @@ export async function requestImageApi<T>(connection: ImageApiTransport, address:
     } catch {
       // 忽略非 JSON 错误体，回退到通用状态提示。
     }
-    if (adminCsrf) throw new Error(adminImageErrorMessage(response.status, detail, code, moderationStage))
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(detail ? `接口鉴权失败（HTTP ${response.status}）：${detail}` : '接口鉴权失败，请检查服务商和已保存的密钥。')
-    }
-    if (code === 'moderation_blocked' || /safety system|safety_violations/i.test(detail)) {
-      const stageHint = moderationStage === 'input' ? '（输入阶段）'
-        : moderationStage === 'output' ? '（输出阶段）' : ''
-      throw new Error(`服务商安全审核拦截了本次生成${stageHint}，建议更换参考姿势或穿搭、微调提示词或切换画风后重试。`)
-    }
-    throw new Error(detail ? `接口返回 HTTP ${response.status}：${detail}` : `接口返回 HTTP ${response.status}，请检查接口地址与模型配置。`)
+    if (adminCsrf) throw new Error(imageProviderError(response.status, detail, code, moderationStage, true))
+    // 同源代理已经完成翻译，浏览器直连时也不把上游原文直接展示给用户。
+    if (target.startsWith('/api/studio/provider?') && detail) throw new Error(detail)
+    throw new Error(imageProviderError(response.status, detail, code, moderationStage))
   }
   return await response.json() as T
 }

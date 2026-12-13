@@ -24,10 +24,8 @@ import com.mayday.frameset.entity.PromptCaseTagEntity;
 import com.mayday.frameset.entity.PromptMediaEntity;
 import com.mayday.frameset.media.MediaStorage;
 import com.mayday.frameset.media.UploadedImage;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import static com.mayday.frameset.admin.ImportFiles.invalid;
 
@@ -264,12 +262,17 @@ class AdminImports {
         throw invalid("来源和授权依据必须是有效的 HTTP 或 HTTPS 地址");
     }
 
+    /** 已入库的案例及其所属批次。 */
     record ImportedCase(long id, Long importBatchId) {}
+    /** 导入批次进度及来源信息。 */
     record Batch(long id, String sourceName, int totalCases, int importedCases, boolean complete,
                  String createdBy, LocalDateTime createdAt) {}
+    /** 入库结果和关联的批次信息。 */
     record ImportResult(@JsonUnwrapped Batch batch,
                         @JsonInclude(JsonInclude.Include.NON_NULL) Integer previousImportedCases) {}
+    /** 正式入库前的清单预览。 */
     record Preview(String sourceName, List<PreviewItem> cases) {}
+    /** 单条待导入案例的来源及授权摘要。 */
     record PreviewItem(String externalId, String title, String sourceUrl, String license, String evidenceUrl,
                        String prompt, String cover, String coverUrl, int imageCount, String status, boolean duplicate) {}
 }

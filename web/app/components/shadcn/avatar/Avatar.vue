@@ -1,11 +1,11 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/avatar.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import { cn } from "~/lib/utils"
-import { AvatarRoot } from "reka-ui"
+import type { HTMLAttributes } from 'vue'
+import { cn } from '~/lib/utils'
+import { AvatarRoot } from 'reka-ui'
 
 const props = defineProps<{
-  class?: HTMLAttributes["class"]
+  class?: HTMLAttributes['class']
 }>()
 </script>
 

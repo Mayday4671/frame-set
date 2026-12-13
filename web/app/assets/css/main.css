@@ -379,7 +379,7 @@
     column-count: var(--gallery-columns);
     column-gap: var(--gallery-gap);
   }
-  /* A short list fills each row from the left while keeping the normal card width. */
+  /* 条目不足一行时从左向右排列，保持正常卡片宽度。 */
   .gallery-grid:not(.gallery-stream-positioned):has(> .gallery-card:last-child:nth-child(-n + 4)) {
     display: grid;
     grid-template-columns: repeat(var(--gallery-columns), minmax(0, 1fr));

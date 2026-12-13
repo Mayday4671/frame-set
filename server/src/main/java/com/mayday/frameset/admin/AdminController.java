@@ -81,9 +81,11 @@ class AdminController {
         return admins.importTrend();
     }
 
+    /** 后台写请求所需的 CSRF 请求头与令牌。 */
     record Token(String headerName, String token) {
     }
 
+    /** 当前管理员的登录标识。 */
     record Identity(String username) {
     }
 }

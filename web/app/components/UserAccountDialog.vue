@@ -1,5 +1,7 @@
 <script setup lang="ts">
+/** 管理前台账号登录、注册与会话相关的弹窗状态。 */
 import { ArrowRight, Bookmark, Globe2, LogOut } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
 import googleMark from '~/assets/images/google-sign-in.png'
 
 const route = useRoute()
@@ -14,7 +16,7 @@ const email = ref('')
 const password = ref('')
 const confirmation = ref('')
 const submitting = ref(false)
-const problem = ref('')
+const { add: notify } = useToastManager()
 const captchaRequired = computed(() => publicSettings.value.loginCaptchaUser)
 const googlePath = '/api/account/oauth2/authorization/google'
 const googleErrors: Record<string, string> = {
@@ -30,12 +32,11 @@ const googleProblem = computed(() => {
   return code && Object.hasOwn(googleErrors, code) ? googleErrors[code] : ''
 })
 
-/** 重置密码输入、滑块凭证与错误提示 */
+/** 重置密码输入与滑块凭证 */
 function resetForm() {
   password.value = ''
   confirmation.value = ''
   captchaTicket.value = ''
-  problem.value = ''
 }
 
 watch(registering, () => {
@@ -67,19 +68,18 @@ function rememberGoogleReturn() {
 /** 提交邮箱密码登录或注册，成功后关闭弹窗并触发收藏云端同步 */
 async function submit() {
   if (submitting.value || syncing.value) return
-  problem.value = ''
   googleError.value = null
   await ensurePublicSettings()
   if (registering.value && password.value !== confirmation.value) {
-    problem.value = '两次输入的密码不一致。'
+    notify({ status: 'error', title: '两次输入的密码不一致。' })
     return
   }
   if (registering.value && new TextEncoder().encode(password.value).length > 72) {
-    problem.value = '密码超过 72 个 UTF-8 字节，请缩短后重试。'
+    notify({ status: 'error', title: '密码超过 72 个 UTF-8 字节，请缩短后重试。' })
     return
   }
   if (captchaRequired.value && !captchaTicket.value) {
-    problem.value = '请先向右拖动滑块完成安全验证。'
+    notify({ status: 'error', title: '请先向右拖动滑块完成安全验证。' })
     return
   }
 
@@ -96,10 +96,11 @@ async function submit() {
   } catch (error) {
     const response = error as { status?: number; data?: { detail?: string } }
     const status = response.status
-    problem.value = status === 401 ? '邮箱或密码不正确，或账号已停用。'
+    const description = status === 401 ? '邮箱或密码不正确，或账号已停用。'
       : status === 409 ? '此邮箱已注册，请切换到登录。'
         : status === 429 ? '尝试次数过多，请稍后再试。'
           : status === 400 ? (response.data?.detail || '请检查邮箱格式和密码长度。') : '操作失败，请重试。'
+    notify({ status: 'error', title: registering.value ? '注册失败' : '登录失败', description })
     if (status === 400) void refreshPublicSettings()
     if (captchaRequired.value) {
       captchaTicket.value = ''
@@ -114,13 +115,12 @@ async function submit() {
 async function signOut() {
   if (submitting.value || syncing.value) return
   submitting.value = true
-  problem.value = ''
   try {
     await logout()
     open.value = false
     await sync()
   } catch {
-    problem.value = '退出未完成，请重试。'
+    notify({ status: 'error', title: '退出未完成，请重试。' })
   } finally {
     submitting.value = false
   }
@@ -172,10 +172,10 @@ async function signOut() {
           <LoginField v-if="registering" v-model="confirmation" label="确认密码" type="password" autocomplete="new-password"
                       minlength="8" maxlength="72" placeholder="再次输入密码" required />
           <UiSliderCaptcha v-if="captchaRequired" ref="captchaRef" :disabled="submitting || syncing"
-                           @verified="captchaTicket = $event; problem = ''"
+                           @verified="captchaTicket = $event"
                            @cleared="captchaTicket = ''" />
-          <p v-if="problem || googleProblem" class="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
-            {{ problem || googleProblem }}
+          <p v-if="googleProblem" class="rounded-lg bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
+            {{ googleProblem }}
           </p>
           <LoginSubmitButton border-radius="10px" :busy="submitting" :disabled="syncing">
             {{ submitting ? '处理中…' : registering ? '创建账号' : '登录' }}
@@ -190,7 +190,7 @@ async function signOut() {
           </UiButton>
         </p>
       </template>
-      <p v-if="user && (problem || googleProblem)" class="mt-4 text-sm text-destructive" role="alert">{{ problem || googleProblem }}</p>
+      <p v-if="user && googleProblem" class="mt-4 text-sm text-destructive" role="alert">{{ googleProblem }}</p>
       <div v-if="sessionKnown && syncProblem" class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="alert">
         {{ syncProblem }} <UiButton type="button" variant="outline" size="sm" :disabled="syncing" @click="sync()">重试</UiButton>
       </div>

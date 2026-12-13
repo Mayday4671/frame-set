@@ -12,8 +12,8 @@ import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.validation.Validator;
 import com.mayday.frameset.media.UploadedImage;
+import jakarta.validation.Validator;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
@@ -137,5 +137,6 @@ class ImportFiles {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
+    /** 已通过校验的清单、附件索引与批次指纹。 */
     record Batch(ImportManifest manifest, Map<String, UploadedImage> assets, String fingerprint) {}
 }

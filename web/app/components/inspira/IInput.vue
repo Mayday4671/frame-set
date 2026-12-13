@@ -1,50 +1,51 @@
 <!-- Adapted from https://registry.inspira-ui.com/input.json. See LICENSE. -->
 <!-- Uses base code from shadcn-vue Input component and extends it's functionality-->
 <script setup lang="ts">
-import type { HTMLAttributes } from "vue";
-import { cn } from "@inspira-ui/plugins";
-import { useVModel } from "@vueuse/core";
-import { computed, ref } from "vue";
+/** 为基础输入框提供扩展样式和双向绑定。 */
+import type { HTMLAttributes } from 'vue'
+import { cn } from '@inspira-ui/plugins'
+import { useVModel } from '@vueuse/core'
+import { computed, ref } from 'vue'
 
 defineOptions({
   inheritAttrs: false,
-});
+})
 
 const props = defineProps<{
-  defaultValue?: string;
-  modelValue?: string;
-  class?: HTMLAttributes["class"];
-  containerClass?: HTMLAttributes["class"];
-}>();
+  defaultValue?: string
+  modelValue?: string
+  class?: HTMLAttributes['class']
+  containerClass?: HTMLAttributes['class']
+}>()
 
 const emits = defineEmits<{
-  (e: "update:modelValue", payload: string): void;
-}>();
+  (e: 'update:modelValue', payload: string): void
+}>()
 
-const modelValue = useVModel(props, "modelValue", emits, {
+const modelValue = useVModel(props, 'modelValue', emits, {
   defaultValue: props.defaultValue,
-});
+})
 
-const inputContainerRef = ref<HTMLDivElement | null>(null);
-const mouse = ref<{ x: number; y: number }>({ x: 0, y: 0 });
-const radius = 100;
-const visible = ref(false);
+const inputContainerRef = ref<HTMLDivElement | null>(null)
+const mouse = ref<{ x: number; y: number }>({ x: 0, y: 0 })
+const radius = 100
+const visible = ref(false)
 
 const containerBg = computed(() => {
   return `
         radial-gradient(
-          ${visible.value ? `${radius}px` : "0px"} circle at ${mouse.value.x}px ${mouse.value.y}px,
+          ${visible.value ? `${radius}px` : '0px'} circle at ${mouse.value.x}px ${mouse.value.y}px,
           var(--primary),
           transparent 80%
         )
-      `;
-});
+      `
+})
 
 function handleMouseMove({ clientX, clientY }: MouseEvent) {
-  if (!inputContainerRef.value) return;
+  if (!inputContainerRef.value) return
 
-  const { left, top } = inputContainerRef.value.getBoundingClientRect();
-  mouse.value = { x: clientX - left, y: clientY - top };
+  const { left, top } = inputContainerRef.value.getBoundingClientRect()
+  mouse.value = { x: clientX - left, y: clientY - top }
 }
 </script>
 
@@ -71,4 +72,3 @@ function handleMouseMove({ clientX, clientY }: MouseEvent) {
     />
   </div>
 </template>
-

@@ -39,6 +39,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.settings = settings;
     }
 
+    /** 按请求所属规则检查频率，超限时在进入业务处理前返回。 */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -150,8 +151,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         buckets.entrySet().removeIf(entry -> nowMillis - entry.getValue().windowStart >= WINDOW_MS);
     }
 
+    /** 请求匹配条件与限流额度。 */
     record Rule(String key, int maxPerMinute) {}
 
+    /** 当前时间窗口内的请求计数。 */
     private static final class WindowBucket {
         final long windowStart;
         final AtomicInteger count = new AtomicInteger(0);

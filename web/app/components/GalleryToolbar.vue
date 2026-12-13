@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 组织图库搜索与筛选控件，向浏览列表传递查询变化。 */
 import { ChevronDown } from '@lucide/vue'
 import { useWindowScroll } from '@vueuse/core'
 

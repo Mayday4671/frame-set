@@ -77,6 +77,7 @@ class References {
      */
     @FunctionalInterface
     interface ExportStreamOpener {
+        /** 为流式导出打开目标输出流。 */
         OutputStream open() throws IOException;
     }
 
@@ -236,6 +237,7 @@ class References {
         return new ImportResult(items.size(), publish ? items.size() : 0);
     }
 
+    /** 更新单条参考素材的可见状态。 */
     @Transactional
     void setPublished(long id, boolean published) {
         find(id, false, false, true);
@@ -244,11 +246,13 @@ class References {
                 .eq(ReferenceItemEntity::getId, id));
     }
 
+    /** 删除指定参考素材及其关联数据。 */
     @Transactional
     void delete(long id) {
         if (itemMapper.deleteById(id) == 0) throw missing();
     }
 
+    /** 批量变更所选素材的发布状态。 */
     @Transactional
     int setPublicationForSelection(List<Long> ids, boolean published) {
         return itemMapper.update(null, Wrappers.<ReferenceItemEntity>lambdaUpdate()
@@ -257,6 +261,7 @@ class References {
                 .ne(ReferenceItemEntity::getPublished, published));
     }
 
+    /** 批量删除所选参考素材。 */
     @Transactional
     int deleteSelection(List<Long> ids) {
         return itemMapper.deleteByIds(ids);
@@ -275,6 +280,7 @@ class References {
         imageMapper.delete(Wrappers.<ReferenceImageEntity>lambdaQuery().eq(ReferenceImageEntity::getItemId, id));
         itemFacetMapper.delete(Wrappers.<ReferenceItemFacetEntity>lambdaQuery().eq(ReferenceItemFacetEntity::getItemId, id));
         int position = 0;
+        // 清单在写入前已验证序号与附件总数，只有占位项消耗附件，外链不改变顺序。
         var uploads = files.iterator();
         for (var image : item.images()) {
             if (image.url().startsWith("upload:")) {
@@ -423,21 +429,31 @@ class References {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "参考素材不存在");
     }
 
+    /** 图库检索参数，包含来源、机位、筛选项和可见范围。 */
     record Browse(String library, String q, String source, String variant, String view, boolean popular, boolean safe,
                   Boolean published, List<String> facets, boolean mixCostumes) {}
+    /** 用于识别重复导入的图库、来源及原站编号。 */
     record Identity(String library, String sourceKey, String externalId) {}
+    /** 尚未装配图片与标签的素材查询行。 */
     record Row(long id, String library, String externalId, String title, String description, String prompt, String sourceKey,
                String sourceName, String sourceUrl, String author, String license, boolean contentSensitive, Integer popularityRank, boolean published) {}
+    /** 供图库展示与导出的完整素材。 */
     record Item(long id, String library, String externalId, String title, String description, String prompt, Source source,
                 String author, String license, boolean sensitive, Integer popularityRank, List<Facet> facets, List<Image> images, boolean published) {
+        /** 将已装配的素材转换为可再次导入的清单条目。 */
         ReferenceManifest.Item manifestItem() {
             return new ReferenceManifest.Item(library, externalId, title, description, prompt, source, author, license,
                     sensitive, popularityRank, facets, images);
         }
     }
+    /** 筛选项统计与敏感内容标记。 */
     record FacetCount(String groupKey, String valueKey, String label, long itemCount, int sortOrder, boolean contentSensitive) {}
+    /** 每个来源下的可用素材数量。 */
     record SourceCount(String sourceKey, String name, long itemCount) {}
+    /** 按图库统计的素材数量。 */
     record LibraryCount(String library, long itemCount) {}
+    /** 筛选面板的选项与来源统计。 */
     record Facets(List<FacetCount> values, List<SourceCount> sources) {}
+    /** 本次处理与发布的素材数量。 */
     record ImportResult(int processed, int published) {}
 }

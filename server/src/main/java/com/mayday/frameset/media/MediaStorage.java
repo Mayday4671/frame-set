@@ -44,10 +44,12 @@ public class MediaStorage {
         this.demoEnabled = environment.acceptsProfiles(Profiles.of("demo"));
     }
 
+    /** 按业务目录和内容摘要存储原图，事务回滚时清理本次新建的文件。 */
     public String saveUpload(String folder, UploadedImage image) {
         String key = folder + "/" + image.filename();
         try (var stream = image.file().getInputStream()) {
             if (saveImport(key, stream) && TransactionSynchronizationManager.isSynchronizationActive()) {
+                // 仅在首次落盘时登记回滚清理，不能删除去重命中的旧资源。
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
                     public void afterCompletion(int status) {
@@ -158,6 +160,7 @@ public class MediaStorage {
         return builder.body(stored.resource());
     }
 
+    /** 读取已入库的本地图片，拒绝存储目录以外的路径。 */
     public Resource localImage(String key, String mimeType) {
         return open(key, mimeType, false).resource();
     }
@@ -200,6 +203,7 @@ public class MediaStorage {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "图片不存在");
     }
 
+    /** 核验后的可读资源及实际媒体类型。 */
     private record StoredContent(Resource resource, MediaType contentType) {
     }
 }

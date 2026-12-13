@@ -1,96 +1,96 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mayday.frameset.admin.AdminDictionaryMapper">
-  <!-- 总数和列表共用同一范围，排除没有作品引用的历史来源。 -->
-  <sql id="dictionaryRows">
-    FROM
-    <choose>
-      <when test="section == 'categories'">tbl_dict_category d</when>
-      <when test="section == 'models'">tbl_dict_model d</when>
-      <when test="section == 'tags'">tbl_dict_tag d</when>
-      <when test="section == 'sources'">
-        tbl_dict_source d
-        WHERE d.slug NOT LIKE 'legacy:%'
-           OR EXISTS (SELECT 1 FROM tbl_case_item c WHERE c.source_dict_key = d.slug)
-      </when>
-    </choose>
-  </sql>
+    <!-- 总数和列表共用同一范围，排除没有作品引用的历史来源。 -->
+    <sql id="dictionaryRows">
+        FROM
+        <choose>
+            <when test="section == 'categories'">tbl_dict_category d</when>
+            <when test="section == 'models'">tbl_dict_model d</when>
+            <when test="section == 'tags'">tbl_dict_tag d</when>
+            <when test="section == 'sources'">
+                tbl_dict_source d
+                WHERE d.slug NOT LIKE 'legacy:%'
+                     OR EXISTS (SELECT 1 FROM tbl_case_item c WHERE c.source_dict_key = d.slug)
+            </when>
+        </choose>
+    </sql>
 
-  <sql id="dictionaryOrder">
-    ORDER BY d.sort_order,
-    <choose>
-      <when test="section == 'categories'">d.id</when>
-      <when test="section == 'sources'">d.name, d.slug</when>
-      <otherwise>d.name, d.id</otherwise>
-    </choose>
-  </sql>
+    <sql id="dictionaryOrder">
+        ORDER BY d.sort_order,
+        <choose>
+            <when test="section == 'categories'">d.id</when>
+            <when test="section == 'sources'">d.name, d.slug</when>
+            <otherwise>d.name, d.id</otherwise>
+        </choose>
+    </sql>
 
-  <select id="summary" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$Summary">
-    SELECT COUNT(*) AS total, COALESCE(MAX(d.sort_order), 0) AS max_sort_order
-    <include refid="dictionaryRows"/>
-  </select>
+    <select id="summary" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$Summary">
+        SELECT COUNT(*) AS total, COALESCE(MAX(d.sort_order), 0) AS max_sort_order
+        <include refid="dictionaryRows"/>
+    </select>
 
-  <!-- 先分页，再按关联索引统计本页词条的作品数。旧全量接口不传 limit。 -->
-  <select id="options" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
-    SELECT d.slug AS `key`, d.name, d.sort_order,
-      <choose>
-        <when test="section == 'categories'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.category_id = d.id)</when>
-        <when test="section == 'models'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.model_id = d.id)</when>
-        <when test="section == 'tags'">(SELECT COUNT(*) FROM tbl_case_tag ct WHERE ct.tag_id = d.id)</when>
-        <when test="section == 'sources'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.source_dict_key = d.slug)</when>
-      </choose> AS case_count, d.enabled
-    FROM (
-      SELECT d.* <include refid="dictionaryRows"/>
-      <if test="limit != null">
+    <!-- 先分页，再按关联索引统计本页词条的作品数。旧全量接口不传 limit。 -->
+    <select id="options" resultType="com.mayday.frameset.admin.AdminDictionaries$Option">
+        SELECT d.slug AS `key`, d.name, d.sort_order,
+            <choose>
+                <when test="section == 'categories'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.category_id = d.id)</when>
+                <when test="section == 'models'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.model_id = d.id)</when>
+                <when test="section == 'tags'">(SELECT COUNT(*) FROM tbl_case_tag ct WHERE ct.tag_id = d.id)</when>
+                <when test="section == 'sources'">(SELECT COUNT(*) FROM tbl_case_item c WHERE c.source_dict_key = d.slug)</when>
+            </choose> AS case_count, d.enabled
+        FROM (
+            SELECT d.* <include refid="dictionaryRows"/>
+            <if test="limit != null">
+                <include refid="dictionaryOrder"/>
+                LIMIT #{limit} OFFSET #{offset}
+            </if>
+        ) d
         <include refid="dictionaryOrder"/>
-        LIMIT #{limit} OFFSET #{offset}
-      </if>
-    ) d
-    <include refid="dictionaryOrder"/>
-  </select>
+    </select>
 
-  <!-- 标签检索优先返回前缀匹配项，最多返回 24 条供编辑器下拉选择 -->
-  <select id="searchCaseTags" resultType="com.mayday.frameset.admin.AdminCases$Dictionary">
-    SELECT slug AS `key`, name
-    FROM tbl_dict_tag
-    WHERE enabled = TRUE AND (LOCATE(#{query}, name) &gt; 0 OR LOCATE(#{query}, slug) &gt; 0)
-    ORDER BY (LOCATE(#{query}, name) = 1 OR LOCATE(#{query}, slug) = 1) DESC, sort_order, name, id
-    LIMIT 24
-  </select>
+    <!-- 标签检索优先返回前缀匹配项，最多返回 24 条供编辑器下拉选择 -->
+    <select id="searchCaseTags" resultType="com.mayday.frameset.admin.AdminCases$Dictionary">
+        SELECT slug AS `key`, name
+        FROM tbl_dict_tag
+        WHERE enabled = TRUE AND (LOCATE(#{query}, name) &gt; 0 OR LOCATE(#{query}, slug) &gt; 0)
+        ORDER BY (LOCATE(#{query}, name) = 1 OR LOCATE(#{query}, slug) = 1) DESC, sort_order, name, id
+        LIMIT 24
+    </select>
 
-  <insert id="insertSourceIgnore">
-    INSERT INTO tbl_dict_source (slug, name) VALUES (#{slug}, #{name})
-    ON DUPLICATE KEY UPDATE slug = slug
-  </insert>
+    <insert id="insertSourceIgnore">
+        INSERT INTO tbl_dict_source (slug, name) VALUES (#{slug}, #{name})
+        ON DUPLICATE KEY UPDATE slug = slug
+    </insert>
 
-  <insert id="insertCategoryIgnore">
-    INSERT INTO tbl_dict_category (slug, name) VALUES (#{slug}, #{name})
-    ON DUPLICATE KEY UPDATE slug = slug
-  </insert>
+    <insert id="insertCategoryIgnore">
+        INSERT INTO tbl_dict_category (slug, name) VALUES (#{slug}, #{name})
+        ON DUPLICATE KEY UPDATE slug = slug
+    </insert>
 
-  <insert id="insertModelIgnore">
-    INSERT INTO tbl_dict_model (slug, name) VALUES (#{slug}, #{name})
-    ON DUPLICATE KEY UPDATE id = id
-  </insert>
+    <insert id="insertModelIgnore">
+        INSERT INTO tbl_dict_model (slug, name) VALUES (#{slug}, #{name})
+        ON DUPLICATE KEY UPDATE id = id
+    </insert>
 
-  <insert id="insertTagIgnore">
-    INSERT INTO tbl_dict_tag (slug, name) VALUES (#{slug}, #{name})
-    ON DUPLICATE KEY UPDATE id = id
-  </insert>
+    <insert id="insertTagIgnore">
+        INSERT INTO tbl_dict_tag (slug, name) VALUES (#{slug}, #{name})
+        ON DUPLICATE KEY UPDATE id = id
+    </insert>
 
-  <!-- 写入案例时加共享锁，防止字典在事务提交前被并发停用 -->
-  <select id="findCategoryForShare" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$CategoryLock">
-    SELECT id, enabled FROM tbl_dict_category WHERE slug = #{slug} LOCK IN SHARE MODE
-  </select>
+    <!-- 写入案例时加共享锁，防止字典在事务提交前被并发停用 -->
+    <select id="findCategoryForShare" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$CategoryLock">
+        SELECT id, enabled FROM tbl_dict_category WHERE slug = #{slug} LOCK IN SHARE MODE
+    </select>
 
-  <select id="findSourceForShare" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$SourceLock">
-    SELECT name, enabled FROM tbl_dict_source WHERE slug = #{slug} LOCK IN SHARE MODE
-  </select>
+    <select id="findSourceForShare" resultType="com.mayday.frameset.admin.AdminDictionaryMapper$SourceLock">
+        SELECT name, enabled FROM tbl_dict_source WHERE slug = #{slug} LOCK IN SHARE MODE
+    </select>
 
-  <select id="findEditableSourceForShare" resultType="string">
-    SELECT slug
-    FROM tbl_dict_source
-    WHERE slug = #{slug} AND enabled = TRUE AND slug NOT LIKE 'legacy:%'
-    LOCK IN SHARE MODE
-  </select>
+    <select id="findEditableSourceForShare" resultType="string">
+        SELECT slug
+        FROM tbl_dict_source
+        WHERE slug = #{slug} AND enabled = TRUE AND slug NOT LIKE 'legacy:%'
+        LOCK IN SHARE MODE
+    </select>
 </mapper>

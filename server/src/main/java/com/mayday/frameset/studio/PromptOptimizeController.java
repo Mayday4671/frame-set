@@ -47,6 +47,7 @@ class PromptOptimizeController {
                 .body(result);
     }
 
+    /** 提示词优化请求及关联的参考输入。 */
     record OptimizePayload(
             @NotBlank(message = "请先填写或选择参考素材生成提示词草稿")
             @Size(max = 12000, message = "提示词草稿过长")
@@ -55,6 +56,7 @@ class PromptOptimizeController {
             @Size(max = 80) String expressionLabel,
             @Size(max = 4) List<@Valid ReferencePayload> references) {}
 
+    /** 单张参考图的角色与输入内容。 */
     record ReferencePayload(
             @Size(max = 24) String role,
             @Size(max = 160) String label,

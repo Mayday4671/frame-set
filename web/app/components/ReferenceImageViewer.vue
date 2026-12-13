@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from '@lucide/vue'
-import { useElementSize } from '@vueuse/core'
-
 /**
  * 参考图高清预览与交互缩放组件。
  * 支持滚轮/双指捏合缩放、按舞台边界限幅拖拽平移，以及铺满/原图自适应布局。
  */
+import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from '@lucide/vue'
+import { useElementSize } from '@vueuse/core'
+
 const props = defineProps<{ src: string; fallbackSrc?: string | null; alt: string; canPrevious?: boolean; canNext?: boolean; plain?: boolean; fill?: boolean }>()
 const emit = defineEmits<{ step: [direction: -1 | 1]; size: [width: number, height: number] }>()
 const stage = useTemplateRef<HTMLElement>('stage')

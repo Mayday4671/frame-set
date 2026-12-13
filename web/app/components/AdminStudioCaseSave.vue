@@ -1,14 +1,14 @@
 <script setup lang="ts">
+/**
+ * 后台 AI 角色合成台成图「保存到案例库」弹窗。
+ * 默认勾选保存后立即发布，并自动携带优化后的提示词、同步触发 Google 云盘上传队列。
+ */
 import { Save } from '@lucide/vue'
 import { useObjectUrl } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { AdminOption } from '~/types/admin'
 import type { StudioGeneratedImage } from '~/types/studio'
 
-/**
- * 后台 AI 角色合成台成图「保存到案例库」弹窗。
- * 默认勾选保存后立即发布，并自动携带优化后的提示词、同步触发 Google 云盘上传队列。
- */
 const props = defineProps<{ entry: StudioGeneratedImage; optimizingPrompt: boolean }>()
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
@@ -28,7 +28,6 @@ const fileUrl = useObjectUrl(computed(() => imageFile.value ?? target.value?.fil
 const previewSrc = computed(() => fileUrl.value || target.value?.src)
 const preview = useImagePreviewSize(() => ({ src: previewSrc.value, ...target.value?.size }))
 const needsFile = ref(false)
-const errorMessage = ref('')
 const formId = useId()
 const maxGeneratedImageBytes = 48 * 1024 * 1024
 let request: AbortController | undefined
@@ -48,7 +47,6 @@ function start() {
   casePrompt.value = props.entry.optimizedPrompt ?? props.entry.prompt
   title.value = `AI 角色合成 · ${props.entry.createdAt}`
   setDefaultCategory()
-  errorMessage.value = ''
   needsFile.value = false
   imageFile.value = undefined
   open.value = true
@@ -60,7 +58,6 @@ function close(value: boolean) {
 
 function chooseFile(event: Event) {
   imageFile.value = (event.target as HTMLInputElement).files?.[0]
-  errorMessage.value = ''
 }
 
 async function readResult(entry: StudioGeneratedImage, signal: AbortSignal) {
@@ -126,7 +123,6 @@ async function save() {
   const prompt = casePrompt.value.trim()
   if (busy.value || !entry || !name || !chosenCategory || !prompt) return
   busy.value = true
-  errorMessage.value = ''
   const controller = new AbortController()
   request = controller
   try {
@@ -171,7 +167,7 @@ async function save() {
   } catch (error) {
     if (!controller.signal.aborted) {
       const message = adminRequestStatus(error) === undefined && error instanceof Error ? error.message : '案例保存失败，请重试。'
-      errorMessage.value = adminErrorMessage(error, message)
+      notify({ status: 'error', title: adminErrorMessage(error, message) })
     }
   } finally {
     request = undefined
@@ -218,7 +214,6 @@ async function save() {
           <ShadcnLabel :for="formId + '-publish'">保存后立即发布</ShadcnLabel>
         </div>
         <p class="text-sm text-muted-foreground">如已连接 Google 云盘，保存后会同步壁纸。</p>
-        <p v-if="errorMessage" role="alert" class="text-sm text-destructive">{{ errorMessage }}</p>
       </form>
     </div>
     <template #footer>

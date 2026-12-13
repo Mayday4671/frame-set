@@ -1,34 +1,40 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/toggle-group.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { VariantProps } from "class-variance-authority"
-import type { ToggleGroupRootEmits, ToggleGroupRootProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import type { toggleVariants } from "../toggle/variants"
-import { reactiveOmit } from "@vueuse/core"
-import { cn } from "~/lib/utils"
-import { ToggleGroupRoot, useForwardPropsEmits } from "reka-ui"
-import { provide } from "vue"
+/** 为切换按钮组共享尺寸与样式配置。 */
+import type { VariantProps } from 'class-variance-authority'
+import type { ToggleGroupRootEmits, ToggleGroupRootProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import type { toggleVariants } from '../toggle/variants'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from '~/lib/utils'
+import { ToggleGroupRoot, useForwardPropsEmits } from 'reka-ui'
+import { provide } from 'vue'
 
 type ToggleGroupVariants = VariantProps<typeof toggleVariants>
 
-const props = withDefaults(defineProps<ToggleGroupRootProps & {
-  class?: HTMLAttributes["class"]
-  variant?: ToggleGroupVariants["variant"]
-  size?: ToggleGroupVariants["size"]
-  spacing?: number
-}>(), {
-  spacing: 0,
-})
+const props = withDefaults(
+  defineProps<
+    ToggleGroupRootProps & {
+      class?: HTMLAttributes['class']
+      variant?: ToggleGroupVariants['variant']
+      size?: ToggleGroupVariants['size']
+      spacing?: number
+    }
+  >(),
+  {
+    spacing: 0,
+  },
+)
 
 const emits = defineEmits<ToggleGroupRootEmits>()
 
-provide("toggleGroup", {
+provide('toggleGroup', {
   variant: props.variant,
   size: props.size,
   spacing: props.spacing,
 })
 
-const delegatedProps = reactiveOmit(props, "class", "size", "variant")
+const delegatedProps = reactiveOmit(props, 'class', 'size', 'variant')
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 

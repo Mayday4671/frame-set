@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 管理案例及参考图库字典的分组、分页、编辑与启用状态。 */
 import { Plus } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import '~/assets/css/admin-ops.css'
@@ -81,7 +82,6 @@ const open = ref(false)
 const statusTarget = ref<DictionaryOption>()
 const confirmOpen = ref(false)
 const busy = ref(false)
-const problem = ref('')
 const editingKey = ref('')
 const editorId = useId()
 const draft = reactive({ key: '', name: '', sortOrder: '0', contentSensitive: false })
@@ -95,7 +95,6 @@ function edit(option?: DictionaryOption) {
   draft.name = option?.name ?? ''
   draft.sortOrder = String(option?.sortOrder ?? Math.min(lastOrder + 1, 9999))
   draft.contentSensitive = option?.contentSensitive ?? false
-  problem.value = ''
   open.value = true
 }
 
@@ -106,11 +105,10 @@ async function save() {
   const values = { name: draft.name.trim(), sortOrder: Number(draft.sortOrder),
     ...(referenceSection.value ? { contentSensitive: draft.contentSensitive } : {}) }
   if (!values.name) {
-    problem.value = '请填写名称。'
+    notify({ status: 'error', title: '请填写名称。' })
     return
   }
   busy.value = true
-  problem.value = ''
   try {
     if (editingKey.value) await mutate(path + '/' + encodeURIComponent(editingKey.value), 'PUT', values)
     else await mutate(path, 'POST', { ...values, key: draft.key.trim() })
@@ -118,7 +116,7 @@ async function save() {
     notify({ status: 'success', title: label.value + '已保存' })
     await refresh()
   } catch (err) {
-    problem.value = adminErrorMessage(err, '保存失败，请重试。')
+    notify({ status: 'error', title: adminErrorMessage(err, '保存失败，请重试。') })
   } finally {
     busy.value = false
   }
@@ -235,7 +233,6 @@ async function changeStatus(item: DictionaryOption) {
                           @update:model-value="draft.contentSensitive = $event === true" />
           <ShadcnLabel :for="editorId + '-sensitive'">标记为敏感分类</ShadcnLabel>
         </div>
-        <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
       </form>
       <template #footer>
         <UiButton variant="outline" :disabled="busy" @click="open = false">取消</UiButton>

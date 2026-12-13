@@ -1,50 +1,51 @@
 <!-- Adapted from https://registry.inspira-ui.com/ripple-button.json. See LICENSE. -->
-<script lang="ts" setup>
-import type { Component, HTMLAttributes } from "vue";
-import { cn } from "@inspira-ui/plugins";
-import { ref } from "vue";
+<script setup lang="ts">
+/** 根据点击位置播放按钮涟漪动画。 */
+import type { Component, HTMLAttributes } from 'vue'
+import { cn } from '@inspira-ui/plugins'
+import { ref } from 'vue'
 
 interface RippleButtonProps {
-  class?: HTMLAttributes["class"];
-  as?: string | Component;
-  unstyled?: boolean;
-  rippleColor?: string;
-  duration?: number;
+  class?: HTMLAttributes['class']
+  as?: string | Component
+  unstyled?: boolean
+  rippleColor?: string
+  duration?: number
 }
 
 const props = withDefaults(defineProps<RippleButtonProps>(), {
-  rippleColor: "#ADD8E6",
+  rippleColor: '#ADD8E6',
   duration: 600,
-  as: "button",
-});
+  as: 'button',
+})
 
 const emit = defineEmits<{
-  (e: "click", event: MouseEvent): void;
-}>();
+  (e: 'click', event: MouseEvent): void
+}>()
 
-const buttonRipples = ref<Array<{ x: number; y: number; size: number; key: number }>>([]);
-let nextRippleKey = 0;
+const buttonRipples = ref<Array<{ x: number; y: number; size: number; key: number }>>([])
+let nextRippleKey = 0
 
 function handleClick(event: MouseEvent) {
-  createRipple(event);
-  emit("click", event);
+  createRipple(event)
+  emit('click', event)
 }
 
 function createRipple(event: MouseEvent) {
-  const button = event.currentTarget as HTMLElement;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const button = event.currentTarget as HTMLElement
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
-  const rect = button.getBoundingClientRect();
-  const size = Math.max(rect.width, rect.height);
-  const x = (event.detail ? event.clientX - rect.left : rect.width / 2) - size / 2;
-  const y = (event.detail ? event.clientY - rect.top : rect.height / 2) - size / 2;
+  const rect = button.getBoundingClientRect()
+  const size = Math.max(rect.width, rect.height)
+  const x = (event.detail ? event.clientX - rect.left : rect.width / 2) - size / 2
+  const y = (event.detail ? event.clientY - rect.top : rect.height / 2) - size / 2
 
-  const newRipple = { x, y, size, key: nextRippleKey++ };
-  buttonRipples.value.push(newRipple);
+  const newRipple = { x, y, size, key: nextRippleKey++ }
+  buttonRipples.value.push(newRipple)
 }
 
 function removeRipple(key: number) {
-  buttonRipples.value = buttonRipples.value.filter(ripple => ripple.key !== key);
+  buttonRipples.value = buttonRipples.value.filter(ripple => ripple.key !== key)
 }
 </script>
 

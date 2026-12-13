@@ -1,15 +1,15 @@
 <script setup lang="ts">
+/**
+ * 后台素材批量导入页面。
+ * 实现“上传清单与图片 → 服务端校验与重复预检 → 确认幂等入库”三步向导，并联动下方导入历史列表。
+ */
 import { Check, FileCheck2, FileJson, ImageOff, ImagePlus, Link2 } from '@lucide/vue'
-import { StepperIndicator, StepperItem, StepperRoot, StepperTitle } from 'reka-ui'
+import { StepperIndicator, StepperItem, StepperRoot, StepperTitle, useToastManager } from 'reka-ui'
 import { useMediaQuery } from '@vueuse/core'
 import type { AdminImportBatch, CaseStatus } from '~/types/admin'
 
 type Batch = AdminImportBatch & { complete: boolean; previousImportedCases?: number }
 
-/**
- * 后台素材批量导入页面。
- * 实现“上传清单与图片 → 服务端校验与重复预检 → 确认幂等入库”三步向导，并联动下方导入历史列表。
- */
 interface Preview {
   /** 本批导入清单声明的来源名称 */
   sourceName: string
@@ -54,7 +54,7 @@ const result = shallowRef<Preview>()
 const completed = shallowRef<Batch>()
 const busy = ref(false)
 const xBatchOpen = ref(false)
-const problem = ref('')
+const { add: notify } = useToastManager()
 const step = computed(() => completed.value ? 3 : result.value ? 2 : 1)
 const stepHeading = ref<HTMLElement>()
 const previewPage = ref(1)
@@ -98,7 +98,6 @@ function editFiles() {
   discardThumbnails()
   result.value = undefined
   completed.value = undefined
-  problem.value = ''
 }
 
 /** 更新待上传的 manifest.json 清单文件列表 */
@@ -127,7 +126,6 @@ onBeforeUnmount(discardThumbnails)
 async function upload(commit: boolean) {
   if (!manifest.value || busy.value || (commit && !result.value)) return
   busy.value = true
-  problem.value = ''
   const form = new FormData()
   form.append('manifest', manifest.value)
   for (const image of images.value) form.append('images', image)
@@ -135,6 +133,7 @@ async function upload(commit: boolean) {
     if (commit) {
       completed.value = await mutate<Batch>('/api/admin/imports', 'POST', form)
       result.value = undefined
+      notify({ status: 'success', title: '素材已入库' })
       discardThumbnails()
       await Promise.allSettled([refreshNuxtData('admin-shell-counts'), historyRef.value?.refreshFirstPage()])
     } else {
@@ -145,7 +144,7 @@ async function upload(commit: boolean) {
         .map(file => [file.name, URL.createObjectURL(file)]))
     }
   } catch (error) {
-    problem.value = adminErrorMessage(error, '无法处理本批素材，请检查文件后重试。')
+    notify({ status: 'error', title: commit ? '入库失败' : '素材校验失败', description: adminErrorMessage(error, '请检查文件后重试。') })
   } finally {
     busy.value = false
   }
@@ -247,14 +246,13 @@ async function upload(commit: boolean) {
         <div class="import-upload-grid">
           <InspiraFileUpload id="import-manifest" :model-value="manifests" :icon="FileJson" required
                              title="选择或拖入 manifest.json 清单" description="UTF-8 JSON，最大 3 MiB"
-                             accept=".json" :disabled="busy" @update:model-value="setManifest" @invalid="problem = $event" />
+                             accept=".json" :disabled="busy" @update:model-value="setManifest" @invalid="notify({ status: 'error', title: $event })" />
           <InspiraFileUpload id="import-images" :model-value="images" :icon="ImagePlus" multiple
                              title="选择或拖入本地图片" description="JPG / PNG，远程图片可跳过"
-                             accept=".jpg,.jpeg,.png" :disabled="busy" @update:model-value="setImages" @invalid="problem = $event" />
+                             accept=".jpg,.jpeg,.png" :disabled="busy" @update:model-value="setImages" @invalid="notify({ status: 'error', title: $event })" />
         </div>
       </template>
 
-      <p v-if="problem" class="admin-error import-problem" role="alert">{{ problem }}</p>
     </section>
 
     <AdminImportHistory v-show="!result" ref="historyRef" />

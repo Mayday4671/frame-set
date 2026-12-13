@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Archive, CalendarDays, CheckCircle2, FilePenLine, FileText, FolderDown, ImageOff, Images, Plus, UploadCloud } from '@lucide/vue'
-import type { AdminCaseSummary, AdminImportBatch, AdminPage } from '~/types/admin'
-
 /**
  * 管理后台运营工作台首页（/admin）。
  * 聚合展示案例与纯提示词计数指标、7/14/30 天导入趋势图、待上架草稿队列、最新作品与最近导入批次。
  */
+import { Archive, CalendarDays, CheckCircle2, FilePenLine, FileText, FolderDown, ImageOff, Images, Plus, UploadCloud } from '@lucide/vue'
+import type { AdminCaseSummary, AdminImportBatch, AdminPage } from '~/types/admin'
+
 interface Overview {
   totalCases: number
   publishedCases: number

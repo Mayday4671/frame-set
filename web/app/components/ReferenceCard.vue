@@ -1,9 +1,9 @@
 <script setup lang="ts">
+/** 参考图库（动作/服装/人像）单条素材卡片，支持收藏、详情预览与一键加入角色配方。 */
 import { Bookmark, Check, Plus } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 
-/** 参考图库（动作/服装/人像）单条素材卡片，支持收藏、详情预览与一键加入角色配方。 */
 const props = defineProps<{ item: ReferenceItem; image: ReferenceImage; related: ReferenceImage[]; compact?: boolean; highlighted?: boolean }>()
 defineEmits<{ preview: [ReferenceImage]; pick: [ReferenceImage] }>()
 const { slots } = useReferenceRecipe()

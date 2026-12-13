@@ -30,6 +30,7 @@ class AdminBootstrap implements ApplicationRunner {
         this.encoder = encoder;
     }
 
+    /** 初始化管理员账号，避免覆盖已有账号的凭据。 */
     @Override
     public void run(ApplicationArguments args) {
         if (password.isEmpty()) return;

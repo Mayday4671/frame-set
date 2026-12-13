@@ -1,3 +1,7 @@
+/**
+ * 管理后台认证态与受保护写请求 Composable。
+ * 统一处理身份探测（30 秒后台静默防抖）、CSRF 令牌获取以及写操作后关联只读缓存的精确失效。
+ */
 interface AdminIdentity {
   username: string
 }
@@ -7,10 +11,6 @@ interface CsrfToken {
   token: string
 }
 
-/**
- * 管理后台认证态与受保护写请求 Composable。
- * 统一处理身份探测（30 秒后台静默防抖）、CSRF 令牌获取以及写操作后关联只读缓存的精确失效。
- */
 export function useAdminAuth() {
   const identity = useState<AdminIdentity | null>('admin-identity', () => null)
   const checkedAt = useState('admin-identity-checked-at', () => 0)

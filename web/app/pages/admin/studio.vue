@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 在共享合成台中启用后台生图配置与案例入库操作。 */
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useSeoMeta({ title: referenceStudioLink.label, robots: 'noindex' })
 const { sync } = useFavorites()

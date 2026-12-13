@@ -7,7 +7,16 @@ import com.mayday.frameset.entity.PromptCaseEntity;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-import static com.mayday.frameset.catalog.CatalogModels.*;
+import static com.mayday.frameset.catalog.CatalogModels.Anchor;
+import static com.mayday.frameset.catalog.CatalogModels.CardRow;
+import static com.mayday.frameset.catalog.CatalogModels.DetailRow;
+import static com.mayday.frameset.catalog.CatalogModels.Facet;
+import static com.mayday.frameset.catalog.CatalogModels.Filter;
+import static com.mayday.frameset.catalog.CatalogModels.ImageRow;
+import static com.mayday.frameset.catalog.CatalogModels.PromptCard;
+import static com.mayday.frameset.catalog.CatalogModels.PromptRow;
+import static com.mayday.frameset.catalog.CatalogModels.StoredImage;
+import static com.mayday.frameset.catalog.CatalogModels.TagFacet;
 
 /**
  * 公开图库与纯提示词只读查询 Mapper，对应 CatalogMapper.xml。

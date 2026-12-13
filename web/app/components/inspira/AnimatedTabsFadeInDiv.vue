@@ -1,18 +1,19 @@
 <!-- Adapted from https://registry.inspira-ui.com/animated-tabs.json. See LICENSE. -->
 <script setup lang="ts">
-import type { AnimatedTab } from "./AnimatedTabsTypes";
-import { cn } from "@inspira-ui/plugins";
-import { motion } from "motion-v";
+/** 为活动选项卡的内容切换提供淡入动画。 */
+import type { AnimatedTab } from './AnimatedTabsTypes'
+import { cn } from '@inspira-ui/plugins'
+import { motion } from 'motion-v'
 
 const props = defineProps<{
-  id: string;
-  className?: string;
-  tabs: AnimatedTab[];
-  active: AnimatedTab | null;
-  hovering?: boolean;
-}>();
+  id: string
+  className?: string
+  tabs: AnimatedTab[]
+  active: AnimatedTab | null
+  hovering?: boolean
+}>()
 
-const isActive = (tab: AnimatedTab) => tab.value === props.tabs[0]?.value;
+const isActive = (tab: AnimatedTab) => tab.value === props.tabs[0]?.value
 </script>
 
 <template>

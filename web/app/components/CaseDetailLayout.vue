@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 编排作品详情的图片浏览区与信息操作区。 */
 import type { Cover } from '~/types/catalog'
 
 const position = defineModel<number>('position', { required: true })

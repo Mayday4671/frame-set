@@ -1,3 +1,4 @@
+/** 在图库与详情间传递来源位置和返回路径。 */
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 /** 提取并截断单值路由查询参数 */

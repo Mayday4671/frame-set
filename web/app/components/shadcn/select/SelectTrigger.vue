@@ -1,18 +1,19 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/select.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { SelectTriggerProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import { ChevronDown } from "@lucide/vue"
-import { reactiveOmit } from "@vueuse/core"
-import { cn } from "~/lib/utils"
-import { SelectIcon, SelectTrigger, useForwardProps } from "reka-ui"
+/** 统一下拉选择框的触发区域与展开图标。 */
+import type { SelectTriggerProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { ChevronDown } from '@lucide/vue'
+import { reactiveOmit } from '@vueuse/core'
+import { cn } from '~/lib/utils'
+import { SelectIcon, SelectTrigger, useForwardProps } from 'reka-ui'
 
 const props = withDefaults(
-  defineProps<SelectTriggerProps & { class?: HTMLAttributes["class"], size?: "sm" | "default" }>(),
-  { size: "default" },
+  defineProps<SelectTriggerProps & { class?: HTMLAttributes['class']; size?: 'sm' | 'default' }>(),
+  { size: 'default' },
 )
 
-const delegatedProps = reactiveOmit(props, "class", "size")
+const delegatedProps = reactiveOmit(props, 'class', 'size')
 const forwardedProps = useForwardProps(delegatedProps)
 </script>
 

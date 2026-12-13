@@ -29,14 +29,17 @@ interface AdminMapper extends BaseMapper<AdminUserEntity> {
 
     List<ImportDay> importTrend();
 
+    /** 管理员认证所需的账号投影。 */
     record Account(String username, String passwordHash, boolean enabled) {
     }
 
+    /** 工作台各业务模块的统计数量。 */
     record Counts(long totalCases, long promptOnlyCases, long publishedCases, long draftCases, long unpublishedCases,
                   long pendingCases, long illustratedPublishedCases, long illustratedDraftCases,
                   long illustratedUnpublishedCases, long illustratedPendingCases,
                   long openFeedback, long resolvedFeedback) {
     }
 
+    /** 按日期汇总的导入数据。 */
     record ImportDay(LocalDate date, long count) {}
 }

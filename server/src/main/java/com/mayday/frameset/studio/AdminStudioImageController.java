@@ -21,6 +21,7 @@ class AdminStudioImageController {
         this.relay = relay;
     }
 
+    /** 使用后台配置的凭据转发生图请求。 */
     @PostMapping(value = "/api/admin/studio/provider", consumes = "application/octet-stream")
     ResponseEntity<JsonNode> relay(@RequestParam @Size(max = 16) String provider, @RequestParam @Size(max = 2600) String target,
                                    @RequestParam @Size(max = 4) String method,

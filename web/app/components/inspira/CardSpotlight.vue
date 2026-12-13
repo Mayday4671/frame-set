@@ -1,41 +1,42 @@
 <!-- Adapted from https://registry.inspira-ui.com/card-spotlight.json. See LICENSE. -->
 <script setup lang="ts">
-import type { HTMLAttributes } from "vue";
-import { cn } from "@inspira-ui/plugins";
-import { computed, ref } from "vue";
+/** 跟随指针在卡片表面显示局部高光。 */
+import type { HTMLAttributes } from 'vue'
+import { cn } from '@inspira-ui/plugins'
+import { computed, ref } from 'vue'
 
 const props = withDefaults(
   defineProps<{
-    class?: HTMLAttributes["class"];
-    as?: string;
-    flat?: boolean;
-    slotClass?: HTMLAttributes["class"];
-    gradientSize?: number;
-    gradientColor?: string;
-    gradientOpacity?: number;
+    class?: HTMLAttributes['class']
+    as?: string
+    flat?: boolean
+    slotClass?: HTMLAttributes['class']
+    gradientSize?: number
+    gradientColor?: string
+    gradientOpacity?: number
   }>(),
   {
-    class: "",
-    slotClass: "",
+    class: '',
+    slotClass: '',
     gradientSize: 200,
-    gradientColor: "#262626",
+    gradientColor: '#262626',
     gradientOpacity: 0.8,
   },
-);
+)
 
-const mouseX = ref(-props.gradientSize * 10);
-const mouseY = ref(-props.gradientSize * 10);
+const mouseX = ref(-props.gradientSize * 10)
+const mouseY = ref(-props.gradientSize * 10)
 
 function handleMouseMove(e: MouseEvent) {
-  const target = e.currentTarget as HTMLElement;
-  const rect = target.getBoundingClientRect();
-  mouseX.value = e.clientX - rect.left;
-  mouseY.value = e.clientY - rect.top;
+  const target = e.currentTarget as HTMLElement
+  const rect = target.getBoundingClientRect()
+  mouseX.value = e.clientX - rect.left
+  mouseY.value = e.clientY - rect.top
 }
 
 function handleMouseLeave() {
-  mouseX.value = -props.gradientSize * 10;
-  mouseY.value = -props.gradientSize * 10;
+  mouseX.value = -props.gradientSize * 10
+  mouseY.value = -props.gradientSize * 10
 }
 
 const backgroundStyle = computed(() => {
@@ -43,8 +44,8 @@ const backgroundStyle = computed(() => {
     circle ${props.gradientSize}px at ${mouseX.value}px ${mouseY.value}px,
     ${props.gradientColor} 0%,
     rgba(0, 0, 0, 0) 70%
-  )`;
-});
+  )`
+})
 </script>
 
 <template>

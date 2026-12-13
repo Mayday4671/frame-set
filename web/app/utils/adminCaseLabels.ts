@@ -1,3 +1,4 @@
+/** 将后台案例的状态和审核动作映射为界面文案。 */
 import type { CaseReviewAction, CaseStatus } from '~/types/admin'
 
 /** 案例状态到中文展示文案的映射 */

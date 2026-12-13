@@ -1,7 +1,7 @@
 <script setup lang="ts">
+/** 后台单条 X（Twitter）帖子快速抓取并直接上架弹窗。 */
 import { useToastManager } from 'reka-ui'
 
-/** 后台单条 X（Twitter）帖子快速抓取并直接上架弹窗。 */
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ published: [] }>()
 const { publish: publishPost } = useAdminXPostImport()
@@ -9,7 +9,6 @@ const { add: notify } = useToastManager()
 const formId = useId()
 const postLink = ref('')
 const busy = ref(false)
-const errorMessage = ref('')
 
 function close(value: boolean) {
   if (busy.value) return
@@ -20,14 +19,13 @@ async function publish() {
   const url = postLink.value.trim()
   if (!url || busy.value) return
   busy.value = true
-  errorMessage.value = ''
   try {
     const { promptOnly } = await publishPost(url)
     emit('published')
     open.value = false
     notify({ status: 'success', title: promptOnly ? '纯提示词已上架' : '案例已上架' })
   } catch (error) {
-    errorMessage.value = xPostImportError(error)
+    notify({ status: 'error', title: '帖子导入失败', description: xPostImportError(error) })
   } finally {
     busy.value = false
   }
@@ -42,7 +40,6 @@ async function publish() {
       <UiInput :id="`${formId}-link`" v-model="postLink" type="url" placeholder="https://x.com/…/status/…"
                maxlength="2048" :disabled="busy" required />
       <p class="text-sm text-muted-foreground">抓取成功后将直接上架，请确认帖子来源和授权。</p>
-      <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
     </form>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="close(false)">取消</UiButton>

@@ -316,20 +316,29 @@ class AccountController {
         return accounts.requireOwner(authentication, userId).id();
     }
 
+    /** 登录与注册共用的账号凭据。 */
     record Credentials(@NotBlank @Email @Size(max = 254) String email,
                        @NotBlank @Size(max = 72) String password,
                        @Size(max = 64) String captchaTicket) {}
+    /** 待同步的收藏标识集合。 */
     record Favorites(@NotNull @Size(min = 1, max = 100) List<@NotNull @Pattern(regexp = SLUG) String> slugs) {}
+    /** 单条参考收藏指定的图片地址。 */
     record ReferenceFavoriteOption(@Size(max = 2048) String imageUrl) {}
+    /** 批量收藏中素材与所选图片的关联。 */
     record ReferenceFavoriteEntry(@NotNull @Min(1) Long itemId, @Size(max = 2048) String imageUrl) {}
+    /** 一次同步的参考素材收藏列表。 */
     record ReferenceFavoriteBatch(@NotNull @Size(min = 1, max = 100) List<@NotNull @Valid ReferenceFavoriteEntry> items) {}
+    /** 用户保存的角色搭配与参考图配置。 */
     record RecipeInput(@NotBlank @Size(max = 120) String name,
                        @Min(1) Long portraitItemId, @Size(max = 2048) String portraitImageUrl,
                        @Min(1) Long costumeItemId, @Size(max = 2048) String costumeImageUrl,
                        @Min(1) Long poseItemId, @Size(max = 2048) String poseImageUrl,
                        @Pattern(regexp = STYLE_KEY) String styleKey,
                        @Size(max = 16000) String customPrompt) {}
+    /** 一次同步的角色配方列表。 */
     record RecipeBatch(@NotNull @Size(min = 1, max = 50) List<@NotNull @Valid RecipeInput> recipes) {}
+    /** 当前用户资料及可用的登录方式。 */
     record Session(Accounts.Identity user, boolean googleEnabled) {}
+    /** 前台写请求所需的 CSRF 请求头与令牌。 */
     record Token(String headerName, String token) {}
 }

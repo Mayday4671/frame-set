@@ -16,6 +16,7 @@ interface AdminAuthGrantMapper extends BaseMapper<AdminAuthGrantEntity> {
 
     Grant lockGrant(@Param("id") String id);
 
+    /** 刷新授权的当前代次、宽限期限及有效状态。 */
     record Grant(String username, long generation, long previousValidUntil, long expiresAt, boolean enabled) {
         boolean accepts(String tokenId, long tokenGeneration, long now) {
             return expiresAt > now && (tokenGeneration == generation

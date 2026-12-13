@@ -1,3 +1,4 @@
+/** 转发后台接口请求，区分显式认证与自动续期并同步认证响应头。 */
 import { preserveAdminRenewalCookies, renewAdminCookies } from '../../utils/adminSessionRenewal'
 import { prepareTrustedProxyHeaders, resolveUpstreamUrl } from '../../utils/upstreamProxy'
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 封装登录表单输入与字段状态反馈。 */
 import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from '@lucide/vue'
 
 defineOptions({ inheritAttrs: false })

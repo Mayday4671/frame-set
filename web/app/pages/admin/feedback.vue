@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 筛选作品反馈并处理单条反馈的状态变化。 */
 import { Check, MessageSquare, RotateCcw } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
@@ -74,13 +75,11 @@ const { add: notify } = useToastManager()
 const selected = ref<Feedback>()
 const drawerOpen = ref(false)
 const busy = ref(false)
-const problem = ref('')
 
 /** 打开反馈详情弹窗以查看内容或执行处理 */
 function viewFeedback(item: Feedback) {
   if (busy.value || status.value === 'pending') return
   selected.value = item
-  problem.value = ''
   drawerOpen.value = true
 }
 
@@ -89,14 +88,13 @@ async function resolve() {
   const item = selected.value
   if (busy.value || item?.status !== 'OPEN') return
   busy.value = true
-  problem.value = ''
   try {
     await mutate(`/api/admin/feedback/${item.id}/resolve`, 'POST')
     drawerOpen.value = false
     notify({ status: 'success', title: '反馈已标为已解决' })
     await Promise.all([refresh(), refreshNuxtData('admin-shell-counts')])
   } catch (error) {
-    problem.value = adminErrorMessage(error, '无法更新反馈状态，请重试。')
+    notify({ status: 'error', title: adminErrorMessage(error, '无法更新反馈状态，请重试。') })
   } finally {
     busy.value = false
   }
@@ -187,7 +185,6 @@ async function resolve() {
           <dd><time :datetime="selected.resolvedAt" class="tabular-nums">{{ formatAdminTime(selected.resolvedAt) }}</time></dd>
         </template>
       </dl>
-      <p v-if="problem" role="alert" class="text-destructive">{{ problem }}</p>
     </div>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="drawerOpen = false">{{ selected.status === 'OPEN' ? '取消' : '关闭' }}</UiButton>

@@ -1,10 +1,10 @@
 <!-- Adapted from https://www.shadcn-vue.com/r/styles/new-york-v4/kbd.json. See ../LICENSE. -->
 <script setup lang="ts">
-import type { HTMLAttributes } from "vue"
-import { cn } from "~/lib/utils"
+import type { HTMLAttributes } from 'vue'
+import { cn } from '~/lib/utils'
 
 const props = defineProps<{
-  class?: HTMLAttributes["class"]
+  class?: HTMLAttributes['class']
 }>()
 </script>
 

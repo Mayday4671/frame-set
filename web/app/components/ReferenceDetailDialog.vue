@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 参考素材灯箱详情弹窗组件。
+ * 支持多视角/白模线稿切换、键盘左右翻页、收藏、一键加入角色合成台、复制链接与本地下载。
+ */
 import { Bookmark, Check, Copy, Download, ExternalLink, Link2, Plus } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceImage, ReferenceItem } from '~/types/reference'
 
-/**
- * 参考素材灯箱详情弹窗组件。
- * 支持多视角/白模线稿切换、键盘左右翻页、收藏、一键加入角色合成台、复制链接与本地下载。
- */
 const props = defineProps<{ item: ReferenceItem; start: number; canPrevious: boolean; canNext: boolean }>()
 const emit = defineEmits<{ close: []; step: [direction: -1 | 1] }>()
 const content = useTemplateRef<HTMLElement>('content')

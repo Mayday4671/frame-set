@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 在合成台内筛选、预览并选用当前槽位的参考素材。 */
 import { Plus, RotateCcw } from '@lucide/vue'
 import { useRafFn, watchDebounced } from '@vueuse/core'
 import type { AdminPage } from '~/types/admin'

@@ -38,6 +38,7 @@ class CatalogFeedbackController {
         if (inserted == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "案例不存在");
     }
 
+    /** 访客提交的作品问题及说明。 */
     record Feedback(@NotBlank @Pattern(regexp = "[a-z0-9-]{1,120}") String slug,
                     @NotBlank @Pattern(regexp = "INCORRECT|RIGHTS|OTHER") String kind,
                     @NotBlank @Size(max = 1200) String message) {}

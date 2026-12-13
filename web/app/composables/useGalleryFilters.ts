@@ -1,3 +1,4 @@
+/** 处理图库筛选条件的解析、规范化与路由同步。 */
 import type { LocationQuery } from 'vue-router'
 
 /** 公开图库筛选条件集合 */

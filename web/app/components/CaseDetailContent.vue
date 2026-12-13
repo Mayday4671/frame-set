@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 展示作品的提示词与来源信息，供详情视图复用。 */
 import { Bookmark, ExternalLink } from '@lucide/vue'
 import type { CatalogCard, CatalogDetail } from '~/types/catalog'
 

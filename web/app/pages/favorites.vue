@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 前台「我的收藏」总览页（/favorites）。
+ * 统一承载作品案例收藏、角色合成组合收藏以及三大参考图库（人像/服装/姿势）收藏，支持与 URL `?tab=` 同步及分类清空。
+ */
 import { Bookmark, Sparkles, Trash2 } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { CatalogCard } from '~/types/catalog'
 import type { ReferenceImage, ReferenceItem, ReferenceLibrary, SavedCharacterRecipe } from '~/types/reference'
 
-/**
- * 前台「我的收藏」总览页（/favorites）。
- * 统一承载作品案例收藏、角色合成组合收藏以及三大参考图库（人像/服装/姿势）收藏，支持与 URL `?tab=` 同步及分类清空。
- */
 type FavoriteTab = 'cases' | 'recipes' | ReferenceLibrary
 
 useSeoMeta({ title: '我的收藏', robots: 'noindex' })

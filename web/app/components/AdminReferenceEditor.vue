@@ -1,15 +1,16 @@
 <script setup lang="ts">
+/** 在同一弹窗编辑素材资料、筛选标签和有序参考图。 */
 import { ImagePlus, Plus, Upload, X } from '@lucide/vue'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { ReferenceDictionaryOption, ReferenceImage, ReferenceInput, ReferenceVariant, ReferenceView } from '~/types/reference'
 
-const props = defineProps<{ editing: boolean; busy: boolean; error: string; initialImage?: number }>()
+const props = defineProps<{ editing: boolean; busy: boolean; initialImage?: number }>()
 const input = defineModel<ReferenceInput>({ required: true })
 const emit = defineEmits<{ save: [body: ReferenceInput | FormData]; close: [] }>()
 const formId = useId()
 const tab = ref('basic')
 const activeImage = ref(props.initialImage ?? 0)
-const { picker, chooseFiles, selectFiles, fileName, isStored, release, clearFile, reading, uploadError, payload } =
+const { picker, chooseFiles, selectFiles, fileName, isStored, release, clearFile, reading, payload } =
   useReferenceUploads(input, activeImage)
 const locked = computed(() => props.busy || reading.value)
 const group = ref(referenceFacetGroups[input.value.library][0].key as string)
@@ -57,7 +58,6 @@ function dimension(image: ReferenceImage, key: 'width' | 'height', value: string
 /** 执行全表单 HTML5 约束校验，若隐藏标签页内有非法项则自动切回对应分区并聚焦提示 */
 async function submit(event: Event) {
   if (locked.value) return
-  uploadError.value = ''
   const form = event.currentTarget as HTMLFormElement
   const invalid = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:invalid, textarea:invalid')
   if (!invalid) {
@@ -91,7 +91,6 @@ async function submit(event: Event) {
             {{ item.label }}
           </TabsTrigger>
         </TabsList>
-        <p v-if="uploadError || error" class="admin-error mt-3" role="alert">{{ uploadError || error }}</p>
         <TabsContent v-show="tab === 'basic'" value="basic" force-mount data-reference-tab="basic" class="reference-section">
           <div class="admin-form-grid">
             <ShadcnLabel class="admin-field grid">标题 <UiInput v-model="input.title" maxlength="180" required /></ShadcnLabel>

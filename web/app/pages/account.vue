@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 展示当前用户的账号资料和编辑入口。 */
 definePageMeta({ layout: false })
 useSeoMeta({ title: '账号', robots: 'noindex' })
 

@@ -1,197 +1,197 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mayday.frameset.catalog.CatalogMapper">
-  <sql id="cardColumns">
-    c.id, c.slug, c.title, c.published_at, c.demo,
-    cat.slug AS category_slug, cat.name AS category_name,
-    mo.slug AS model_slug, mo.name AS model_name,
-    cover.width, cover.height, cover.alt_text
-  </sql>
-  <sql id="cardTables">
-    FROM tbl_case_item c
-    JOIN tbl_dict_category cat ON cat.id = c.category_id
-    LEFT JOIN tbl_dict_model mo ON mo.id = c.model_id
-    JOIN tbl_case_media cover ON cover.case_id = c.id AND cover.position = 1 AND c.prompt_only = FALSE
-  </sql>
-  <!-- 公开端可见性约束：仅展示已发布作品 -->
-  <sql id="visiblePublished">
-    c.status = 'PUBLISHED'
-  </sql>
+    <sql id="cardColumns">
+        c.id, c.slug, c.title, c.published_at, c.demo,
+        cat.slug AS category_slug, cat.name AS category_name,
+        mo.slug AS model_slug, mo.name AS model_name,
+        cover.width, cover.height, cover.alt_text
+    </sql>
+    <sql id="cardTables">
+        FROM tbl_case_item c
+        JOIN tbl_dict_category cat ON cat.id = c.category_id
+        LEFT JOIN tbl_dict_model mo ON mo.id = c.model_id
+        JOIN tbl_case_media cover ON cover.case_id = c.id AND cover.position = 1 AND c.prompt_only = FALSE
+    </sql>
+    <!-- 公开端可见性约束：仅展示已发布作品 -->
+    <sql id="visiblePublished">
+        c.status = 'PUBLISHED'
+    </sql>
 
-  <select id="findCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
-    SELECT <include refid="cardColumns"/>
-    <include refid="cardTables"/>
-    WHERE <include refid="visiblePublished"/>
-    <if test="filter.category != null">AND cat.enabled = TRUE AND cat.slug = #{filter.category}</if>
-    <if test="!filter.models.isEmpty()">
-      AND mo.enabled = TRUE AND mo.slug IN
-      <foreach collection="filter.models" item="model" open="(" separator="," close=")">#{model}</foreach>
-    </if>
-    <if test="!filter.tags.isEmpty()">
-      AND EXISTS (
-        SELECT 1 FROM tbl_case_tag ct JOIN tbl_dict_tag t ON t.id = ct.tag_id
-        WHERE ct.case_id = c.id AND t.enabled = TRUE AND t.slug IN
-        <foreach collection="filter.tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>
-      )
-    </if>
-    <if test="filter.q != null">
-      AND (
-        LOCATE(#{filter.q}, c.title) &gt; 0
-        OR LOCATE(#{filter.q}, c.original_prompt) &gt; 0
-        OR LOCATE(#{filter.q}, c.chinese_prompt) &gt; 0
-        OR LOCATE(#{filter.q}, cat.name) &gt; 0
-        OR LOCATE(#{filter.q}, mo.name) &gt; 0
-        OR EXISTS (
-          SELECT 1 FROM tbl_case_tag ct JOIN tbl_dict_tag t ON t.id = ct.tag_id
-          WHERE ct.case_id = c.id AND LOCATE(#{filter.q}, t.name) &gt; 0
-        )
-        OR EXISTS (
-          SELECT 1 FROM tbl_case_media m WHERE m.case_id = c.id
-          AND (LOCATE(#{filter.q}, m.original_prompt) &gt; 0 OR LOCATE(#{filter.q}, m.chinese_prompt) &gt; 0)
-        )
-      )
-    </if>
-    <!-- 复合游标分页：按热度或发布时间配合主键做字典序比较，避免深分页偏移与新增数据导致的重复/漏项 -->
-    <if test="anchor != null">
-      <choose>
-        <when test="filter.popular">
-          AND (c.popularity, c.published_at, c.id) &lt; (#{anchor.popularity}, #{anchor.publishedAt}, #{anchor.id})
-        </when>
-        <otherwise>
-          AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
-        </otherwise>
-      </choose>
-    </if>
-    ORDER BY <if test="filter.popular">c.popularity DESC,</if> c.published_at DESC, c.id DESC
-    LIMIT #{limit}
-  </select>
+    <select id="findCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardTables"/>
+        WHERE <include refid="visiblePublished"/>
+        <if test="filter.category != null">AND cat.enabled = TRUE AND cat.slug = #{filter.category}</if>
+        <if test="!filter.models.isEmpty()">
+            AND mo.enabled = TRUE AND mo.slug IN
+            <foreach collection="filter.models" item="model" open="(" separator="," close=")">#{model}</foreach>
+        </if>
+        <if test="!filter.tags.isEmpty()">
+            AND EXISTS (
+                SELECT 1 FROM tbl_case_tag ct JOIN tbl_dict_tag t ON t.id = ct.tag_id
+                WHERE ct.case_id = c.id AND t.enabled = TRUE AND t.slug IN
+                <foreach collection="filter.tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>
+            )
+        </if>
+        <if test="filter.q != null">
+            AND (
+                LOCATE(#{filter.q}, c.title) &gt; 0
+                OR LOCATE(#{filter.q}, c.original_prompt) &gt; 0
+                OR LOCATE(#{filter.q}, c.chinese_prompt) &gt; 0
+                OR LOCATE(#{filter.q}, cat.name) &gt; 0
+                OR LOCATE(#{filter.q}, mo.name) &gt; 0
+                OR EXISTS (
+                    SELECT 1 FROM tbl_case_tag ct JOIN tbl_dict_tag t ON t.id = ct.tag_id
+                    WHERE ct.case_id = c.id AND LOCATE(#{filter.q}, t.name) &gt; 0
+                )
+                OR EXISTS (
+                    SELECT 1 FROM tbl_case_media m WHERE m.case_id = c.id
+                    AND (LOCATE(#{filter.q}, m.original_prompt) &gt; 0 OR LOCATE(#{filter.q}, m.chinese_prompt) &gt; 0)
+                )
+            )
+        </if>
+        <!-- 复合游标分页：按热度或发布时间配合主键做字典序比较，避免深分页偏移与新增数据导致的重复/漏项 -->
+        <if test="anchor != null">
+            <choose>
+                <when test="filter.popular">
+                    AND (c.popularity, c.published_at, c.id) &lt; (#{anchor.popularity}, #{anchor.publishedAt}, #{anchor.id})
+                </when>
+                <otherwise>
+                    AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
+                </otherwise>
+            </choose>
+        </if>
+        ORDER BY <if test="filter.popular">c.popularity DESC,</if> c.published_at DESC, c.id DESC
+        LIMIT #{limit}
+    </select>
 
-  <select id="findAnchor" resultType="com.mayday.frameset.catalog.CatalogModels$Anchor">
-    SELECT c.id, c.published_at, c.popularity FROM tbl_case_item c
-    WHERE c.slug = #{slug} AND c.prompt_only = #{promptOnly} AND <include refid="visiblePublished"/>
-  </select>
+    <select id="findAnchor" resultType="com.mayday.frameset.catalog.CatalogModels$Anchor">
+        SELECT c.id, c.published_at, c.popularity FROM tbl_case_item c
+        WHERE c.slug = #{slug} AND c.prompt_only = #{promptOnly} AND <include refid="visiblePublished"/>
+    </select>
 
-  <sql id="matchingPromptCards">
-    FROM tbl_case_item c JOIN tbl_dict_category cat ON cat.id = c.category_id
-    WHERE c.prompt_only = TRUE AND <include refid="visiblePublished"/>
-    <if test="q != null">
-      AND (LOCATE(#{q}, c.title) &gt; 0 OR LOCATE(#{q}, c.original_prompt) &gt; 0
-        OR LOCATE(#{q}, c.chinese_prompt) &gt; 0 OR LOCATE(#{q}, c.author_name) &gt; 0 OR LOCATE(#{q}, cat.name) &gt; 0)
-    </if>
-  </sql>
+    <sql id="matchingPromptCards">
+        FROM tbl_case_item c JOIN tbl_dict_category cat ON cat.id = c.category_id
+        WHERE c.prompt_only = TRUE AND <include refid="visiblePublished"/>
+        <if test="q != null">
+            AND (LOCATE(#{q}, c.title) &gt; 0 OR LOCATE(#{q}, c.original_prompt) &gt; 0
+                OR LOCATE(#{q}, c.chinese_prompt) &gt; 0 OR LOCATE(#{q}, c.author_name) &gt; 0 OR LOCATE(#{q}, cat.name) &gt; 0)
+        </if>
+    </sql>
 
-  <select id="countPromptCards" resultType="long">
-    SELECT COUNT(*) <include refid="matchingPromptCards"/>
-  </select>
+    <select id="countPromptCards" resultType="long">
+        SELECT COUNT(*) <include refid="matchingPromptCards"/>
+    </select>
 
-  <select id="findPromptCards" resultType="com.mayday.frameset.catalog.CatalogModels$PromptCard">
-    SELECT c.slug, c.title, cat.name AS category, c.author_name AS author,
-           CONCAT(LEFT(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt), 600),
-                  CASE WHEN CHAR_LENGTH(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt)) &gt; 600 THEN '…' ELSE '' END) AS preview
-    <include refid="matchingPromptCards"/>
-    <!-- 复合游标分页：按热度或发布时间配合主键做字典序比较，避免深分页偏移与新增数据导致的重复/漏项 -->
-    <if test="anchor != null">
-      AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
-    </if>
-    ORDER BY c.published_at DESC, c.id DESC LIMIT #{limit} OFFSET #{offset}
-  </select>
+    <select id="findPromptCards" resultType="com.mayday.frameset.catalog.CatalogModels$PromptCard">
+        SELECT c.slug, c.title, cat.name AS category, c.author_name AS author,
+                 CONCAT(LEFT(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt), 600),
+                          CASE WHEN CHAR_LENGTH(COALESCE(NULLIF(c.chinese_prompt, ''), c.original_prompt)) &gt; 600 THEN '…' ELSE '' END) AS preview
+        <include refid="matchingPromptCards"/>
+        <!-- 复合游标分页：按热度或发布时间配合主键做字典序比较，避免深分页偏移与新增数据导致的重复/漏项 -->
+        <if test="anchor != null">
+            AND (c.published_at, c.id) &lt; (#{anchor.publishedAt}, #{anchor.id})
+        </if>
+        ORDER BY c.published_at DESC, c.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
 
-  <select id="findPrompt" resultType="com.mayday.frameset.catalog.CatalogModels$PromptRow">
-    SELECT c.id, c.title, cat.name AS category, mo.name AS model, c.original_prompt, c.original_language,
-           c.chinese_prompt, COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name AS author
-    FROM tbl_case_item c JOIN tbl_dict_category cat ON cat.id = c.category_id
-    LEFT JOIN tbl_dict_model mo ON mo.id = c.model_id
-    LEFT JOIN tbl_dict_source s ON s.slug = c.source_dict_key
-    WHERE c.slug = #{slug} AND c.prompt_only = TRUE AND <include refid="visiblePublished"/>
-  </select>
+    <select id="findPrompt" resultType="com.mayday.frameset.catalog.CatalogModels$PromptRow">
+        SELECT c.id, c.title, cat.name AS category, mo.name AS model, c.original_prompt, c.original_language,
+                 c.chinese_prompt, COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name AS author
+        FROM tbl_case_item c JOIN tbl_dict_category cat ON cat.id = c.category_id
+        LEFT JOIN tbl_dict_model mo ON mo.id = c.model_id
+        LEFT JOIN tbl_dict_source s ON s.slug = c.source_dict_key
+        WHERE c.slug = #{slug} AND c.prompt_only = TRUE AND <include refid="visiblePublished"/>
+    </select>
 
-  <select id="findCard" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
-    SELECT <include refid="cardColumns"/>
-    <include refid="cardTables"/>
-    WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
-  </select>
+    <select id="findCard" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardTables"/>
+        WHERE c.slug = #{slug} AND <include refid="visiblePublished"/>
+    </select>
 
-  <select id="findSavedCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
-    SELECT <include refid="cardColumns"/>
-    <include refid="cardTables"/>
-    WHERE <include refid="visiblePublished"/> AND c.slug IN
-    <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
-  </select>
-
-  <select id="findDetail" resultType="com.mayday.frameset.catalog.CatalogModels$DetailRow">
-    SELECT COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name
-    FROM tbl_case_item c LEFT JOIN tbl_dict_source s ON s.slug = c.source_dict_key
-    WHERE c.id = #{id} AND c.status = 'PUBLISHED'
-  </select>
-
-  <!-- 逐图提示词优先取单图专属提示词，未单独配置时回退到案例级主提示词 -->
-  <select id="findImages" resultType="com.mayday.frameset.catalog.CatalogModels$ImageRow">
-    SELECT m.position, m.width, m.height, m.alt_text,
-           COALESCE(m.original_prompt, c.original_prompt) AS original_prompt,
-           COALESCE(m.original_language, c.original_language) AS original_language,
-           CASE WHEN m.original_prompt IS NULL THEN c.chinese_prompt ELSE m.chinese_prompt END AS chinese_prompt
-    FROM tbl_case_media m JOIN tbl_case_item c ON c.id = m.case_id
-    WHERE c.id = #{id} AND c.status = 'PUBLISHED'
-    ORDER BY m.position
-  </select>
-
-  <select id="findCaseTags" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
-    SELECT t.slug, t.name FROM tbl_case_tag ct JOIN tbl_dict_tag t ON t.id = ct.tag_id
-    JOIN tbl_case_item c ON c.id = ct.case_id
-    WHERE ct.case_id = #{id} AND c.status = 'PUBLISHED' ORDER BY t.name, t.id
-  </select>
-
-  <select id="findRelated" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
-    SELECT <include refid="cardColumns"/>
-    <include refid="cardTables"/>
-    WHERE c.id &lt;&gt; #{id} AND cat.slug = #{category} AND <include refid="visiblePublished"/>
-    ORDER BY c.published_at DESC, c.id DESC LIMIT 4
-  </select>
-
-  <!-- 按分类或模型索引找到第一条公开图文即可，避免 MariaDB 将 EXISTS 物化为全量案例扫描。 -->
-  <select id="findCategories" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
-    SELECT cat.slug, cat.name FROM tbl_dict_category cat
-    WHERE cat.enabled = TRUE
-      AND (SELECT 1 FROM tbl_case_item c WHERE c.category_id = cat.id AND c.prompt_only = FALSE
-           AND <include refid="visiblePublished"/> LIMIT 1) IS NOT NULL
-    ORDER BY cat.sort_order, cat.id
-  </select>
-
-  <select id="findModels" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
-    SELECT mo.slug, mo.name FROM tbl_dict_model mo
-    WHERE mo.enabled = TRUE
-      AND (SELECT 1 FROM tbl_case_item c WHERE c.model_id = mo.id AND c.prompt_only = FALSE
-           AND <include refid="visiblePublished"/> LIMIT 1) IS NOT NULL
-    ORDER BY mo.sort_order, mo.name, mo.id
-  </select>
-
-  <select id="findTags" resultType="com.mayday.frameset.catalog.CatalogModels$TagFacet">
-    SELECT t.slug, t.name, counts.case_count
-    FROM (
-      SELECT ct.tag_id, COUNT(*) AS case_count
-      FROM tbl_case_item c JOIN tbl_case_tag ct ON ct.case_id = c.id
-      <if test="!slugs.isEmpty()">
-        JOIN tbl_dict_tag selected ON selected.id = ct.tag_id AND selected.slug IN
+    <select id="findSavedCards" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardTables"/>
+        WHERE <include refid="visiblePublished"/> AND c.slug IN
         <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
-      </if>
-      WHERE c.prompt_only = FALSE AND <include refid="visiblePublished"/>
-      GROUP BY ct.tag_id
-      HAVING COUNT(*) &gt;= #{minCases}
-    ) counts JOIN tbl_dict_tag t ON t.id = counts.tag_id
-    WHERE t.enabled = TRUE
-    ORDER BY counts.case_count DESC, t.sort_order, t.name, t.id
-    <if test="limit != null">LIMIT #{limit}</if>
-  </select>
+    </select>
 
-  <select id="findMedia" resultType="com.mayday.frameset.catalog.CatalogModels$StoredImage">
-    SELECT m.storage_key, m.mime_type, m.remote_url, c.demo
-    FROM tbl_case_item c JOIN tbl_case_media m ON m.case_id = c.id
-    WHERE c.slug = #{slug} AND <include refid="visiblePublished"/> AND m.position = #{position}
-  </select>
-  <insert id="insertFeedback">
-    INSERT INTO tbl_case_feedback (case_id, kind, message)
-    SELECT id, #{kind}, #{message}
-    FROM tbl_case_item
-    WHERE slug = #{slug} AND status = 'PUBLISHED'
-  </insert>
+    <select id="findDetail" resultType="com.mayday.frameset.catalog.CatalogModels$DetailRow">
+        SELECT COALESCE(s.name, c.source_name) AS source_name, c.source_url, c.author_name
+        FROM tbl_case_item c LEFT JOIN tbl_dict_source s ON s.slug = c.source_dict_key
+        WHERE c.id = #{id} AND c.status = 'PUBLISHED'
+    </select>
+
+    <!-- 逐图提示词优先取单图专属提示词，未单独配置时回退到案例级主提示词 -->
+    <select id="findImages" resultType="com.mayday.frameset.catalog.CatalogModels$ImageRow">
+        SELECT m.position, m.width, m.height, m.alt_text,
+                 COALESCE(m.original_prompt, c.original_prompt) AS original_prompt,
+                 COALESCE(m.original_language, c.original_language) AS original_language,
+                 CASE WHEN m.original_prompt IS NULL THEN c.chinese_prompt ELSE m.chinese_prompt END AS chinese_prompt
+        FROM tbl_case_media m JOIN tbl_case_item c ON c.id = m.case_id
+        WHERE c.id = #{id} AND c.status = 'PUBLISHED'
+        ORDER BY m.position
+    </select>
+
+    <select id="findCaseTags" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
+        SELECT t.slug, t.name FROM tbl_case_tag ct JOIN tbl_dict_tag t ON t.id = ct.tag_id
+        JOIN tbl_case_item c ON c.id = ct.case_id
+        WHERE ct.case_id = #{id} AND c.status = 'PUBLISHED' ORDER BY t.name, t.id
+    </select>
+
+    <select id="findRelated" resultType="com.mayday.frameset.catalog.CatalogModels$CardRow">
+        SELECT <include refid="cardColumns"/>
+        <include refid="cardTables"/>
+        WHERE c.id &lt;&gt; #{id} AND cat.slug = #{category} AND <include refid="visiblePublished"/>
+        ORDER BY c.published_at DESC, c.id DESC LIMIT 4
+    </select>
+
+    <!-- 按分类或模型索引找到第一条公开图文即可，避免 MariaDB 将 EXISTS 物化为全量案例扫描。 -->
+    <select id="findCategories" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
+        SELECT cat.slug, cat.name FROM tbl_dict_category cat
+        WHERE cat.enabled = TRUE
+            AND (SELECT 1 FROM tbl_case_item c WHERE c.category_id = cat.id AND c.prompt_only = FALSE
+                   AND <include refid="visiblePublished"/> LIMIT 1) IS NOT NULL
+        ORDER BY cat.sort_order, cat.id
+    </select>
+
+    <select id="findModels" resultType="com.mayday.frameset.catalog.CatalogModels$Facet">
+        SELECT mo.slug, mo.name FROM tbl_dict_model mo
+        WHERE mo.enabled = TRUE
+            AND (SELECT 1 FROM tbl_case_item c WHERE c.model_id = mo.id AND c.prompt_only = FALSE
+                   AND <include refid="visiblePublished"/> LIMIT 1) IS NOT NULL
+        ORDER BY mo.sort_order, mo.name, mo.id
+    </select>
+
+    <select id="findTags" resultType="com.mayday.frameset.catalog.CatalogModels$TagFacet">
+        SELECT t.slug, t.name, counts.case_count
+        FROM (
+            SELECT ct.tag_id, COUNT(*) AS case_count
+            FROM tbl_case_item c JOIN tbl_case_tag ct ON ct.case_id = c.id
+            <if test="!slugs.isEmpty()">
+                JOIN tbl_dict_tag selected ON selected.id = ct.tag_id AND selected.slug IN
+                <foreach collection="slugs" item="slug" open="(" separator="," close=")">#{slug}</foreach>
+            </if>
+            WHERE c.prompt_only = FALSE AND <include refid="visiblePublished"/>
+            GROUP BY ct.tag_id
+            HAVING COUNT(*) &gt;= #{minCases}
+        ) counts JOIN tbl_dict_tag t ON t.id = counts.tag_id
+        WHERE t.enabled = TRUE
+        ORDER BY counts.case_count DESC, t.sort_order, t.name, t.id
+        <if test="limit != null">LIMIT #{limit}</if>
+    </select>
+
+    <select id="findMedia" resultType="com.mayday.frameset.catalog.CatalogModels$StoredImage">
+        SELECT m.storage_key, m.mime_type, m.remote_url, c.demo
+        FROM tbl_case_item c JOIN tbl_case_media m ON m.case_id = c.id
+        WHERE c.slug = #{slug} AND <include refid="visiblePublished"/> AND m.position = #{position}
+    </select>
+    <insert id="insertFeedback">
+        INSERT INTO tbl_case_feedback (case_id, kind, message)
+        SELECT id, #{kind}, #{message}
+        FROM tbl_case_item
+        WHERE slug = #{slug} AND status = 'PUBLISHED'
+    </insert>
 </mapper>

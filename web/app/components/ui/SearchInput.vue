@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 组合业务搜索框的输入、清空与提交交互。 */
 import { X } from '@lucide/vue'
 
 defineOptions({ inheritAttrs: false })

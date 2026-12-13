@@ -1,5 +1,6 @@
 <!-- Adapted from https://registry.inspira-ui.com/file-upload.json. See LICENSE. -->
 <script setup lang="ts">
+/** 统一处理本地文件选择与拖放事件。 */
 import { UploadCloud } from '@lucide/vue'
 import type { Component } from 'vue'
 
@@ -20,8 +21,10 @@ const isActive = ref(false)
 function choose(selected: File[]) {
   if (props.disabled || !selected.length) return
   const allowedExtensions = props.accept.split(',')
-  if ((!props.multiple && selected.length !== 1)
-      || selected.some(file => !allowedExtensions.some(extension => file.name.toLowerCase().endsWith(extension)))) {
+  if (
+    (!props.multiple && selected.length !== 1) ||
+    selected.some(file => !allowedExtensions.some(extension => file.name.toLowerCase().endsWith(extension)))
+  ) {
     emit('invalid', props.multiple ? '请选择 JPG 或 PNG 图片。' : '请选择一个 JSON 文件。')
     return
   }

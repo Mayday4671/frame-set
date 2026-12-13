@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Folder, FolderOpen, RefreshCw } from '@lucide/vue'
-import { until, useIntervalFn } from '@vueuse/core'
-
 /**
  * 后台「Google 云盘同步」配置卡片。
  * 负责 Google OAuth 授权发起、Picker 目标文件夹选择、断开连接以及壁纸异步上传队列进度与失败重试。
  */
+import { useToastManager } from 'reka-ui'
+import { Folder, FolderOpen, RefreshCw } from '@lucide/vue'
+import { until, useIntervalFn } from '@vueuse/core'
+
 type Upload = { caseId: number; fileName: string; state: 'pending' | 'synced' | 'failed'; folderId: string; driveFileId?: string; errorMessage?: string }
 type DriveStatus = { configured: boolean; choosingFolder: boolean; folderId?: string; folderName?: string; uploads: Upload[] }
 type PickerCredentials = { accessToken: string; apiKey: string; projectNumber: string }
@@ -52,6 +53,7 @@ const { mutate } = useAdminAuth()
 const { data, error, refresh } = useFetch<DriveStatus>(base, { server: false, cache: 'no-store', retry: 0 })
 const folderName = computed(() => data.value?.folderName ?? 'AI后台生成壁纸库')
 const busy = ref(false)
+const { add: notify } = useToastManager()
 const problem = ref('')
 const confirming = ref<'authorize' | 'disconnect'>()
 const pickerOpen = ref(false)
@@ -71,7 +73,6 @@ const connectionStatus = computed(() => {
   return { label: data.value.configured ? '未连接' : '待配置', variant: 'outline' } as const
 })
 const notice = computed(() => {
-  if (problem.value) return problem.value
   if (error.value) return 'Google 云盘同步配置加载失败。'
   if (!data.value) return ''
   if (route.query.drive === 'pick' && !data.value.choosingFolder && !data.value.folderId) {
@@ -127,6 +128,8 @@ async function perform(action: () => Promise<void>) {
   } catch (err) {
     problem.value = adminRequestStatus(err) === undefined && err instanceof Error ? err.message
       : adminErrorMessage(err, 'Google 云盘操作失败，请稍后重试。')
+    // 目录选择器保留带重试入口的错误页，其他操作只通知一次。
+    if (!pickerOpen.value) notify({ status: 'error', title: '云盘操作失败', description: problem.value })
   } finally {
     busy.value = false
   }
@@ -294,7 +297,6 @@ function retry(caseId: number) {
   <AdminDrawer :open="!!confirming" :title="confirming === 'disconnect' ? '断开 Google 云盘连接' : '重新授权 Google 云盘'"
                :width="490" @update:open="!$event && !busy && (confirming = undefined)">
     <p>{{ confirming === 'disconnect' ? '断开后，新的成图将停止同步，已上传的文件将保留在云盘中。' : '即将前往 Google 授权页面，请先保存当前的配置修改。' }}</p>
-    <p v-if="problem" class="admin-error mt-3" role="alert">{{ problem }}</p>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy" @click="confirming = undefined">取消</UiButton>
       <UiButton v-if="confirming === 'disconnect'" type="button" variant="destructive" :disabled="busy" @click="disconnect">断开连接</UiButton>

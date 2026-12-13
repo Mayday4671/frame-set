@@ -36,13 +36,16 @@ public class StudioDriveSettings {
         this.master = master.strip();
     }
 
+    /** 判断是否已建立云盘连接。 */
     public boolean connected() { return mapper.selectById(KEY) != null; }
 
+    /** 读取同步任务所需的云盘授权与目标文件夹。 */
     public Connection connection() {
         var row = mapper.selectById(KEY);
         return row == null ? null : open(row.getSettingValue(), KEY, Connection.class);
     }
 
+    /** 保存已经校验的授权和目标目录。 */
     public void connect(Connection connection, String administrator) {
         var row = new SystemSettingEntity();
         row.setSettingKey(KEY);
@@ -54,10 +57,13 @@ public class StudioDriveSettings {
         mapper.upsertSetting(row);
     }
 
+    /** 清除已保存的云盘连接。 */
     public void disconnect() { mapper.deleteById(KEY); }
 
+    /** 加密授权流程中短期保存的敏感数据。 */
     public String sealPending(Object value) { return seal(value, KEY + ".pending"); }
 
+    /** 解密临时授权并还原指定类型。 */
     public <T> T openPending(String value, Class<T> type) { return open(value, KEY + ".pending", type); }
 
     private String seal(Object value, String context) {
@@ -97,5 +103,6 @@ public class StudioDriveSettings {
         return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Google 云盘授权数据暂不可用，请检查服务器加密主密钥。");
     }
 
+    /** 云盘上传所需的私有连接参数。 */
     public record Connection(String folderId, String refreshToken, String folderName) {}
 }

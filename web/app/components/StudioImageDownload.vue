@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 为合成结果提供图片下载操作。 */
 import { Download, ExternalLink, LoaderCircle } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { GeneratedRoleImage } from '~/utils/imageApi'

@@ -1,9 +1,17 @@
 <!-- Adapted from https://registry.inspira-ui.com/halo-search.json. See LICENSE. -->
 <script setup lang="ts">
+/** 组合关键词输入、快捷键提示、清空与搜索提交。 */
 import { Search } from '@lucide/vue'
 
 const query = defineModel<string>({ default: '' })
-defineProps<{ label: string; placeholder: string; maxlength?: number; appearance?: 'toolbar'; keyShortcuts?: string; hasAppliedQuery?: boolean }>()
+defineProps<{
+  label: string
+  placeholder: string
+  maxlength?: number
+  appearance?: 'toolbar'
+  keyShortcuts?: string
+  hasAppliedQuery?: boolean
+}>()
 defineEmits<{ submit: []; clear: [] }>()
 const field = useTemplateRef<{ focus: () => void }>('field')
 defineExpose({ focus: () => field.value?.focus() })

@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Lock, Radio, ServerOff, ShieldCheck, Trash2 } from '@lucide/vue'
-import { useToastManager } from 'reka-ui'
-import type { ImageApiKeyPersistence } from '~/composables/useImageApiConfig'
-
 /**
  * API Key 安全承诺与本地密钥控制面板。
  * 在「合成台 API 配置弹窗」与「/api-settings 完整配置页」复用，
  * 透明告知用户密钥不入库/默认直连/地址绑定机制，并提供暂存策略切换与一键清除全部密钥能力。
  */
+import { Lock, Radio, ServerOff, ShieldCheck, Trash2 } from '@lucide/vue'
+import { useToastManager } from 'reka-ui'
+import type { ImageApiKeyPersistence } from '~/composables/useImageApiConfig'
+
 const props = withDefaults(defineProps<{
   /** 当前弹窗/表单中是否已开启服务端代理（用于实时反映流量路径文案） */
   proxyEnabled?: boolean

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+/** 按公开配置控制反馈入口，提交访客对当前作品的问题说明。 */
+import { useToastManager } from 'reka-ui'
+
+const { add: notify } = useToastManager()
 const props = defineProps<{ slug: string }>()
 const { settings: publicSettings, ensureLoaded } = usePublicSettings()
 const open = ref(false)
@@ -6,8 +10,6 @@ const kind = ref('INCORRECT')
 const kindOptions = Object.entries(feedbackKinds).map(([value, label]) => ({ value, label }))
 const message = ref('')
 const busy = ref(false)
-const result = ref('')
-const error = ref('')
 
 onMounted(() => { void ensureLoaded() })
 
@@ -15,7 +17,6 @@ onMounted(() => { void ensureLoaded() })
 async function submit() {
   if (busy.value || !message.value.trim()) return
   busy.value = true
-  error.value = ''
   try {
     await $fetch('/api/v1/feedback', {
       method: 'POST',
@@ -24,12 +25,13 @@ async function submit() {
     })
     message.value = ''
     open.value = false
-    result.value = '反馈已提交。'
+    notify({ status: 'success', title: '反馈已提交' })
   } catch (err) {
     const response = err as { status?: number; data?: { detail?: string } }
-    error.value = response.status === 429
+    const description = response.status === 429
       ? '提交过于频繁，请稍后再试。'
-      : response.data?.detail || '反馈提交失败，请重试。'
+      : response.data?.detail || '请稍后重试。'
+    notify({ status: 'error', title: '反馈提交失败', description })
   } finally {
     busy.value = false
   }
@@ -39,10 +41,9 @@ async function submit() {
 <template>
   <div v-if="publicSettings.feedbackEnabled" class="case-feedback">
     <UiButton type="button" variant="outline" size="sm" :aria-expanded="open"
-              @click="open = !open; result = ''">
+              @click="open = !open">
       {{ open ? '收起反馈' : '反馈问题' }}
     </UiButton>
-    <p v-if="result" role="status">{{ result }}</p>
     <form v-if="open" class="admin-stack" @submit.prevent="submit">
       <div class="admin-field">
         问题类型
@@ -55,7 +56,6 @@ async function submit() {
       <div>
         <UiButton type="submit" size="sm" :disabled="busy || !message.trim()">提交反馈</UiButton>
       </div>
-      <p v-if="error" role="alert" class="admin-error">{{ error }}</p>
     </form>
   </div>
 </template>

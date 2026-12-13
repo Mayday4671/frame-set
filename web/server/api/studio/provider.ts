@@ -1,32 +1,13 @@
+/** 将浏览器自备凭据转发至允许的生图服务商，禁止跨域重定向。 */
+import { imageProviderError } from '#shared/utils/imageProviderError'
 import { allowsImageApiProxy, isImageProvider } from '#shared/utils/imageProviders'
 import { enforceStudioRateLimit } from '../../utils/studioRateLimit'
-
-/**
- * 脱敏可能包含在错误日志或上游回显中的 API Key 与鉴权凭证片段，确保服务端日志绝不落盘用户密钥。
- */
-function redactSecrets(text: string, requestKey?: string): string {
-  let sanitized = text
-  const trimmedKey = requestKey?.trim()
-  if (trimmedKey && trimmedKey.length >= 6) {
-    sanitized = sanitized.split(trimmedKey).join('[REDACTED]')
-    // 部分服务商在 401/403 错误中会回显密钥前 8 位或截断片段（如 sk-proj-xxxx...xxxx）
-    if (trimmedKey.length >= 12) {
-      sanitized = sanitized.split(trimmedKey.slice(0, 8)).join('[REDACTED]')
-      sanitized = sanitized.split(trimmedKey.slice(-6)).join('[REDACTED]')
-    }
-  }
-  return sanitized
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}\b/gi, 'Bearer [REDACTED]')
-    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]')
-    .replace(/\bAIza[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
-    .replace(/(x-(?:goog|image)-api-key|api[_-]?key)(["'=:\s]+)([A-Za-z0-9._~+/=-]{8,})/gi, '$1$2[REDACTED]')
-}
 
 /**
  * AI 合成台服务商同源代理（/api/studio/provider）。
  * <p>用于绕开浏览器 CORS 限制将用户自备密钥转发到受支持生图服务商：
  * 严格校验目标主机与路径白名单、禁用重定向防 SSRF、限制请求体上限 64 MB、
- * 错误日志严格脱敏密钥，且响应禁止任何中间缓存。</p>
+ * 错误响应只使用本地文案，且响应禁止任何中间缓存。</p>
  */
 export default defineEventHandler(async (event) => {
   enforceStudioRateLimit(event, 'studio-provider', 30)
@@ -34,20 +15,20 @@ export default defineEventHandler(async (event) => {
   const method = getMethod(event)
   if (typeof provider !== 'string' || !isImageProvider(provider) || typeof target !== 'string'
     || (method !== 'GET' && method !== 'POST')) {
-    throw createError({ statusCode: 400, statusMessage: 'Invalid image provider request' })
+    throw createError({ statusCode: 400, message: '请检查生图服务商及请求方式。' })
   }
 
   let url: URL
-  try { url = new URL(target) } catch { throw createError({ statusCode: 400, statusMessage: 'Invalid endpoint' }) }
+  try { url = new URL(target) } catch { throw createError({ statusCode: 400, message: '生图接口地址无效。' }) }
   if (!allowsImageApiProxy(provider, url, method)) {
-    throw createError({ statusCode: 403, statusMessage: 'Image provider endpoint is not allowed' })
+    throw createError({ statusCode: 403, message: '该接口不支持代理，请检查服务商地址。' })
   }
 
   const headers = new Headers({ Accept: 'application/json' })
   const key = getHeader(event, 'x-image-api-key')?.trim()
   if (key) {
     if (!/^[\x21-\x7E]{1,512}$/.test(key)) {
-      throw createError({ statusCode: 400, statusMessage: 'Invalid API key format' })
+      throw createError({ statusCode: 400, message: '请检查 API Key 格式。' })
     }
     headers.set(provider === 'gemini' ? 'x-goog-api-key' : 'Authorization', provider === 'gemini' ? key : 'Bearer ' + key)
   }
@@ -67,7 +48,7 @@ export default defineEventHandler(async (event) => {
     if (!/^[\x20-\x7E]{1,256}$/.test(type)) throw createError({ statusCode: 400 })
     headers.set('Content-Type', type)
     const raw = await readRawBody(event, false)
-    if (!raw) throw createError({ statusCode: 400, statusMessage: 'Image request body is required' })
+    if (!raw) throw createError({ statusCode: 400, message: '生图请求缺少内容。' })
     if (raw.byteLength > maxBytes) throw createError({ statusCode: 413 })
     // 零拷贝切片，避免 64 MB 请求体在内存中产生双倍副本。
     body = new Uint8Array(raw.buffer as ArrayBuffer, raw.byteOffset, raw.byteLength)
@@ -76,32 +57,35 @@ export default defineEventHandler(async (event) => {
   let response: Response
   try {
     response = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.timeout(180_000) })
-  } catch (error) {
-    const reason = redactSecrets(error instanceof Error ? error.message : String(error), key)
-    console.error(`[studio/provider] fetch failed (${provider} ${method} ${url.origin}${url.pathname}):`, reason)
-    throw createError({ statusCode: 502, statusMessage: 'Failed to reach image provider' })
+  } catch {
+    // 不记录目标路径、请求密钥及异常原文，避免带签名的地址进入日志。
+    console.warn('[studio/provider] 连接失败', provider, method)
+    throw createError({ statusCode: 502, message: '无法连接生图服务商，请稍后重试。' })
   }
-  const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
-  if (!contentType.includes('json')) {
-    const snippet = redactSecrets((await response.text().catch(() => '')).slice(0, 300), key)
-    console.error(`[studio/provider] non-JSON response (${provider} ${response.status} ${url.origin}${url.pathname}):`, snippet)
-    throw createError({ statusCode: response.ok ? 502 : response.status, statusMessage: 'Unexpected image provider response' })
+  setHeader(event, 'cache-control', 'no-store, private')
+  setHeader(event, 'pragma', 'no-cache')
+  setHeader(event, 'vary', 'x-image-api-key')
+  const status = response.ok ? 502 : response.status
+  if (!response.headers.get('content-type')?.toLowerCase().includes('json')) {
+    await response.body?.cancel().catch(() => {})
+    throw createError({ statusCode: status, message: '服务商响应格式异常，请检查接口地址。' })
   }
   let payload: unknown
   try {
     payload = await response.json()
-  } catch (error) {
-    const reason = redactSecrets(error instanceof Error ? error.message : String(error), key)
-    console.error(`[studio/provider] malformed JSON (${provider} ${response.status} ${url.origin}${url.pathname}):`, reason)
-    throw createError({ statusCode: response.ok ? 502 : response.status, statusMessage: 'Malformed JSON from image provider' })
-  }
-  if (!response.ok) {
-    const snippet = redactSecrets(JSON.stringify(payload).slice(0, 500), key)
-    console.error(`[studio/provider] upstream HTTP ${response.status} (${provider} ${url.origin}${url.pathname}):`, snippet)
+  } catch {
+    throw createError({ statusCode: status, message: '无法解析生图结果，请稍后重试。' })
   }
   setResponseStatus(event, response.status)
-  setHeader(event, 'cache-control', 'no-store, private')
-  setHeader(event, 'pragma', 'no-cache')
-  setHeader(event, 'vary', 'x-image-api-key')
+  if (!response.ok) {
+    // 服务商错误可能回显原始请求。只传递识别出的错误类型，不转发任意响应字段。
+    console.warn('[studio/provider] 请求失败', provider, response.status)
+    const data = payload as { error?: { message?: unknown; code?: unknown; moderation_details?: { moderation_stage?: unknown } }; message?: unknown } | null
+    const detail = data?.error?.message ?? data?.message
+    const code = data?.error?.code
+    const stage = data?.error?.moderation_details?.moderation_stage
+    return { message: imageProviderError(status, typeof detail === 'string' ? detail.slice(0, 1000) : '',
+      typeof code === 'string' ? code.slice(0, 80) : '', typeof stage === 'string' ? stage : '') }
+  }
   return payload
 })

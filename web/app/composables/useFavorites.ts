@@ -1,12 +1,12 @@
-const storageKey = 'frameset:favorites'
-const legacyKey = 'frame-set-favorites'
-const validSlug = /^[a-z0-9-]{1,120}$/
-
 /**
  * 前台收藏同步 Composable。
  * 未登录时读写 localStorage（兼容旧版 key），登录后自动按每批 100 条把本地收藏合并入账号并清理已入库的本地项。
  * 通过 `resyncNeeded` 排队标记避免并发切号/登录时丢弃同步请求造成属主锁死。
  */
+const storageKey = 'frameset:favorites'
+const legacyKey = 'frame-set-favorites'
+const validSlug = /^[a-z0-9-]{1,120}$/
+
 export function useFavorites() {
   const slugs = useState<string[]>('favorite-slugs', () => [])
   const guestSlugs = useState<string[]>('guest-favorite-slugs', () => [])

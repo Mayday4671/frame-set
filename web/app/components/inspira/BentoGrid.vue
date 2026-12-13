@@ -1,13 +1,13 @@
 <!-- Adapted from https://registry.inspira-ui.com/bento-grid.json. See LICENSE. -->
-<script lang="ts" setup>
-import type { HTMLAttributes } from "vue";
-import { cn } from "@inspira-ui/plugins";
+<script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
+import { cn } from '@inspira-ui/plugins'
 
 interface Props {
-  class?: HTMLAttributes["class"];
+  class?: HTMLAttributes['class']
 }
 
-const props = defineProps<Props>();
+const props = defineProps<Props>()
 </script>
 
 <template>

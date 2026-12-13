@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 在保留图库位置和筛选条件的情况下展示作品详情。 */
 import type { CatalogDetail } from '~/types/catalog'
 
 const route = useRoute()

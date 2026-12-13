@@ -117,9 +117,13 @@ class AdminReferenceDictionaryController {
         }
     }
 
+    /** 参考图库筛选字典的选项信息。 */
     record Option(String key, String name, int sortOrder, long caseCount, boolean enabled, boolean contentSensitive) {}
+    /** 新增筛选选项及其所属分组。 */
     record Create(@NotBlank @Size(max = 80) @Pattern(regexp = ReferenceManifest.KEY) String key,
                   @NotBlank @Size(max = 100) String name, @Min(0) @Max(9999) int sortOrder, boolean contentSensitive) {}
+    /** 可修改的筛选项属性。 */
     record Edit(@NotBlank @Size(max = 100) String name, @Min(0) @Max(9999) int sortOrder, boolean contentSensitive) {}
+    /** 筛选项的启用状态。 */
     record Status(@NotNull Boolean enabled) {}
 }

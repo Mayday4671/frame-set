@@ -144,8 +144,10 @@ class AiNiangController {
         }
     }
 
+    /** 角色相关的来源链接。 */
     record OriginLink(String label, String url) {}
 
+    /** 角色展示图与图片说明。 */
     record CharacterImage(
             Long id,
             String variant,
@@ -158,6 +160,7 @@ class AiNiangController {
             Integer width,
             Integer height) {}
 
+    /** 角色档案及其关联图片。 */
     record CharacterView(
             Long id,
             String slug,
@@ -176,6 +179,7 @@ class AiNiangController {
             Long refItemId,
             List<CharacterImage> images) {}
 
+    /** 二创作品的展示信息。 */
     record FanworkView(
             Long id,
             String title,
@@ -185,8 +189,10 @@ class AiNiangController {
             String url,
             String collection) {}
 
+    /** 专题集合的数量统计。 */
     record CollectionCount(String name, int count) {}
 
+    /** 前台专题所需的角色、二创作品与统计信息。 */
     record AiNiangCatalog(
             int characterCount,
             int imageCount,

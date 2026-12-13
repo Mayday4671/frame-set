@@ -10,8 +10,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.mayday.frameset.entity.SystemSettingEntity;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,8 +24,6 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class SystemSettings {
-
-    private static final Logger log = LoggerFactory.getLogger(SystemSettings.class);
 
     /** 后台管理员登录滑块验证开关 */
     public static final String KEY_LOGIN_CAPTCHA_ADMIN = "security.login_captcha_admin";
@@ -376,26 +372,22 @@ public class SystemSettings {
         };
     }
 
-    /** 校验自定义上游接口地址格式，必须为不带凭据、查询串与片段的 HTTPS URL */
+    /** 配置值可能误含密钥，地址校验失败时只提示错误类型，禁止记录原文。 */
     private static void validateHttpsEndpoint(String label, String url) {
         final URI uri;
         try {
             uri = URI.create(url);
         } catch (IllegalArgumentException ex) {
-            log.warn("Rejected endpoint value (URI syntax error): len={} value='{}'", url.length(), url);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " 格式无效，请填写合法的 https:// 地址");
         }
         if (!"https".equalsIgnoreCase(uri.getScheme())) {
-            log.warn("Rejected endpoint value (scheme={}): len={} value='{}'", uri.getScheme(), url.length(), url);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    label + " 必须以 https:// 开头（当前识别到的协议：" + (uri.getScheme() == null ? "空" : uri.getScheme()) + "）");
+                    label + " 必须以 https:// 开头");
         }
         if (uri.getHost() == null || uri.getHost().isBlank()) {
-            log.warn("Rejected endpoint value (missing host): len={} value='{}'", url.length(), url);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " 缺少合法域名（请检查 https:// 后是否包含完整主机名）");
         }
         if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
-            log.warn("Rejected endpoint value (userinfo/query/fragment present): len={} value='{}'", url.length(), url);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + " 不能包含用户名密码、查询参数（?）或锚点（#）");
         }
     }
@@ -434,6 +426,7 @@ public class SystemSettings {
         }
     }
 
+    /** 全局配置快照与缓存有效期。 */
     private record CachedSnapshot(Map<String, SystemSettingEntity> rows, long loadedAtMillis) {}
 
     /** 配置值类型枚举 */

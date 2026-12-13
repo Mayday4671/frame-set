@@ -1,16 +1,17 @@
 <!-- Adapted from https://registry.inspira-ui.com/file-upload.json. See LICENSE. -->
-<script lang="ts" setup>
-import type { HTMLAttributes } from "vue";
-import { cn } from "@inspira-ui/plugins";
+<script setup lang="ts">
+/** 为文件拖放区绘制装饰网格。 */
+import type { HTMLAttributes } from 'vue'
+import { cn } from '@inspira-ui/plugins'
 
 interface FileUploadGridProps {
-  class?: HTMLAttributes["class"];
+  class?: HTMLAttributes['class']
 }
 
-defineProps<FileUploadGridProps>();
+defineProps<FileUploadGridProps>()
 
-const ROWS = 5;
-const COLUMNS = 14;
+const ROWS = 5
+const COLUMNS = 14
 </script>
 
 <template>

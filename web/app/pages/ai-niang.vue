@@ -1,4 +1,9 @@
 <script setup lang="ts">
+/**
+ * 「AI 娘化」专属专题页（/ai-niang）。
+ * 收录 18 位主流 AI 大模型拟人化角色档案（立绘、三视图、设定图、壁纸）及 29 篇 B 站/X 二创合集，
+ * 并与人像颜值库及 AI 角色合成台打通，支持一键选图送入合成台进行换装与换姿二创。
+ */
 import {
   Bot,
   Copy,
@@ -14,11 +19,6 @@ import {
 import { useToastManager } from 'reka-ui'
 import type { ReferenceItem } from '~/types/reference'
 
-/**
- * 「AI 娘化」专属专题页（/ai-niang）。
- * 收录 18 位主流 AI 大模型拟人化角色档案（立绘、三视图、设定图、壁纸）及 29 篇 B 站/X 二创合集，
- * 并与人像颜值库及 AI 角色合成台打通，支持一键选图送入合成台进行换装与换姿二创。
- */
 interface OriginLink {
   label: string
   url: string

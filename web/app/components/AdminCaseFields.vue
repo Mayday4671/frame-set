@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 编辑图文案例的分类、模型与来源，兼容历史字典选项。 */
 import { Plus, X } from '@lucide/vue'
 import type { AdminCaseFields, AdminOption } from '~/types/admin'
 

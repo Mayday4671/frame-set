@@ -1,6 +1,6 @@
+/** Nuxt 4 应用配置：Tailwind CSS 4、CSP 安全响应头、前后台路由扩展与接口上游配置。 */
 import tailwindcss from '@tailwindcss/vite'
 
-/** Nuxt 4 应用配置：Tailwind CSS 4、CSP 安全响应头、前后台路由扩展与接口上游配置。 */
 const isDev = process.env.NODE_ENV !== 'production'
 const contentSecurityPolicy = [
   "default-src 'self'",

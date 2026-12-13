@@ -7,4 +7,3 @@ const props=defineProps<{class?:string;type?:string}>()
   <InspiraIInput v-model="model" :type="type || 'text'" container-class="min-w-0"
                  :class="cn('h-9 min-w-0 shadow-xs', props.class)" />
 </template>
-

@@ -78,6 +78,7 @@ interface AdminCaseMapper {
     void insertReviewRecords(@Param("ids") List<Long> ids, @Param("action") String action,
                              @Param("note") String note, @Param("username") String username);
 
+    /** 案例导出所需的扁平查询结果。 */
     record ExportRow(long id, String slug, String title, String category, String modelName, String sourceName,
                      String sourceUrl, String authorName, String status, String originalLanguage,
                      String originalPrompt, String chinesePrompt, LocalDateTime collectedAt) {}

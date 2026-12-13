@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 为后台媒体卡片和缩略图提供统一的渐变边框。 */
 withDefaults(defineProps<{ radius?: number }>(), { radius: 12 })
 const colors = ['#A07CFE', '#FE8FB5', '#FFBE7B']
 </script>

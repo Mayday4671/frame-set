@@ -72,19 +72,25 @@ interface AccountMapper extends BaseMapper<SiteUserEntity> {
 
     void setEnabled(@Param("id") long id, @Param("enabled") boolean enabled);
 
+    /** 用于验证登录及会话版本的账号记录，含认证字段。 */
     record Account(long id, String email, String passwordHash, String googleSubject, boolean enabled, int sessionVersion,
                    String displayName, String bio, boolean uploadedAvatar, long avatarVersion, String googleAvatarUrl,
                    boolean showGoogleAvatar) {}
 
+    /** 后台用户列表投影，排除密码摘要。 */
     record UserRow(long id, String email, String displayName, boolean enabled, boolean passwordLogin, boolean googleLogin,
                    LocalDateTime createdAt, long favoriteCount) {}
 
+    /** 已收藏的参考素材及选图记录。 */
     record ReferenceFavoriteRow(long itemId, String library, String imageUrl, LocalDateTime savedAt) {}
 
+    /** 写入收藏时绑定的参考素材与图片。 */
     record ReferenceFavoriteInput(long itemId, String imageUrl) {}
 
+    /** 可被收藏的已发布素材及所属图库。 */
     record PublishedReferenceLibrary(long id, String library) {}
 
+    /** 持久化的角色配方记录。 */
     record RecipeRow(long id, String name, Long portraitItemId, String portraitImageUrl,
                      Long costumeItemId, String costumeImageUrl, Long poseItemId, String poseImageUrl,
                      String styleKey, String customPrompt, LocalDateTime createdAt, LocalDateTime updatedAt) {}

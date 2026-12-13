@@ -1,4 +1,8 @@
 <script setup lang="ts">
+/**
+ * 后台全局系统配置管理页（/admin/settings）。
+ * 通过独立可复用的 `AdminSettingGroupCard` 渲染各分组配置项，支持分组筛选、关键词检索、单组或全量保存及即时生效。
+ */
 import { RotateCcw, Save, SlidersHorizontal } from '@lucide/vue'
 import { useDebounceFn } from '@vueuse/core'
 import { useToastManager } from 'reka-ui'
@@ -6,10 +10,6 @@ import { AdminAiOptimizerCard, AdminSettingGroupCard } from '#components'
 import '~/assets/css/admin-ops.css'
 import type { SystemSettingGroup } from '~/types/settings'
 
-/**
- * 后台全局系统配置管理页（/admin/settings）。
- * 通过独立可复用的 `AdminSettingGroupCard` 渲染各分组配置项，支持分组筛选、关键词检索、单组或全量保存及即时生效。
- */
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useSeoMeta({ title: '全局配置', robots: 'noindex' })
 
@@ -40,7 +40,6 @@ function clearSearch() {
 watch(search, useDebounceFn(applySearch, 180))
 const draftValues = reactive<Record<string, string>>({})
 const savingGroup = ref<string | null>(null)
-const problem = ref('')
 
 const groups = computed(() => data.value ?? [])
 const groupOptions = computed(() => [
@@ -77,7 +76,6 @@ const editingGroup = ref('')
 let originalDraft: Record<string, string> = {}
 function beginEdit(key: string) {
   originalDraft = { ...draftValues }
-  problem.value = ''
   editingGroup.value = key
 }
 function closeEditor(keep: boolean) {
@@ -85,7 +83,6 @@ function closeEditor(keep: boolean) {
   if (!keep) Object.assign(draftValues, originalDraft)
   editingGroup.value = ''
   originalDraft = {}
-  problem.value = ''
 }
 
 const visibleGroups = computed(() => {
@@ -145,7 +142,6 @@ function resetGroupDefaults(groupKey: string) {
 /** 放弃所有未保存的草稿变更并还原到当前服务端值 */
 function discardChanges() {
   syncDraft(groups.value)
-  problem.value = ''
 }
 
 /** 提交单个分组或全部已修改配置项，保存后同步刷新前台公开配置开关 */
@@ -171,7 +167,6 @@ async function saveSettings(groupKey?: string) {
   const savedKeys = new Set(Object.keys(payload))
 
   savingGroup.value = groupKey ?? '__all__'
-  problem.value = ''
   try {
     const updated = await mutate<SystemSettingGroup[]>('/api/admin/settings', 'PUT', { values: payload })
     // 局部保存时仅刷新已提交键及未修改键，保留其他分组尚未提交的表单草稿，避免静默丢失编辑。
@@ -196,7 +191,6 @@ async function saveSettings(groupKey?: string) {
     notify({ status: 'success', title: `已保存 ${count} 项全局配置` })
   } catch (err) {
     const message = adminErrorMessage(err, '保存全局配置失败，请检查参数后重试。')
-    problem.value = message
     notify({ status: 'error', title: '保存全局配置失败', description: message, duration: 5500 })
   } finally {
     savingGroup.value = null
@@ -225,7 +219,6 @@ async function saveSettings(groupKey?: string) {
         <Save aria-hidden="true" /> {{ savingGroup === '__all__' ? '正在保存…' : '保存全部修改' }}
       </UiButton>
     </div>
-    <p v-if="problem && !editingGroup" class="admin-error" role="alert">{{ problem }}</p>
 
     <AdminEmptyState v-if="error && !data" title="全局配置加载失败" role="alert">
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重试</UiButton>
@@ -241,7 +234,7 @@ async function saveSettings(groupKey?: string) {
       <component :is="group.key === 'ai' ? AdminAiOptimizerCard : AdminSettingGroupCard"
                  v-for="group in visibleGroups" :key="group.key"
                  :group="group" :values="draftValues" :busy="busy" :open="editingGroup === group.key"
-                 :problem="problem" :saving="savingGroup === group.key || savingGroup === '__all__'"
+                 :saving="savingGroup === group.key || savingGroup === '__all__'"
                  @edit="beginEdit(group.key)" @close="closeEditor" @update:value="updateValue"
                  @save="saveSettings" @reset-defaults="resetGroupDefaults" />
       <AdminStudioImageSettingsCard v-if="showStudioSettings" />

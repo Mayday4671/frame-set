@@ -1,24 +1,15 @@
 package com.mayday.frameset.studio;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
-import java.net.ProxySelector;
-import java.net.SocketAddress;
 import java.net.URI;
-import java.net.URLEncoder;
-import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,8 +35,6 @@ public class PromptOptimizeService {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(12);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(60);
-    /** Anthropic Messages API 协议必填的 max_tokens 默认值 */
-    private static final int ANTHROPIC_MAX_TOKENS = 8192;
     private static final int MAX_DATA_URL_CHARS = 1_800_000;
     private static final int MAX_TOTAL_DATA_URL_CHARS = 4_000_000;
     private static final Pattern DATA_URL_PATTERN =
@@ -76,13 +65,14 @@ public class PromptOptimizeService {
     private final SystemSettings settings;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final PromptPayloads payloads;
 
     @Autowired
     public PromptOptimizeService(SystemSettings settings, ObjectMapper objectMapper) {
         this(settings, objectMapper, HttpClient.newBuilder()
                 .connectTimeout(CONNECT_TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .proxy(buildEnvironmentAwareProxySelector())
+                .proxy(StudioNetwork.buildEnvironmentAwareProxySelector())
                 .build());
     }
 
@@ -90,6 +80,7 @@ public class PromptOptimizeService {
         this.settings = settings;
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
+        this.payloads = new PromptPayloads(objectMapper);
     }
 
     /**
@@ -106,11 +97,11 @@ public class PromptOptimizeService {
                     "AI 提示词优化尚未配置模型或 API Key，请联系管理员在「后台 → 全局配置」中补齐。");
         }
 
-        String provider = normalizeProvider(config.provider());
-        String protocol = resolveProtocol(config.protocol(), provider);
+        String provider = StudioNetwork.normalizeProvider(config.provider());
+        String protocol = StudioNetwork.resolveProtocol(config.protocol(), provider);
         String model = SystemSettings.stripInvisibleWhitespace(config.model());
         String apiKey = SystemSettings.stripInvisibleWhitespace(config.apiKey());
-        URI targetUri = resolveAndValidateEndpoint(provider, protocol, SystemSettings.stripInvisibleWhitespace(config.endpoint()), model);
+        URI targetUri = StudioNetwork.resolveAndValidateEndpoint(provider, protocol, SystemSettings.stripInvisibleWhitespace(config.endpoint()), model);
 
         List<PreparedReference> refs = prepareReferences(request.references());
         boolean hasImages = refs.stream().anyMatch(ref -> ref.dataUrl() != null);
@@ -123,8 +114,8 @@ public class PromptOptimizeService {
                     if (visionText != null) {
                         return new OptimizeResult(requireStandalonePrompt(visionText), provider, model, true);
                     }
-                    log.warn("Prompt optimize vision request returned HTTP {} with empty content for provider={} protocol={} model={} bodySnippet={}, falling back to text-only",
-                            visionAttempt.status(), provider, protocol, model, snippetForLog(visionAttempt.body()));
+                    log.warn("Prompt optimize vision request returned HTTP {} with empty content for provider={} protocol={} model={}, falling back to text-only",
+                            visionAttempt.status(), provider, protocol, model);
                 } else if (visionAttempt.status() == 400 || visionAttempt.status() == 404 || visionAttempt.status() == 422) {
                     // 部分纯文本模型或聚合路由不支持图片输入，降级为纯文本优化。
                     log.info("Prompt optimize vision request rejected with HTTP {} for provider={} protocol={} model={}, falling back to text-only",
@@ -157,9 +148,9 @@ public class PromptOptimizeService {
      */
     public TestResult testConnection(TestRequest request) {
         var saved = settings.promptOptimizeConfig();
-        String provider = normalizeProvider(
+        String provider = StudioNetwork.normalizeProvider(
                 request.provider() != null && !request.provider().isBlank() ? request.provider() : saved.provider());
-        String protocol = resolveProtocol(
+        String protocol = StudioNetwork.resolveProtocol(
                 request.protocol() != null && !request.protocol().isBlank() ? request.protocol() : saved.protocol(),
                 provider);
         String endpoint = request.endpoint() != null
@@ -187,7 +178,7 @@ public class PromptOptimizeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "选择「自定义 OpenAI 兼容」时请填写接口地址（Base URL）。");
         }
 
-        URI targetUri = resolveAndValidateEndpoint(provider, protocol, endpoint, model);
+        URI targetUri = StudioNetwork.resolveAndValidateEndpoint(provider, protocol, endpoint, model);
         long start = System.currentTimeMillis();
         try {
             UpstreamResponse response = sendUpstream(
@@ -228,13 +219,7 @@ public class PromptOptimizeService {
             String userPrompt,
             List<PreparedReference> refs,
             boolean includeImages) throws IOException, InterruptedException {
-        String payload = switch (protocol) {
-            case "gemini_generate" -> buildGeminiPayload(systemPrompt, userPrompt, refs, includeImages);
-            case "anthropic_messages" -> buildAnthropicPayload(model, systemPrompt, userPrompt, refs, includeImages);
-            case "openai_responses" -> buildOpenAiResponsesPayload(model, systemPrompt, userPrompt, refs, includeImages);
-            default -> buildOpenAiPayload(model, systemPrompt, userPrompt, refs, includeImages);
-        };
-
+        String payload = payloads.encode(protocol, model, systemPrompt, userPrompt, refs, includeImages);
         HttpRequest.Builder builder = HttpRequest.newBuilder(targetUri)
                 .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
@@ -259,103 +244,6 @@ public class PromptOptimizeService {
         HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         String responseBody = response.body();
         return new UpstreamResponse(response.statusCode(), responseBody == null ? "" : responseBody);
-    }
-
-    private String buildOpenAiPayload(String model, String systemPrompt, String userPrompt, List<PreparedReference> refs, boolean includeImages)
-            throws IOException {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
-        body.put("temperature", 0.35);
-
-        List<Map<String, Object>> messages = new ArrayList<>();
-        messages.add(Map.of("role", "system", "content", systemPrompt));
-
-        if (includeImages) {
-            List<Map<String, Object>> parts = new ArrayList<>();
-            parts.add(Map.of("type", "text", "text", userPrompt));
-            for (int i = 0; i < refs.size(); i++) {
-                PreparedReference ref = refs.get(i);
-                if (ref.dataUrl() == null) continue;
-                parts.add(Map.of("type", "text", "text", "【参考图 " + (i + 1) + " · " + ref.roleLabel() + "】" + ref.label()));
-                parts.add(Map.of("type", "image_url", "image_url", Map.of("url", ref.dataUrl(), "detail", "low")));
-            }
-            messages.add(Map.of("role", "user", "content", parts));
-        } else {
-            messages.add(Map.of("role", "user", "content", userPrompt));
-        }
-
-        body.put("messages", messages);
-        return objectMapper.writeValueAsString(body);
-    }
-
-    private String buildOpenAiResponsesPayload(String model, String systemPrompt, String userPrompt, List<PreparedReference> refs, boolean includeImages)
-            throws IOException {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
-        body.put("instructions", systemPrompt);
-        body.put("temperature", 0.35);
-
-        List<Map<String, Object>> content = new ArrayList<>();
-        content.add(Map.of("type", "input_text", "text", userPrompt));
-        if (includeImages) {
-            for (int i = 0; i < refs.size(); i++) {
-                PreparedReference ref = refs.get(i);
-                if (ref.dataUrl() == null) continue;
-                content.add(Map.of("type", "input_text", "text", "【参考图 " + (i + 1) + " · " + ref.roleLabel() + "】" + ref.label()));
-                content.add(Map.of("type", "input_image", "image_url", ref.dataUrl(), "detail", "low"));
-            }
-        }
-        body.put("input", List.of(Map.of("role", "user", "content", content)));
-        return objectMapper.writeValueAsString(body);
-    }
-
-    private String buildGeminiPayload(String systemPrompt, String userPrompt, List<PreparedReference> refs, boolean includeImages)
-            throws IOException {
-        List<Map<String, Object>> parts = new ArrayList<>();
-        parts.add(Map.of("text", userPrompt));
-        if (includeImages) {
-            for (int i = 0; i < refs.size(); i++) {
-                PreparedReference ref = refs.get(i);
-                if (ref.base64Data() == null) continue;
-                parts.add(Map.of("text", "【参考图 " + (i + 1) + " · " + ref.roleLabel() + "】" + ref.label()));
-                parts.add(Map.of("inlineData", Map.of("mimeType", ref.mimeType(), "data", ref.base64Data())));
-            }
-        }
-
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))));
-        body.put("contents", List.of(Map.of("role", "user", "parts", parts)));
-        body.put("generationConfig", Map.of("temperature", 0.35));
-        return objectMapper.writeValueAsString(body);
-    }
-
-    private String buildAnthropicPayload(String model, String systemPrompt, String userPrompt, List<PreparedReference> refs, boolean includeImages)
-            throws IOException {
-        List<Map<String, Object>> content = new ArrayList<>();
-        content.add(Map.of("type", "text", "text", userPrompt));
-        if (includeImages) {
-            for (int i = 0; i < refs.size(); i++) {
-                PreparedReference ref = refs.get(i);
-                if (ref.base64Data() == null) continue;
-                content.add(Map.of("type", "text", "text", "【参考图 " + (i + 1) + " · " + ref.roleLabel() + "】" + ref.label()));
-                content.add(Map.of(
-                        "type", "image",
-                        "source", Map.of(
-                                "type", "base64",
-                                "media_type", ref.mimeType(),
-                                "data", ref.base64Data()
-                        )
-                ));
-            }
-        }
-
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", model);
-        body.put("max_tokens", ANTHROPIC_MAX_TOKENS);
-        body.put("temperature", 0.35);
-        body.put("system", systemPrompt);
-        body.put("messages", List.of(Map.of("role", "user", "content", content)));
-        return objectMapper.writeValueAsString(body);
     }
 
     private String buildUserMessage(OptimizeRequest request, List<PreparedReference> refs, boolean includeImages) {
@@ -398,17 +286,11 @@ public class PromptOptimizeService {
         }
     }
 
-    private static String snippetForLog(String body) {
-        if (body == null || body.isBlank()) return "<empty>";
-        String compact = body.replaceAll("\\s+", " ").strip();
-        return compact.length() > 300 ? compact.substring(0, 300) + "..." : compact;
-    }
-
+    /** 按协议提取有效的优化结果，空内容不能作为成功返回。 */
     String extractText(String protocol, String responseBody) throws IOException {
         String text = extractTextRaw(protocol, responseBody);
         if (text == null || text.isBlank()) {
-            log.warn("Prompt optimize upstream returned HTTP 200 with empty text for protocol={} bodySnippet={}",
-                    protocol, snippetForLog(responseBody));
+            log.warn("Prompt optimize upstream returned HTTP 200 with empty text for protocol={}", protocol);
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI 优化服务未返回有效提示词内容，请稍后重试或切换其他模型。");
         }
         return text;
@@ -489,26 +371,25 @@ public class PromptOptimizeService {
     }
 
     private ResponseStatusException mapUpstreamError(int status, String responseBody) {
-        String upstreamMessage = extractUpstreamErrorMessage(responseBody);
         log.warn("Prompt optimize upstream returned HTTP {}", status);
-        if (status == 403 && upstreamMessage.toLowerCase(Locale.ROOT).contains("model is not available in your region")) {
+        if (status == 403 && extractUpstreamErrorMessage(responseBody).toLowerCase(Locale.ROOT).contains("model is not available in your region")) {
             return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "当前地区无法使用所选的提示词优化模型。");
         }
-        String detailSuffix = upstreamMessage.isBlank() ? "" : "（上游返回：" + upstreamMessage + "）";
+        // 服务商可能回显鉴权头、内部地址或提示词，仅返回本地定义的处理建议。
         if (status == 401 || status == 403) {
             return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "AI 优化服务鉴权或区域受限（HTTP " + status + "），请检查 API Key、模型权限或代理出口" + detailSuffix);
+                    "AI 优化服务鉴权或区域受限（HTTP " + status + "），请检查 API Key、模型权限或代理出口");
         }
         if (status == 429) {
             return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "AI 优化服务当前限流或额度不足，请稍后再试" + detailSuffix);
+                    "AI 优化服务当前限流或额度不足，请稍后再试");
         }
         if (status == 404) {
             return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "AI 优化接口地址或模型不存在（HTTP 404），请检查后台配置" + detailSuffix);
+                    "AI 优化接口地址或模型不存在（HTTP 404），请检查后台配置");
         }
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "AI 提示词优化失败（HTTP " + status + "），请稍后重试或检查模型配置" + detailSuffix);
+                "AI 提示词优化失败（HTTP " + status + "），请稍后重试或检查模型配置");
     }
 
     private String extractUpstreamErrorMessage(String responseBody) {
@@ -525,70 +406,6 @@ public class PromptOptimizeService {
         } catch (IOException ignored) {
             return "";
         }
-    }
-
-    /**
-     * 构造兼容 HTTPS_PROXY / HTTP_PROXY / NO_PROXY 环境变量与 JVM 默认代理的 ProxySelector，
-     * 解决 Java HttpClient 默认忽略系统/环境变量代理导致直连海外 AI 接口受限的问题。
-     */
-    static ProxySelector buildEnvironmentAwareProxySelector() {
-        Proxy httpsProxy = parseEnvProxy(firstNonBlank(System.getenv("HTTPS_PROXY"), System.getenv("https_proxy")));
-        Proxy httpProxy = parseEnvProxy(firstNonBlank(System.getenv("HTTP_PROXY"), System.getenv("http_proxy")));
-        String noProxyRaw = firstNonBlank(System.getenv("NO_PROXY"), System.getenv("no_proxy"));
-        List<String> noProxyRules = noProxyRaw.isBlank()
-                ? List.of()
-                : List.of(noProxyRaw.split(",")).stream().map(String::strip).filter(s -> !s.isBlank()).toList();
-        ProxySelector fallback = ProxySelector.getDefault();
-
-        return new ProxySelector() {
-            @Override
-            public List<Proxy> select(URI uri) {
-                if (uri != null && uri.getHost() != null && !matchesNoProxy(uri.getHost(), noProxyRules)) {
-                    String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-                    if ("https".equals(scheme) && httpsProxy != null) return List.of(httpsProxy);
-                    if ("http".equals(scheme) && httpProxy != null) return List.of(httpProxy);
-                    if ("https".equals(scheme) && httpProxy != null) return List.of(httpProxy);
-                }
-                return fallback != null ? fallback.select(uri) : List.of(Proxy.NO_PROXY);
-            }
-
-            @Override
-            public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
-                if (fallback != null) fallback.connectFailed(uri, sa, ioe);
-            }
-        };
-    }
-
-    static Proxy parseEnvProxy(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String candidate = raw.strip();
-        if (!candidate.contains("://")) candidate = "http://" + candidate;
-        try {
-            URI uri = URI.create(candidate);
-            if (uri.getHost() == null || uri.getHost().isBlank()) return null;
-            String scheme = uri.getScheme() == null ? "http" : uri.getScheme().toLowerCase(Locale.ROOT);
-            int port = uri.getPort() > 0 ? uri.getPort() : ("socks5".equals(scheme) || "socks".equals(scheme) ? 1080 : 80);
-            Proxy.Type type = scheme.startsWith("socks") ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
-            return new Proxy(type, new InetSocketAddress(uri.getHost(), port));
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
-    }
-
-    private static boolean matchesNoProxy(String host, List<String> rules) {
-        String lowerHost = host.toLowerCase(Locale.ROOT);
-        for (String rule : rules) {
-            String r = rule.toLowerCase(Locale.ROOT);
-            if ("*".equals(r) || lowerHost.equals(r)) return true;
-            String suffix = r.startsWith(".") ? r : "." + r;
-            if (lowerHost.endsWith(suffix)) return true;
-        }
-        return false;
-    }
-
-    private static String firstNonBlank(String a, String b) {
-        if (a != null && !a.isBlank()) return a;
-        return b == null ? "" : b;
     }
 
     private List<PreparedReference> prepareReferences(List<ReferenceInput> inputs) {
@@ -631,141 +448,11 @@ public class PromptOptimizeService {
         };
     }
 
-    static String normalizeProvider(String raw) {
-        String value = raw == null ? "openai" : raw.strip().toLowerCase(Locale.ROOT);
-        return switch (value) {
-            case "openrouter", "gemini", "qwen", "doubao", "anthropic", "custom", "openai" -> value;
-            default -> "openai";
-        };
-    }
-
-    static String defaultEndpoint(String provider) {
-        return switch (provider) {
-            case "openrouter" -> "https://openrouter.ai/api/v1";
-            case "gemini" -> "https://generativelanguage.googleapis.com/v1beta";
-            case "qwen" -> "https://dashscope.aliyuncs.com/compatible-mode/v1";
-            case "doubao" -> "https://ark.cn-beijing.volces.com/api/v3";
-            case "anthropic" -> "https://api.anthropic.com/v1";
-            default -> "https://api.openai.com/v1";
-        };
-    }
-
-    static String resolveProtocol(String rawProtocol, String provider) {
-        if (rawProtocol != null && !rawProtocol.isBlank()) {
-            String normalized = rawProtocol.strip().toLowerCase(Locale.ROOT);
-            return switch (normalized) {
-                case "openai_chat", "openai_responses", "anthropic_messages", "gemini_generate" -> normalized;
-                default -> defaultProtocolForProvider(provider);
-            };
-        }
-        return defaultProtocolForProvider(provider);
-    }
-
-    static String defaultProtocolForProvider(String provider) {
-        return switch (normalizeProvider(provider)) {
-            case "gemini" -> "gemini_generate";
-            case "anthropic" -> "anthropic_messages";
-            default -> "openai_chat";
-        };
-    }
-
-    /**
-     * 解析目标上游 URL 并执行严格 SSRF 防护校验（仅允许公网 HTTPS 地址）。
-     */
-    static URI resolveAndValidateEndpoint(String provider, String protocol, String customEndpoint, String model) {
-        String base = (customEndpoint == null || customEndpoint.isBlank())
-                ? defaultEndpoint(provider)
-                : customEndpoint.strip();
-        while (base.endsWith("/")) {
-            base = base.substring(0, base.length() - 1);
-        }
-
-        final URI baseUri;
-        try {
-            baseUri = URI.create(base);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "后台配置的 AI 接口地址格式无效。");
-        }
-        validatePublicHttpsUri(baseUri);
-
-        String path = baseUri.getPath() == null ? "" : baseUri.getPath();
-        String fullUrl = switch (protocol) {
-            case "gemini_generate" -> {
-                if (path.endsWith(":generateContent")) yield base;
-                String cleanModel = model.startsWith("models/") ? model.substring("models/".length()) : model;
-                String encodedModel = URLEncoder.encode(cleanModel, StandardCharsets.UTF_8);
-                if (path.isEmpty() || "/".equals(path)) yield base + "/v1beta/models/" + encodedModel + ":generateContent";
-                yield base + "/models/" + encodedModel + ":generateContent";
-            }
-            case "anthropic_messages" -> {
-                if (path.endsWith("/messages")) yield base;
-                if (path.isEmpty() || "/".equals(path)) yield base + "/v1/messages";
-                yield base + "/messages";
-            }
-            case "openai_responses" -> {
-                if (path.endsWith("/responses")) yield base;
-                if (path.isEmpty() || "/".equals(path)) yield base + "/v1/responses";
-                yield base + "/responses";
-            }
-            default -> {
-                if (path.endsWith("/chat/completions")) yield base;
-                if (path.isEmpty() || "/".equals(path)) yield base + "/v1/chat/completions";
-                yield base + "/chat/completions";
-            }
-        };
-
-        URI resolved = URI.create(fullUrl);
-        validatePublicHttpsUri(resolved);
-        return resolved;
-    }
-
-    static void validatePublicHttpsUri(URI uri) {
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())
-                || uri.getHost() == null || uri.getHost().isBlank()
-                || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AI 接口地址必须为合法的公网 HTTPS 地址。");
-        }
-        String host = uri.getHost().toLowerCase(Locale.ROOT);
-        if ("localhost".equals(host) || host.endsWith(".localhost")
-                || host.endsWith(".local") || host.endsWith(".internal")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "禁止将 AI 接口地址指向本地或内网域名。");
-        }
-        try {
-            for (InetAddress addr : InetAddress.getAllByName(host)) {
-                if (isBlockedAddress(addr)) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "禁止将 AI 接口地址指向回环、内网或保留 IP 段。");
-                }
-            }
-        } catch (UnknownHostException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "无法解析后台配置的 AI 接口域名，请检查配置。");
-        }
-    }
-
-    static boolean isBlockedAddress(InetAddress addr) {
-        if (addr.isAnyLocalAddress()
-                || addr.isLoopbackAddress()
-                || addr.isLinkLocalAddress()
-                || addr.isSiteLocalAddress()
-                || addr.isMulticastAddress()) {
-            return true;
-        }
-        byte[] bytes = addr.getAddress();
-        if (bytes.length == 4) {
-            int b0 = bytes[0] & 0xFF;
-            int b1 = bytes[1] & 0xFF;
-            // 拦截 100.64.0.0/10（运营商级 NAT）与 0.0.0.0/8 保留网段
-            if (b0 == 0 || (b0 == 100 && b1 >= 64 && b1 <= 127)) return true;
-        } else if (bytes.length == 16) {
-            // 拦截 IPv6 fc00::/7（唯一本地地址 ULA）
-            int b0 = bytes[0] & 0xFF;
-            if ((b0 & 0xFE) == 0xFC) return true;
-        }
-        return false;
-    }
-
+    /** 优化接口的状态码与原始响应，仅限内部解析。 */
     private record UpstreamResponse(int status, String body) {}
 
-    private record PreparedReference(
+    /** 通过校验并按角色整理后的参考输入。 */
+    record PreparedReference(
             String role,
             String roleLabel,
             String label,

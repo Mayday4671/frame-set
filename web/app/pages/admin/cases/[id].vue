@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 后台案例/纯提示词详情、编辑与审核流转弹窗页（/admin/cases/:id 与 /admin/prompts/:id 共用）。
+ * 支持查看/编辑双模式切换、图片顺序调整与替换、审核记录追踪及状态流转。
+ */
 import { ArrowDownFromLine, ArrowUpFromLine, Eye, History, Pencil, Trash2 } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseDeletion, AdminCaseDetail, AdminCaseFields, AdminOption, AdminPrompt, CaseReviewAction } from '~/types/admin'
 
-/**
- * 后台案例/纯提示词详情、编辑与审核流转弹窗页（/admin/cases/:id 与 /admin/prompts/:id 共用）。
- * 支持查看/编辑双模式切换、图片顺序调整与替换、审核记录追踪及状态流转。
- */
 interface ImageEdit extends AdminCaseImageSource {
   /** 图片在案例中的原始序号（从 1 开始） */
   position: number

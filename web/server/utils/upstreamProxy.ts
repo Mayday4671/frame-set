@@ -1,3 +1,4 @@
+/** 规范代理路径与来源地址，避免越过允许的上游路径前缀。 */
 import type { H3Event } from 'h3'
 
 const IP_TOKEN = /^[0-9a-fA-F:.]{2,45}$/

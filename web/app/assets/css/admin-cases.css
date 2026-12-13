@@ -1,4 +1,4 @@
-/* Only the case and prompt views use these wide dialogs. The panel is teleported to body. */
+/* 宽弹窗仅用于案例与提示词详情，面板挂载在页面根节点。 */
 .wide-dialog.admin-case-dialog:not(.admin-media-dialog) {
   --case-inset: clamp(20px, 1.55vw, 36px);
   --modal-close-top: calc(2.2em - 16px);
@@ -23,7 +23,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* UiDialog's wide variant normally leaves the heading to consumer-provided content. */
+/* 宽版弹窗通常由调用方提供标题，此处单独处理。 */
 .admin-case-dialog:not(.admin-media-dialog) .wide-dialog-header h2 {
   position: static;
   width: auto;

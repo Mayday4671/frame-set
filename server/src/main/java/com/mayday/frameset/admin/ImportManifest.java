@@ -65,6 +65,7 @@ record ImportManifest(
         }
     }
 
+    /** 清单中的图片引用及说明。 */
     record Image(@Pattern(regexp = "(?i)[a-z0-9][a-z0-9._-]{0,117}\\.(?:jpe?g|png)") String file,
                  @Size(max = 2048) String url,
                  @Min(1) @Max(8192) int width,
@@ -73,6 +74,7 @@ record ImportManifest(
                  @Valid Prompt prompt) {
     }
 
+    /** 单条待导入的案例资料。 */
     record Item(@NotBlank @Size(max = 150) String externalId,
                 @NotBlank @Size(max = 180) String title,
                 @NotBlank @Size(max = 2048) String sourceUrl,

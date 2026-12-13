@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 提供前台共享导航与页面内容容器。 */
 import { Bookmark, BookOpen, Bot, FileText, KeyRound, Layers3, LayoutGrid, PanelLeft, PersonStanding, Shield, ShieldOff, Shirt, Shuffle, Sparkles, UserRound } from '@lucide/vue'
 import { NuxtLink } from '#components'
 import { useToastManager } from 'reka-ui'

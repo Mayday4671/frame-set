@@ -115,6 +115,7 @@ class AdminCases {
         return new Filters(categories(""), statuses, sources);
     }
 
+    /** 读取供案例编辑选择的分类。 */
     List<Dictionary> categories(String current) {
         return dictionaries.caseCategories(current);
     }
@@ -134,6 +135,7 @@ class AdminCases {
         return new Detail(entry, tags, pictures, history);
     }
 
+    /** 按图片位置读取后台案例媒体，允许预览未上架内容。 */
     StoredImage image(long id, int position) {
         return storedImages(id).stream().filter(row -> row.position() == position)
                 .findFirst().orElseThrow(AdminCases::missing);
@@ -159,6 +161,7 @@ class AdminCases {
         return new Created(saved.id(), saved.status(), sync);
     }
 
+    /** 将已确认的 X 帖子作为案例入库并发布。 */
     @Transactional
     Created createAndPublishXPost(ImportFiles.Batch input, String username) {
         var item = singleCase(input);
@@ -373,37 +376,57 @@ class AdminCases {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "案例或图片不存在");
     }
 
+    /** 按游标返回的案例摘要列表。 */
     record Listing(List<Summary> items, Long nextBefore) {}
+    /** 后台列表所需的案例与封面信息。 */
     record Summary(long id, String slug, String title, String sourceName, String status, boolean demo, String category,
                    boolean promptOnly) {}
+    /** 组装案例摘要前的数据库投影。 */
     record CaseRow(long id, String slug, String title, String sourceName, String status, boolean demo, String category,
                    String modelName, String originalPrompt, LocalDateTime collectedAt, String sourceType, Integer mediaPosition,
                    boolean promptOnly) {}
+    /** 按上下架状态统计的案例数。 */
     record StatusCount(String status, long count) {}
+    /** 按来源统计的案例数。 */
     record SourceCount(String key, String name, long count) {}
+    /** 案例列表的分类、状态及来源筛选项。 */
     record Filters(List<Dictionary> categories, List<StatusCount> statuses, List<SourceCount> sources) {}
+    /** 案例详情的基础资料与授权信息。 */
     record Entry(long id, String slug, String title, String sourceName, String sourceDictKey, String sourceUrl, String authorName,
                  String originalPrompt, String originalLanguage, String chinesePrompt, String status, boolean demo,
                  String rightsLicense, String rightsEvidenceUrl, String category, String modelKey, String modelName,
                  boolean promptOnly) {}
+    /** 分类、模型或标签的编码及显示名称。 */
     record Dictionary(String key, String name) {}
+    /** 保存后用于判断是否需要发布的案例状态。 */
     record SavedCase(long id, String status) {}
+    /** 向编辑器返回的案例标识、状态及云盘同步结果。 */
     record Created(long id, String status, @JsonInclude(JsonInclude.Include.NON_NULL) String driveSync) {}
+    /** 实际删除的案例数量。 */
     record Deletion(int deleted) {}
+    /** 限制单次批量删除的案例标识集合。 */
     record DeleteSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids) {}
+    /** 案例图片及其独立的提示词资料。 */
     record Picture(int position, String alt, int width, int height, String url, String remoteUrl,
                    String originalPrompt, String originalLanguage, String chinesePrompt) {}
+    /** 单次审核的动作、备注和操作人。 */
     record Review(String action, String note, String reviewedBy, LocalDateTime createdAt) {}
+    /** 供详情弹窗展示的案例资料、图片及操作记录。 */
     record Detail(Entry entry, List<Dictionary> tags, List<Picture> images, List<Review> history) {}
+    /** 读取媒体时使用的存储位置与图片元数据。 */
     record StoredImage(int position, String storageKey, String mimeType, String remoteUrl, int width, int height, String altText,
                        String originalPrompt, String originalLanguage, String chinesePrompt, boolean demo) {}
+    /** 编辑前锁定的案例资料，用于核对变更。 */
     record EditTarget(long categoryId, String status, String rightsLicense, String rightsEvidenceUrl, String originalPrompt,
                       String sourceDictKey, String sourceOverrideKey, boolean promptOnly) {}
+    /** 审核前锁定的状态和授权依据。 */
     record ReviewTarget(String status, String rightsLicense, String rightsEvidenceUrl, String sourceUrl, boolean hasMedia,
                         boolean promptOnly, String originalPrompt) {}
+    /** 按位置修改的图片说明及提示词。 */
     record ImageEdit(@Min(1) int position, @NotBlank @Size(max = 180) String alt,
                      @Valid ImportManifest.Prompt prompt, @Size(max = 2048) String remoteUrl,
                      @Min(1) @Max(8192) Integer width, @Min(1) @Max(8192) Integer height) {}
+    /** 管理员提交的案例资料及图片变更。 */
     record Edit(@NotBlank @Size(max = 180) String title,
                 @Size(max = 80) String sourceKey,
                 @NotBlank @Size(max = 2048) String sourceUrl,
@@ -414,9 +437,12 @@ class AdminCases {
                 @Valid @NotNull ImportManifest.Prompt prompt,
                 @NotNull @Size(max = 16) List<ImportManifest.@NotNull @Valid Entry> tags,
                 @NotNull @Size(max = 8) List<@NotNull @Valid ImageEdit> images) {}
+    /** 单次审核的动作与备注。 */
     record Decision(@NotBlank @Pattern(regexp = REVIEW_ACTION) String action,
                     @Size(max = 1000) String note) {}
+    /** 批量审核的目标案例和统一决策。 */
     record ReviewSelection(@NotNull @Size(min = 1, max = 50) List<@NotNull @Min(1) Long> ids,
                            @NotNull @Valid Decision decision) {}
+    /** 本次审核实际更新的数量。 */
     record ReviewResult(int updated) {}
 }

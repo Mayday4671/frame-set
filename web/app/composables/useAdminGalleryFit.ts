@@ -1,6 +1,6 @@
+/** 按实际可用高度排整行。切换每页条数时只增加行数，保持卡片尺寸。 */
 import { useResizeObserver } from '@vueuse/core'
 
-/** 按实际可用高度排整行。切换每页条数时只增加行数，保持卡片尺寸。 */
 export function useAdminGalleryFit(grid: Readonly<Ref<HTMLElement | null>>, options: {
   paused: () => boolean
   minHeight: (columnWidth: number) => number

@@ -1,3 +1,7 @@
+/**
+ * 公开系统配置开关 Composable。
+ * 读取 `/api/v1/settings/public` 供前后台登录页滑块开关与问题反馈入口实时响应后台全局配置变更。
+ */
 import type { PublicSystemSettings } from '~/types/settings'
 
 const defaultPublicSettings: PublicSystemSettings = {
@@ -7,10 +11,6 @@ const defaultPublicSettings: PublicSystemSettings = {
   promptOptimizeEnabled: false,
 }
 
-/**
- * 公开系统配置开关 Composable。
- * 读取 `/api/v1/settings/public` 供前后台登录页滑块开关与问题反馈入口实时响应后台全局配置变更。
- */
 export function usePublicSettings() {
   const settings = useState<PublicSystemSettings>('public-system-settings', () => ({ ...defaultPublicSettings }))
   const loaded = useState('public-system-settings-loaded', () => false)

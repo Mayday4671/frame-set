@@ -1,19 +1,20 @@
 <!-- Adapted from https://inspira-ui.com/r/lens.json. See LICENSE. -->
 <script setup lang="ts">
-import { Motion } from "motion-v";
-import { usePreferredReducedMotion } from "@vueuse/core";
-import { computed, ref } from "vue";
+/** 在指针位置显示局部放大预览。 */
+import { Motion } from 'motion-v'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { computed, ref } from 'vue'
 
 interface LensProps {
-  zoomFactor?: number;
-  lensSize?: number;
+  zoomFactor?: number
+  lensSize?: number
   position?: {
-    x: number;
-    y: number;
-  };
-  isStatic?: boolean;
-  hovering?: boolean;
-  restPosition?: { x: number; y: number };
+    x: number
+    y: number
+  }
+  isStatic?: boolean
+  hovering?: boolean
+  restPosition?: { x: number; y: number }
 }
 
 const props = withDefaults(defineProps<LensProps>(), {
@@ -22,41 +23,40 @@ const props = withDefaults(defineProps<LensProps>(), {
   isStatic: false,
   hovering: undefined,
   position: () => ({ x: 200, y: 150 }),
-});
+})
 
 const emit = defineEmits<{
-  (e: "hover-update", value: boolean): void;
-}>();
+  (e: 'hover-update', value: boolean): void
+}>()
 
-const reducedMotion = usePreferredReducedMotion();
-const localIsHovering = ref(false);
-const mousePosition = ref({ x: 100, y: 100 });
+const reducedMotion = usePreferredReducedMotion()
+const localIsHovering = ref(false)
+const mousePosition = ref({ x: 100, y: 100 })
 
-const isHovering = computed(() => props.hovering ?? localIsHovering.value);
+const isHovering = computed(() => props.hovering ?? localIsHovering.value)
 
 function setIsHovering(hover: boolean) {
-  localIsHovering.value = hover;
-  emit("hover-update", hover);
+  localIsHovering.value = hover
+  emit('hover-update', hover)
 }
 
 function handleMouseMove(e: MouseEvent) {
-  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   mousePosition.value = {
     x: e.clientX - rect.left,
     y: e.clientY - rect.top,
-  };
+  }
 }
 
 const lensPosition = computed(() => {
   if (!props.isStatic && props.restPosition && (!isHovering.value || reducedMotion.value === 'reduce')) {
-    return { x: `${props.restPosition.x}%`, y: `${props.restPosition.y}%` };
+    return { x: `${props.restPosition.x}%`, y: `${props.restPosition.y}%` }
   }
-  const position = props.isStatic ? props.position : mousePosition.value;
-  return { x: `${position.x}px`, y: `${position.y}px` };
-});
-const transformOrigin = computed(() => `${lensPosition.value.x} ${lensPosition.value.y}`);
-const mask = computed(() => `circle(${props.lensSize / 2}px at ${transformOrigin.value})`);
-
+  const position = props.isStatic ? props.position : mousePosition.value
+  return { x: `${position.x}px`, y: `${position.y}px` }
+})
+const transformOrigin = computed(() => `${lensPosition.value.x} ${lensPosition.value.y}`)
+const mask = computed(() => `circle(${props.lensSize / 2}px at ${transformOrigin.value})`)
 </script>
 
 <template>

@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Check, ChevronRight, RefreshCw, ShieldCheck, X } from '@lucide/vue'
-import { useElementSize } from '@vueuse/core'
-import type { SliderCaptchaChallenge, SliderCaptchaVerifyResponse } from '~/types/settings'
-
 /**
  * 服务端真实拼图滑块验证码组件。
  * 从 `/api/v1/captcha/slider` 拉取由后端生成的缺口背景图与拼块图，支持鼠标、触屏及键盘方向键 + Enter 无障碍操作，
  * 松手或确认后提交至 `/api/v1/captcha/slider/verify` 换取单次消费的验证凭证（ticket）。
  */
+import { Check, ChevronRight, RefreshCw, ShieldCheck, X } from '@lucide/vue'
+import { useElementSize } from '@vueuse/core'
+import type { SliderCaptchaChallenge, SliderCaptchaVerifyResponse } from '~/types/settings'
+
 const props = defineProps<{
   /** 是否禁用交互（例如登录表单提交中） */
   disabled?: boolean

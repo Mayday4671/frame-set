@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 维护参考图库的筛选、分页、素材编辑、导入及批量操作。 */
 import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
@@ -67,19 +68,16 @@ const { add: notify } = useToastManager()
 const draft = ref<ReferenceInput>()
 const editingId = ref<number>()
 const editingImage = ref(0)
-const editError = ref('')
 const deleteTargets = ref<ReferenceItem[]>([])
 const busy = ref(false)
 const { download, exporting } = useAdminExport()
 const listBusy = computed(() => busy.value || status.value === 'pending')
-const problem = ref('')
 const maxImportItems = 1000
 const maxImportMiB = 24
 const importOpen = ref(false)
 const importFiles = shallowRef<File[]>([])
 const manifest = ref<{ version: number; publish?: boolean; items: unknown[] }>()
 const publishOnImport = ref(false)
-const importError = ref('')
 
 /** 清空筛选条件并重置回第 1 页 */
 function clearFilters() {
@@ -104,7 +102,6 @@ function checkPage(value: boolean | 'indeterminate') {
 
 /** 打开批量或单条删除确认弹窗 */
 function confirmDelete(items: ReferenceItem[]) {
-  problem.value = ''
   deleteTargets.value = [...items]
 }
 
@@ -124,7 +121,6 @@ function exportReferences(items?: ReferenceItem[]) {
 function create() {
   editingId.value = undefined
   editingImage.value = 0
-  editError.value = ''
   draft.value = {
     library,
     externalId: '', title: '', source: { key: '', name: '', url: '' }, sensitive: false, facets: [],
@@ -137,7 +133,6 @@ function edit(item: ReferenceItem, index = 0) {
   detail.value = undefined
   editingId.value = item.id
   editingImage.value = index
-  editError.value = ''
   const { id, published, ...input } = JSON.parse(JSON.stringify(item)) as ReferenceItem
   draft.value = input
 }
@@ -145,7 +140,6 @@ function edit(item: ReferenceItem, index = 0) {
 /** 提交新建或更新参考素材的请求 */
 async function save(body: ReferenceInput | FormData) {
   if (!draft.value || busy.value) return
-  editError.value = ''
   busy.value = true
   try {
     await mutate(editingId.value ? endpoint + '/' + editingId.value : endpoint, editingId.value ? 'PUT' : 'POST', body)
@@ -153,7 +147,7 @@ async function save(body: ReferenceInput | FormData) {
     notify({ status: 'success', title: '参考素材已保存' })
     await refreshList()
   } catch (error) {
-    editError.value = adminErrorMessage(error, '保存失败，请检查填写内容。')
+    notify({ status: 'error', title: '保存素材失败', description: adminErrorMessage(error, '请检查填写内容。') })
   } finally {
     busy.value = false
   }
@@ -163,7 +157,6 @@ async function save(body: ReferenceInput | FormData) {
 async function setPublication(items: ReferenceItem[], published: boolean) {
   if (listBusy.value || !items.length) return
   busy.value = true
-  problem.value = ''
   const ids = items.map(item => item.id)
   try {
     const { updated } = await mutate<{ updated: number }>(endpoint + '/bulk-publication', 'PATCH', { ids, published })
@@ -171,7 +164,7 @@ async function setPublication(items: ReferenceItem[], published: boolean) {
     notify({ status: 'success', title: updated ? `已${published ? '发布' : '下架'} ${updated} 条素材` : '所选素材的状态已更新' })
     await refreshList()
   } catch (error) {
-    problem.value = adminErrorMessage(error)
+    notify({ status: 'error', title: '素材操作失败', description: adminErrorMessage(error) })
   } finally {
     busy.value = false
   }
@@ -181,7 +174,6 @@ async function setPublication(items: ReferenceItem[], published: boolean) {
 async function remove() {
   if (!deleteTargets.value.length || busy.value) return
   busy.value = true
-  problem.value = ''
   const ids = deleteTargets.value.map(item => item.id)
   try {
     const { deleted } = await mutate<{ deleted: number }>(endpoint + '/bulk-delete', 'POST', { ids })
@@ -190,7 +182,7 @@ async function remove() {
     notify({ status: 'success', title: deleted ? `已删除 ${deleted} 条素材` : '所选素材已删除' })
     await refreshList()
   } catch (error) {
-    problem.value = adminErrorMessage(error)
+    notify({ status: 'error', title: '素材操作失败', description: adminErrorMessage(error) })
   } finally {
     busy.value = false
   }
@@ -206,7 +198,7 @@ function resetImportSelection(files: File[] = [], error = '') {
   importFiles.value = files
   manifest.value = undefined
   publishOnImport.value = false
-  importError.value = error
+  if (error) notify({ status: 'error', title: error })
 }
 
 /** 点击选择和拖入文件共用同一套清单校验 */
@@ -226,7 +218,7 @@ async function readImportFile(files: File[]) {
     publishOnImport.value = payload.publish === true
   } catch (error) {
     if (importFiles.value === files && importOpen.value) {
-      importError.value = error instanceof SyntaxError ? 'JSON 格式有误。' : (error as Error).message
+      notify({ status: 'error', title: error instanceof SyntaxError ? 'JSON 格式有误。' : (error as Error).message })
     }
   }
 }
@@ -236,14 +228,13 @@ async function ingest() {
   if (!manifest.value || busy.value) return
   const payload = { ...manifest.value, publish: publishOnImport.value }
   busy.value = true
-  importError.value = ''
   try {
     const result = await mutate<ReferenceImportResult>(endpoint + '/import', 'POST', payload)
     importOpen.value = false
     notify({ status: 'success', title: '已导入 ' + result.processed + ' 条参考素材' })
     await refreshList()
   } catch (error) {
-    importError.value = adminErrorMessage(error, '导入失败，请检查文件。')
+    notify({ status: 'error', title: '导入失败', description: adminErrorMessage(error, '请检查文件。') })
   } finally {
     busy.value = false
   }
@@ -284,7 +275,6 @@ async function ingest() {
         <UiButton type="button" size="sm" :disabled="busy" @click="create"><Plus aria-hidden="true" /> 新增素材</UiButton>
       </div>
     </div>
-    <p v-if="problem" class="admin-error" role="alert">{{ problem }}</p>
     <UiCard :class="gallery ? 'admin-list-panel reference-gallery-panel' : 'admin-list-panel'" :aria-busy="status === 'pending'">
       <AdminEmptyState v-if="readError" title="参考素材加载失败">
         <UiButton type="button" variant="outline" @click="refresh()">重试</UiButton>
@@ -398,7 +388,7 @@ async function ingest() {
       </template>
     </UiCard>
     <AdminReferenceDetail v-if="detail" :item="detail" @edit="edit" @close="detail = undefined" />
-    <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy" :error="editError"
+    <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy"
                           :initial-image="editingImage" @save="save" @close="draft = undefined" />
     <UiDialog :open="importOpen" title="导入参考素材" panel-class="max-w-xl"
               :description="`上传 v1 格式的 JSON，每批最多 ${maxImportItems} 条。素材按文件中的图库字段归类。导出的 ZIP 可解压后逐个上传。`"
@@ -414,7 +404,6 @@ async function ingest() {
                           @update:model-value="publishOnImport = $event === true" />
           <ShadcnLabel for="reference-import-publish">导入后立即发布</ShadcnLabel>
         </div>
-        <p v-if="importError" class="admin-error" role="alert">{{ importError }}</p>
       </div>
       <template #footer>
         <UiButton type="button" variant="outline" :disabled="busy" @click="importOpen = false">取消</UiButton>
@@ -425,7 +414,6 @@ async function ingest() {
               description="删除后会一并移除关联图片与标签，且无法撤销。" :close-on-esc="!busy" :close-on-outside="false"
               @update:open="value => { if (!value && !busy) deleteTargets = [] }">
       <p v-if="deleteTargets.length === 1" class="mt-4 text-sm">{{ deleteTargets[0]?.title }}</p>
-      <p v-if="problem" class="admin-error mt-2" role="alert">{{ problem }}</p>
       <template #footer>
         <UiButton type="button" variant="outline" :disabled="busy" @click="deleteTargets = []">取消</UiButton>
         <UiButton type="button" variant="destructive" :disabled="busy" @click="remove">确认删除</UiButton>

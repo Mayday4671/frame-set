@@ -20,10 +20,12 @@ class StudioDriveAuthorization {
         this.secrets = secrets;
     }
 
+    /** 保存绑定管理员的短期授权校验信息。 */
     void start(String setupId, String administrator, String verifier) {
         store(setupId, administrator, "authorize", verifier);
     }
 
+    /** 以删除成功作为唯一消费凭据的条件，阻止并发回调重复使用。 */
     String consumeVerifier(String setupId, String administrator) {
         String verifier = lookup(setupId, administrator, "authorize", String.class);
         if (verifier == null) return null;
@@ -34,14 +36,17 @@ class StudioDriveAuthorization {
         return removed == 1 ? verifier : null;
     }
 
+    /** 暂存授权结果，等待管理员选择目录。 */
     void grant(String setupId, String administrator, GoogleDriveClient.Token token) {
         store(setupId, administrator, "choose", token);
     }
 
+    /** 读取当前管理员尚未过期的临时授权。 */
     GoogleDriveClient.Token grant(String setupId, String administrator) {
         return lookup(setupId, administrator, "choose", GoogleDriveClient.Token.class);
     }
 
+    /** 清除指定授权流程的临时数据。 */
     void clear(String setupId, String administrator) {
         if (setupId == null) return;
         db.update("DELETE FROM tbl_studio_drive_authorization WHERE setup_id = ? AND administrator = ?", setupId, administrator);
@@ -63,6 +68,7 @@ class StudioDriveAuthorization {
                 .stream().findFirst().orElse(null);
     }
 
+    /** 定时回收已过期的授权记录。 */
     @Scheduled(initialDelay = 300_000, fixedDelay = 300_000)
     void removeExpired() {
         db.update("DELETE FROM tbl_studio_drive_authorization WHERE expires_at <= CURRENT_TIMESTAMP(6)");

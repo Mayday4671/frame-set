@@ -56,6 +56,7 @@ public class StudioDriveSync {
                 .stream().findFirst().orElse(null);
     }
 
+    /** 查询近期上传任务供后台查看。 */
     List<UploadView> recent() {
         return db.query("""
                 SELECT case_id, file_name, state, drive_file_id, error_message, folder_id
@@ -64,6 +65,7 @@ public class StudioDriveSync {
                 row.getString(4), row.getString(5), row.getString(6)));
     }
 
+    /** 将可重试的失败任务重新加入队列。 */
     void retry(long id) {
         var connection = settings.connection();
         if (!drive.configured() || connection == null) {
@@ -77,6 +79,7 @@ public class StudioDriveSync {
         if (updated == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "这条任务已变更，或目标文件夹尚未连接。");
     }
 
+    /** 领取并执行下一条云盘上传任务。 */
     @Scheduled(fixedDelay = 4000)
     void uploadNext() {
         if (!drive.configured()) return;
@@ -141,6 +144,8 @@ public class StudioDriveSync {
                 """, transientFailure && attempts < 3 ? "pending" : "failed", attempts, message, 20 * attempts, job.id(), lease);
     }
 
+    /** 执行上传所需的本地图片与云盘文件信息。 */
     private record Job(long id, String storageKey, String mimeType, String name, String driveId, int attempts) {}
+    /** 供后台展示的上传进度及失败原因。 */
     record UploadView(long caseId, String fileName, String state, String driveFileId, String errorMessage, String folderId) {}
 }

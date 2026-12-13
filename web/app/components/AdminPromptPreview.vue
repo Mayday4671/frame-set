@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 展示后台提示词内容及复制操作。 */
 import { Check, ChevronDown, Copy, FileText, Languages } from '@lucide/vue'
 import { presentPrompt } from '~/utils/promptText'
 

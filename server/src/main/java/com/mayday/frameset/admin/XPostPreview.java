@@ -128,6 +128,7 @@ class XPostPreview {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "暂时无法读取 X 帖子，请稍后重试。");
     }
 
+    /** 从公开帖子提取的作者、正文与媒体预览。 */
     record Preview(String title, String author, String sourceUrl, String prompt, String language,
                    boolean promptMarked, List<String> images) {}
 }

@@ -1,13 +1,13 @@
 <script setup lang="ts">
+/**
+ * 后台手动新增案例与纯提示词弹窗页（/admin/cases/new 与 /admin/prompts/new 共用）。
+ * 支持本地图片或远程 HTTPS 直链校验及逐图独立提示词录入。
+ */
 import { ImagePlus, Plus, Upload } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminCaseImageSource } from '~/composables/useAdminCaseImageSize'
 import type { AdminCaseFields, AdminOption, AdminPrompt } from '~/types/admin'
 
-/**
- * 后台手动新增案例与纯提示词弹窗页（/admin/cases/new 与 /admin/prompts/new 共用）。
- * 支持本地图片或远程 HTTPS 直链校验及逐图独立提示词录入。
- */
 definePageMeta({
   layout: 'admin',
   middleware: ['admin-auth', (route) => {

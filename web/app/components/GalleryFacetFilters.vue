@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 展示图库分类、模型和标签选项，并同步当前筛选条件。 */
 import { X } from '@lucide/vue'
 
 const selection = defineModel<string[]>({ required: true })

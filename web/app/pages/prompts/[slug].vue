@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 按条目标识加载公开的纯提示词正文与来源。 */
 import type { PromptDetail } from '~/types/catalog'
 
 definePageMeta({ key: route => String(route.params.slug) })

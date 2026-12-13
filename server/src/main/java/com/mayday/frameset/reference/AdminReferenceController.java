@@ -99,6 +99,7 @@ class AdminReferenceController {
         return references.create(read(body, ReferenceManifest.Item.class), List.of());
     }
 
+    /** 创建含本地附件的参考素材，清单中的序号对应上传顺序。 */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     References.Item createWithImages(@RequestPart("item") JsonNode body, @RequestPart("images") List<MultipartFile> images) {
@@ -113,6 +114,7 @@ class AdminReferenceController {
         return references.edit(id, read(body, ReferenceManifest.Item.class), List.of());
     }
 
+    /** 更新参考素材并按清单合并原图、外链与新上传的图片。 */
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     References.Item editWithImages(@PathVariable @Min(1) long id, @RequestPart("item") JsonNode body,
                                    @RequestPart("images") List<MultipartFile> images) {
@@ -185,9 +187,14 @@ class AdminReferenceController {
         return value;
     }
 
+    /** 单条参考素材的发布状态。 */
     record Publication(@NotNull Boolean published) {}
+    /** 批量调整发布状态的目标集合。 */
     record PublicationSelection(@NotNull @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids, @NotNull Boolean published) {}
+    /** 批量删除的参考素材标识。 */
     record DeleteSelection(@NotNull @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids) {}
+    /** 本次发布状态变更的结果。 */
     record PublicationResult(int updated) {}
+    /** 本次删除的参考素材数量。 */
     record DeletionResult(int deleted) {}
 }

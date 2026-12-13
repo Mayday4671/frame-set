@@ -1,9 +1,9 @@
-import type { AdminOption } from '~/types/admin'
-
 /**
  * 管理后台 X（Twitter）帖子解析与单条快速发布组合式函数。
  * 负责拉取帖子预览、组装 Manifest 表单并提交至 `/api/admin/cases/x-post`。
  */
+import type { AdminOption } from '~/types/admin'
+
 interface XPostPreview {
   title: string
   author: string

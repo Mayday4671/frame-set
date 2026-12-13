@@ -50,6 +50,7 @@ class GoogleDriveClient {
         this.http = RestClient.builder().requestFactory(requestFactory).build();
     }
 
+    /** 判断云盘授权所需参数是否齐全。 */
     boolean configured() {
         if (!clientId.matches("[0-9]+-[a-zA-Z0-9_-]+\\.apps\\.googleusercontent\\.com")
                 || clientSecret.isEmpty() || pickerKey.isEmpty()) return false;
@@ -63,8 +64,10 @@ class GoogleDriveClient {
         }
     }
 
+    /** 检查授权回调地址的安全条件。 */
     boolean secureCallback() { return redirect.startsWith("https://"); }
 
+    /** 生成包含状态参数的授权链接。 */
     String authorizationUrl(String state, String challenge) {
         if (!configured()) throw new ResponseStatusException(HttpStatus.CONFLICT, "请先配置 Google 云盘 OAuth 客户端和 Picker API Key。");
         return UriComponentsBuilder.fromUriString("https://accounts.google.com/o/oauth2/v2/auth")
@@ -75,10 +78,12 @@ class GoogleDriveClient {
                 .queryParam("code_challenge_method", "S256").build().encode().toUriString();
     }
 
+    /** 用授权码交换云盘访问凭据。 */
     Token exchange(String code, String verifier) {
         return token(Map.of("grant_type", "authorization_code", "code", code, "code_verifier", verifier, "redirect_uri", redirect));
     }
 
+    /** 使用刷新令牌获取新的访问令牌。 */
     String refresh(String refreshToken) {
         return token(Map.of("grant_type", "refresh_token", "refresh_token", refreshToken)).accessToken();
     }
@@ -96,10 +101,12 @@ class GoogleDriveClient {
         return token;
     }
 
+    /** 提供目录选择器所需的短期访问参数。 */
     Picker picker(String accessToken) {
         return new Picker(accessToken, pickerKey, clientId.substring(0, clientId.indexOf('-')));
     }
 
+    /** 检查目标是否为可写入的云盘目录。 */
     DriveFile checkFolder(String selectedId, String token) {
         DriveFile folder = file(selectedId, token);
         if (!selectedId.equals(folder.id()) || folder.name() == null || folder.name().isBlank()
@@ -110,6 +117,7 @@ class GoogleDriveClient {
         return folder;
     }
 
+    /** 预先申请文件标识以支持上传重试。 */
     String newFileId(String token) {
         var ids = http.get().uri(FILES + "/generateIds?count=1&space=drive&type=files")
                 .headers(headers -> headers.setBearerAuth(token)).retrieve().body(FileIds.class);
@@ -119,6 +127,7 @@ class GoogleDriveClient {
         return ids.ids().getFirst();
     }
 
+    /** 使用指定文件标识上传图片。 */
     void upload(String id, String folder, String name, Resource resource, MediaType type, String token) {
         var parts = new LinkedMultiValueMap<String, Object>();
         var metadataHeaders = new HttpHeaders();
@@ -144,9 +153,14 @@ class GoogleDriveClient {
                 .headers(headers -> headers.setBearerAuth(token)).retrieve().body(DriveFile.class));
     }
 
+    /** 云盘接口签发的访问与刷新凭据。 */
     record Token(@JsonProperty("access_token") String accessToken, @JsonProperty("refresh_token") String refreshToken) {}
+    /** 供目录选择器使用的授权参数。 */
     record Picker(String accessToken, String apiKey, String projectNumber) {}
+    /** 核验文件或文件夹所需的元数据。 */
     record DriveFile(String id, String name, String mimeType, List<String> parents, boolean trashed, Capabilities capabilities) {}
+    /** 云盘文件的操作权限。 */
     record Capabilities(boolean canAddChildren) {}
+    /** 云盘预分配的文件标识列表。 */
     record FileIds(List<String> ids) {}
 }

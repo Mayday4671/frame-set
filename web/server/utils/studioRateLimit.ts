@@ -1,3 +1,7 @@
+/**
+ * Nuxt 服务端代理轻量化按 IP 限流器（用于保护匿名 AI 生图代理与参考图中转接口）。
+ * 采用可信 IP 解析与满容 Fail-Closed 保护，防止通过伪造请求头绕过限流或触发清桶攻击。
+ */
 import type { H3Event } from 'h3'
 import { resolveClientIp } from './upstreamProxy'
 
@@ -10,10 +14,6 @@ const WINDOW_MS = 60_000
 const MAX_BUCKETS = 4000
 const buckets = new Map<string, Bucket>()
 
-/**
- * Nuxt 服务端代理轻量化按 IP 限流器（用于保护匿名 AI 生图代理与参考图中转接口）。
- * 采用可信 IP 解析与满容 Fail-Closed 保护，防止通过伪造请求头绕过限流或触发清桶攻击。
- */
 export function enforceStudioRateLimit(event: H3Event, scope: string, maxPerMinute: number) {
   const ip = resolveClientIp(event)
   const now = Date.now()
