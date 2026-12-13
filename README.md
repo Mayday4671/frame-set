@@ -50,7 +50,7 @@ FRAMESET_GOOGLE_REDIRECT_URI=http://127.0.0.1:3100/api/account/oauth2/callback/g
 
 首次启动后台前，可在 `server/.env` 配置 `FRAMESET_ADMIN_USERNAME` 和 `FRAMESET_ADMIN_PASSWORD`。密码至少 12 个字符，UTF-8 编码最多 72 字节。后台启动时按账号创建初始管理员，数据库中保存 BCrypt 哈希。已存在的账号继续使用原密码。
 
-通过 [管理后台](http://127.0.0.1:3100/admin) 登录、查看案例统计和退出会话。后台签发 5 分钟有效的 JWT Access Token，并使用 Refresh Token 自动续期。刷新授权闲置 30 分钟后失效。签名密钥与刷新授权保存在 MariaDB，后端重启后可继续使用有效登录。
+通过 [管理后台](http://127.0.0.1:3100/admin) 登录、查看案例统计和退出会话。后台签发 5 分钟有效的 JWT Access Token。已登录的后台页面每 5 分钟静默检查一次身份，由代理按需使用 Refresh Token 续期，切到其他标签页后仍会定时检查。关闭全部后台页面、浏览器冻结页面或断网后，距上次签发或续期满 30 分钟，刷新授权失效。签名密钥与刷新授权保存在 MariaDB，后端重启后可继续使用有效登录。
 
 后台令牌通过 `HttpOnly` Cookie 传递，刷新、退出和其他写请求继续校验 CSRF Token。使用 HTTPS 时可设 `FRAMESET_SESSION_COOKIE_SECURE=true`，使认证 Cookie 仅随 HTTPS 传输。
 

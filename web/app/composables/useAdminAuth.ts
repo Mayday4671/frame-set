@@ -24,7 +24,8 @@ export function useAdminAuth() {
     const previousIdentity = identity.value
     if (background && Date.now() - checkedAt.value < 30_000) return
     try {
-      const verified = await request<AdminIdentity>('/api/admin/auth/me', { retry: 0 })
+      // 为代理的两次续期尝试留出时间，同时避免断网时一直占用保活请求。
+      const verified = await request<AdminIdentity>('/api/admin/auth/me', { retry: 0, timeout: 30_000 })
       if (background && identity.value !== previousIdentity) return
       if (identity.value && identity.value.username !== verified.username) cache.invalidate()
       identity.value = verified

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-/** 提供后台导航、面包屑、全局搜索和会话退出入口。 */
+/** 提供后台导航、面包屑、全局搜索及管理员会话保活与退出。 */
 import { useToastManager } from 'reka-ui'
+import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { Aperture, BookOpen, FileText, Images, LayoutDashboard, LogOut, MessageSquareText, PanelLeft, PersonStanding, Shirt, SlidersHorizontal, Sparkles, UploadCloud, UserRound, UsersRound } from '@lucide/vue'
 
 const route = useRoute()
-const { identity, logout } = useAdminAuth()
+const { identity, check, logout } = useAdminAuth()
 const isLogin = computed(() => route.path === '/admin/login')
 const themePreference = useCookie<'light' | 'dark'>('frameset-admin-theme', {
   maxAge: 60 * 60 * 24 * 365,
@@ -66,6 +67,36 @@ watch(isLogin, loginPage => {
 })
 const submitting = ref(false)
 const { add: notify } = useToastManager()
+
+if (import.meta.client) {
+  const router = useRouter()
+  const active = computed(() => !!identity.value && !isLogin.value && !submitting.value)
+  let checking = false
+
+  // 身份请求会触发代理按需续期。网络暂时不可用时保留当前页面，只有明确失效才跳转。
+  async function keepAlive() {
+    if (!active.value || checking) return
+    checking = true
+    try {
+      await check(true)
+    } catch (error) {
+      const path = router.currentRoute.value.path
+      if (adminRequestStatus(error) === 401 && path.startsWith('/admin') && path !== '/admin/login') {
+        void router.replace('/admin/login')
+      }
+    } finally {
+      checking = false
+    }
+  }
+
+  // 隐藏标签页也保持定时检查，浏览器冻结定时器后在页面恢复时补查。
+  const { pause, resume } = useIntervalFn(keepAlive, 5 * 60_000, { immediate: false })
+  watch(active, enabled => enabled ? resume() : pause(), { immediate: true })
+  useEventListener(window, ['online', 'pageshow'], keepAlive)
+  useEventListener(document, 'visibilitychange', () => {
+    if (!document.hidden) void keepAlive()
+  })
+}
 
 /** 退出管理员登录态并跳转至登录页 */
 async function signOut() {
