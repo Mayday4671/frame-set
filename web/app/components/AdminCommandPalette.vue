@@ -94,7 +94,7 @@ async function search() {
           </template>
           <p v-if="loading" class="admin-command-caption" role="status">正在搜索…</p>
           <p v-else-if="failed" class="admin-command-caption" role="alert">案例搜索暂不可用</p>
-          <p v-else-if="deferred === query && !matchingLinks.length && !cases.length" class="admin-command-caption" role="status">没有找到匹配项</p>
+          <p v-else-if="deferred === query && !matchingLinks.length && !cases.length" class="admin-command-caption text-center" role="status">没有找到匹配项</p>
         </div>
       </DialogContent>
     </DialogPortal>

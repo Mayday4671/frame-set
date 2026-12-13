@@ -1018,6 +1018,10 @@
   padding: 16px 20px;
   background: var(--background);
 }
+.studio-fav-body > .empty-state {
+  min-height: 100%;
+  align-content: center;
+}
 .studio-fav-card {
   position: relative;
   display: flex;

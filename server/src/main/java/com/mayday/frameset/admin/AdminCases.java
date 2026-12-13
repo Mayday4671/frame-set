@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -211,8 +212,27 @@ class AdminCases {
                 transition(List.of(created.id()), new Decision("publish", null), publishNewBy);
                 return new SavedCase(created.id(), "PUBLISHED");
             }
+        } else if (externalId.startsWith("x-post:") && !item.promptOnly()) {
+            completePostImages(created.id(), input, item.images());
         }
         return created;
+    }
+
+    /** 持有案例行锁时为重导的 X 帖子补图，不覆盖原图、管理员排序或逐图提示词。 */
+    private void completePostImages(long id, ImportFiles.Batch input, List<ImportManifest.Image> images) {
+        var stored = storedImages(id);
+        if (images.size() <= stored.size()) return;
+
+        // 原图被手工替换过时无法可靠判断缺图，避免把旧版图片再追加回来。
+        var missing = new LinkedHashMap<String, ImportManifest.Image>();
+        for (var image : images) missing.put(image.url(), image);
+        for (var image : stored) {
+            if (image.remoteUrl() == null || missing.remove(image.remoteUrl()) == null) {
+                throw invalid("已有图片与原帖不一致，请核对案例图片后再补图");
+            }
+        }
+        int lastPosition = stored.isEmpty() ? 0 : stored.getLast().position();
+        imports.appendImages(id, input, List.copyOf(missing.values()), lastPosition);
     }
 
     /**
@@ -436,7 +456,7 @@ class AdminCases {
                 @Valid @NotNull ImportManifest.Rights rights,
                 @Valid @NotNull ImportManifest.Prompt prompt,
                 @NotNull @Size(max = 16) List<ImportManifest.@NotNull @Valid Entry> tags,
-                @NotNull @Size(max = 8) List<@NotNull @Valid ImageEdit> images) {}
+                @NotNull List<@NotNull @Valid ImageEdit> images) {}
     /** 单次审核的动作与备注。 */
     record Decision(@NotBlank @Pattern(regexp = REVIEW_ACTION) String action,
                     @Size(max = 1000) String note) {}

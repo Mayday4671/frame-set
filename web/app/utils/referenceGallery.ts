@@ -37,6 +37,12 @@ export function referenceSourceOptions(sources: ReferenceFacets['sources'] = [])
   return [{ value: '_all', label: '全部来源' }, ...sources.map(({ sourceKey, name }) => ({ value: sourceKey, label: name }))]
 }
 
+/** 真人只合并现有的两类写实人像，同组取并集，不把未标注或新增类型自动归为真人。 */
+export function portraitPhotoFilter(typeKeys: string[]) {
+  if (!typeKeys.includes('front') || !typeKeys.includes('styled')) return
+  return { value: 'type:front,type:styled', label: '真人' }
+}
+
 export function referenceCoverImage(library: ReferenceLibrary, images: ReferenceImage[]) {
   return (library === 'pose' ? images.find(image => image.variant === 'mannequin') : undefined) ?? images[0]
 }

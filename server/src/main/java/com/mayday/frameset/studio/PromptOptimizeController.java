@@ -27,7 +27,7 @@ class PromptOptimizeController {
     }
 
     /**
-     * 结合配方参考图、素材说明、画风和草稿，返回可直接用于文生图的中文提示词。
+     * 结合配方参考图、素材说明、画风和草稿生成提示词，按需在同一次优化中附带案例标题。
      */
     @PostMapping("/optimize-prompt")
     ResponseEntity<PromptOptimizeService.OptimizeResult> optimizePrompt(@Valid @RequestBody OptimizePayload payload) {
@@ -40,7 +40,8 @@ class PromptOptimizeController {
                 payload.prompt(),
                 payload.styleLabel(),
                 payload.expressionLabel(),
-                refs
+                refs,
+                payload.includeCaseTitle()
         ));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -54,7 +55,8 @@ class PromptOptimizeController {
             String prompt,
             @Size(max = 80) String styleLabel,
             @Size(max = 80) String expressionLabel,
-            @Size(max = 4) List<@Valid ReferencePayload> references) {}
+            @Size(max = 4) List<@Valid ReferencePayload> references,
+            boolean includeCaseTitle) {}
 
     /** 单张参考图的角色与输入内容。 */
     record ReferencePayload(

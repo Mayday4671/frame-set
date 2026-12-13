@@ -73,17 +73,16 @@ defineExpose({ refreshFirstPage })
 </template>
 
 <style scoped>
-.import-history.admin-list-panel { min-height: 18rem; border: 0; border-radius: 0; box-shadow: none; }
+.import-history.admin-list-panel { min-height: 18rem; }
 .import-history-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: .75rem;
-  padding-block: .35em 1em;
+  padding: .6em var(--admin-list-inset);
 }
 .import-history-header h2 { font-size: 1.16em; font-weight: 600; }
-.import-history :deep(.admin-empty) { flex: 1; align-content: center; }
 .import-history :deep(.import-history-table) { min-width: 48rem; font-variant-numeric: tabular-nums; }
 .import-history .import-batch-id { position: static; background: transparent; text-align: left; color: var(--muted-foreground); font-weight: 400; }
 .import-record-detail { color: var(--muted-foreground); }

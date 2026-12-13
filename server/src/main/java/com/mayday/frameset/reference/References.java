@@ -116,8 +116,15 @@ class References {
      */
     @Transactional(readOnly = true)
     Facets facets(String library, boolean safe) {
-        return new Facets(referenceMapper.findFacetCounts(library, !safe),
-                referenceMapper.findSourceCounts(library, !safe));
+        return new Facets(referenceMapper.findFacetCounts(library, !safe, true),
+                referenceMapper.findSourceCounts(library, !safe, true));
+    }
+
+    /** 后台需要按来源和标签管理未发布素材，前台即使关闭安全模式也仅统计已发布项。 */
+    @Transactional(readOnly = true)
+    Facets adminFacets(String library) {
+        return new Facets(referenceMapper.findFacetCounts(library, true, false),
+                referenceMapper.findSourceCounts(library, true, false));
     }
 
     /**
@@ -392,7 +399,12 @@ class References {
     }
 
     private static List<Facet> facetsOf(ReferenceManifest.Item item) {
-        return item.facets() == null ? List.of() : item.facets();
+        if (item.facets() == null) return List.of();
+        if (!"portrait".equals(item.library())) return item.facets();
+        // 部分人脸清单用图库名表示类型。校验和入库统一使用 type，让新编码自动建项、已有编码复用字典。
+        return item.facets().stream()
+                .map(facet -> "portrait".equals(facet.group()) ? new Facet("type", facet.key(), facet.label()) : facet)
+                .toList();
     }
 
     private static Identity identity(ReferenceManifest.Item item) {

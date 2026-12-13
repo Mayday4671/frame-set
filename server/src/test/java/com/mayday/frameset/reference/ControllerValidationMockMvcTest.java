@@ -65,6 +65,37 @@ class ControllerValidationMockMvcTest {
     }
 
     @Test
+    void adminPosePageAndExportCombineImageAndItemFilters() throws Exception {
+        var mapper = mock(ReferenceMapper.class);
+        var mvc = adminMvc(mapper);
+        var filter = new References.Browse("pose", "", "atlas", "depth", "side", false, false, null,
+                List.of("body:full", "action:sitting"), false);
+        var groups = List.of(new ReferenceMapper.FacetGroup("body", List.of("full")),
+                new ReferenceMapper.FacetGroup("action", List.of("sitting")));
+        for (String path : List.of("/api/admin/references", "/api/admin/references/export")) {
+            mvc.perform(get(path).param("library", "pose").param("source", "atlas")
+                            .param("variant", "depth").param("view", "side").param("facet", "body:full,action:sitting"))
+                    .andExpect(path.endsWith("export") ? status().isNotFound() : status().isOk());
+        }
+        verify(mapper).countBrowse(filter, "", groups);
+        verify(mapper).exportChunk(filter, "", groups, null, Long.MAX_VALUE, 200);
+    }
+
+    @Test
+    void onlyAdminFacetsIncludeDrafts() throws Exception {
+        var mapper = mock(ReferenceMapper.class);
+        adminMvc(mapper).perform(get("/api/admin/references/facets").param("library", "costume"))
+                .andExpect(status().isOk());
+        verify(mapper).findFacetCounts("costume", true, false);
+        verify(mapper).findSourceCounts("costume", true, false);
+        var references = new References(mock(ReferenceItemMapper.class), mock(ReferenceImageMapper.class),
+                mock(ReferenceItemFacetMapper.class), mapper, new ObjectMapper(), mock(MediaStorage.class));
+        references.facets("costume", false);
+        verify(mapper).findFacetCounts("costume", true, true);
+        verify(mapper).findSourceCounts("costume", true, true);
+    }
+
+    @Test
     void adminRejectsFacetsFromOtherLibrariesBeforeQuerying() throws Exception {
         var mapper = mock(ReferenceMapper.class);
         var mvc = adminMvc(mapper);
@@ -72,6 +103,42 @@ class ControllerValidationMockMvcTest {
             mvc.perform(get(path).param("library", "pose").param("facet", "hair-length:long"))
                     .andExpect(status().isBadRequest());
         }
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void portraitImportCreatesAndLinksNewTypesInTheStandardGroup() throws Exception {
+        var mapper = mock(ReferenceMapper.class);
+        when(mapper.lockItemId("portrait", "faces", "p1")).thenReturn(7L);
+        String body = """
+                {"version":1,"items":[{"library":"portrait","externalId":"p1","title":"人脸参考",
+                 "source":{"name":"人像库","key":"faces","url":"https://example.com"},
+                 "facets":[{"group":"portrait","key":"face","label":"人像"},
+                           {"group":"hair-length","key":"short","label":"短发"}],
+                 "images":[{"url":"https://example.com/image.jpg","variant":"reference"}]}]}
+                """;
+        adminMvc(mapper).perform(post("/api/admin/references/import")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        verify(mapper).insertFacetIgnore("portrait", "type", "face", "人像");
+        verify(mapper).insertItemFacet(7L, "portrait", "type", "face");
+        verify(mapper).insertItemFacet(7L, "portrait", "hair-length", "short");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"portrait,type", "pose,action", "costume,style"})
+    void portraitAliasRejectsDuplicateTypesAndUnrelatedLibraries(String library, String group) throws Exception {
+        var mapper = mock(ReferenceMapper.class);
+        String body = """
+                {"version":1,"items":[{"library":"%s","externalId":"p1","title":"测试",
+                 "source":{"name":"示例","key":"test","url":"https://example.com"},
+                 "facets":[{"group":"portrait","key":"face","label":"人像"},
+                           {"group":"%s","key":"face","label":"人像"}],
+                 "images":[{"url":"https://example.com/image.jpg","variant":"reference"}]}]}
+                """.formatted(library, group);
+        adminMvc(mapper).perform(post("/api/admin/references/import")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest());
         verifyNoInteractions(mapper);
     }
 

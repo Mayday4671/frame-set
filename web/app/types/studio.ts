@@ -21,5 +21,6 @@ export interface StudioGeneratedImage extends GeneratedRoleImage {
   prompt: string
   recipeKey?: string
   optimizedPrompt?: string
+  caseTitle?: string
   size?: StudioImageSize
 }

@@ -76,7 +76,7 @@ images/
 - 系统预置 `portrait` 人像摄影、`illustration` 动漫插画、`landscape` 风景、`product` 产品设计、`architecture` 建筑空间、`concept` 概念艺术。
 - `category`、`source.key`、`model.key` 和 `tags[].key` 最多 80 字符，使用小写英数字，分段时用单个连字符。语言用 BCP 47 标记，例如 `zh-CN`、`en`、`ja`。
 - `sourceUrl`、`rights.evidenceUrl` 使用完整 HTTP 或 HTTPS 地址。授权依据需要能核对图片和提示词的展示范围。
-- 每张图填写 `images[].file` 或 `images[].url`，二者选一。每条 1–8 张图，第一张作为封面。`alt` 用简短文字说明画面，最多 180 字符。
+- 每张图填写 `images[].file` 或 `images[].url`，二者选一。每条图文案例至少一张图，按清单顺序全部导入，第一张作为封面。单条案例不限制图片张数，仍须满足文件和请求大小限制。`alt` 用简短文字说明画面，最多 180 字符。
 - 本地图片的 `file` 填带 `.jpg`、`.jpeg` 或 `.png` 后缀的文件名，以英文字母或数字开头，其余可用英数字、点、下划线和连字符。上传的文件名须唯一，并与清单精确匹配。本地图片单张最多 6 MiB，包含附件时建议整批小于 55 MiB。
 - 图片宽高填写实际像素值，长边最多 8192 像素且总像素不超过 2400 万。清单最多 3 MiB、每批最多 40 条。
 - `externalId` 最多 150 字符，`title` 最多 180 字符，提示词原文和中文译文各最多 15,000 字符。`author`、`model`、`chinese` 可为 `null`，`tags` 最多 16 个，无数据时填 `[]`。

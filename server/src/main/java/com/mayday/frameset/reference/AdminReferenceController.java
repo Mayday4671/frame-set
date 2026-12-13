@@ -47,18 +47,25 @@ class AdminReferenceController {
         this.validator = validator;
     }
 
-    /**
-     * 按图库、关键词、发布状态与标签分页查询全部参考素材（含草稿与敏感项）。
-     */
+    /** 后台筛选选项包含仅在草稿中出现的素材来源。 */
+    @GetMapping("/facets")
+    References.Facets facets(@RequestParam @Pattern(regexp = ReferenceManifest.LIBRARY) String library) {
+        return references.adminFacets(library);
+    }
+
+    /** 列表和导出共用来源、标签、图像类型和镜头视角等筛选条件。 */
     @GetMapping
     AdminPage<References.Item> page(
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
+            @RequestParam(defaultValue = "") @Size(max = 80) String source,
+            @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.VARIANT) String variant,
+            @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.VIEW) String view,
             @RequestParam(required = false) Boolean published,
             @RequestParam(name = "facet", required = false) @Size(max = 24) List<@Size(max = 113) String> facets,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "15") @Min(1) @Max(48) int pageSize) {
-        return references.browse(adminBrowse(library, q, published, facets), page, pageSize);
+        return references.browse(adminBrowse(library, q, source, variant, view, published, facets), page, pageSize);
     }
 
     /**
@@ -68,18 +75,22 @@ class AdminReferenceController {
     void export(HttpServletResponse response,
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.LIBRARY) String library,
             @RequestParam(defaultValue = "") @Size(max = 120) String q,
+            @RequestParam(defaultValue = "") @Size(max = 80) String source,
+            @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.VARIANT) String variant,
+            @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.VIEW) String view,
             @RequestParam(required = false) Boolean published,
             @RequestParam(name = "facet", required = false) @Size(max = 24) List<@Size(max = 113) String> facets,
             @RequestParam(required = false) @Size(min = 1, max = 48) List<@NotNull @Min(1) Long> ids) throws IOException {
-        references.writeExport(adminBrowse(library, q, published, facets), ids, () -> {
+        references.writeExport(adminBrowse(library, q, source, variant, view, published, facets), ids, () -> {
             response.setContentType("application/zip");
             response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=references.zip");
             return response.getOutputStream();
         });
     }
 
-    private static References.Browse adminBrowse(String library, String q, Boolean published, List<String> facets) {
-        return new References.Browse(library, q, "", "", "", false, false, published, facets, false);
+    private static References.Browse adminBrowse(String library, String q, String source, String variant, String view,
+                                                Boolean published, List<String> facets) {
+        return new References.Browse(library, q, source, variant, view, false, false, published, facets, false);
     }
 
     /**

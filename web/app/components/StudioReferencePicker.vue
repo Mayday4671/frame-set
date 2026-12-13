@@ -10,8 +10,6 @@ const emit = defineEmits<{ close: []; pick: [item: ReferenceItem, image: Referen
 const libraryInfo = getReferenceLibrary(props.library)
 const search = ref('')
 const term = ref('')
-const source = ref('_all')
-const selectedFacets = ref<Record<string, string>>({})
 const page = ref(1)
 const pageSize = 12
 const preview = shallowRef<{ item: ReferenceItem; image: ReferenceImage }>()
@@ -22,25 +20,17 @@ const previewSize = useImagePreviewSize(() => {
 const libraryQuery = computed(() => ({ library: props.library, safe: props.safe }))
 const { data: facets, status: facetStatus, error: facetError, refresh: refreshFacets } = useLazyFetch<ReferenceFacets>('/api/v1/references/facets',
   { query: libraryQuery, server: false })
-const sourceOptions = computed(() => referenceSourceOptions(facets.value?.sources))
 const visibleGroups = computed(() => referenceFacetGroups[props.library])
-const facetGroups = computed(() => visibleGroups.value.flatMap(group => {
-  const options = (facets.value?.values ?? [])
-    .filter(value => value.groupKey === group.key && (!props.safe || !value.contentSensitive))
-    .map(value => ({ value: `${value.groupKey}:${value.valueKey}`, label: value.label }))
-  return options.length ? [{ ...group, options: [{ value: '_all', label: `全部${group.label}` }, ...options] }] : []
-}))
-const facetQuery = computed(() => Object.values(selectedFacets.value).filter(value => value !== '_all').join(','))
-const hasFilters = computed(() => source.value !== '_all' || Boolean(facetQuery.value))
+const { selected: selectedFacets, groups: facetGroups, query: filterQuery, active: hasFilters, matchesImage } =
+  useReferenceFilters(props.library, facets, () => props.safe)
 const query = computed(() => ({
-  ...libraryQuery.value, q: term.value, source: source.value === '_all' ? undefined : source.value,
-  facet: facetQuery.value || undefined, page: page.value, pageSize,
+  ...libraryQuery.value, ...filterQuery.value, q: term.value, page: page.value, pageSize,
 }))
 const { data, status, error, refresh } = useLazyFetch<AdminPage<ReferenceItem>>('/api/v1/references', { query, server: false })
 const loadingCards = computed(() => status.value === 'idle' || status.value === 'pending')
 const cards = computed(() => (data.value?.items ?? []).flatMap(item => {
   if (props.safe && item.sensitive) return []
-  const image = referenceCoverImage(item.library, item.images)
+  const image = referenceCoverImage(item.library, item.images.filter(matchesImage))
   return image ? [{ item, image }] : []
 }))
 const cardsPerFrame = 4
@@ -68,18 +58,12 @@ watch(() => props.safe, () => {
   clearFilters()
 })
 
-function selectSource(value: string) {
-  source.value = value
-  goToPage(1)
-}
-
 function selectFacet(group: string, value: string) {
   selectedFacets.value = { ...selectedFacets.value, [group]: value }
   goToPage(1)
 }
 
 function clearFilters() {
-  source.value = '_all'
   selectedFacets.value = {}
   goToPage(1)
 }
@@ -129,14 +113,11 @@ function showPreview(item: ReferenceItem, image: ReferenceImage) {
         <p v-if="preview.item.prompt" class="whitespace-pre-wrap leading-relaxed text-muted-foreground">{{ preview.item.prompt }}</p>
       </div>
     </div>
-    <div v-else ref="list-top" class="space-y-4 pt-2 pb-5">
+    <div v-else ref="list-top" class="flex flex-auto flex-col gap-4 pt-2 pb-5">
       <InspiraHaloSearch v-model="search" appearance="toolbar" class="min-w-0 w-full" :label="`搜索${libraryInfo.short}`"
                          :placeholder="`搜索${libraryInfo.short}…`" :maxlength="120" :has-applied-query="Boolean(term)"
                          @submit="applySearch" @clear="applySearch" />
-      <div v-if="sourceOptions.length > 1 || facetGroups.length" class="flex flex-wrap items-center gap-2" role="group" aria-label="图库筛选">
-        <UiSelect v-if="sourceOptions.length > 1" :model-value="source" :options="sourceOptions" label="素材来源"
-                  appearance="filter" size="sm" lazy-options portal-to=".studio-reference-picker" class="w-36 max-w-full sm:w-40"
-                  @update:model-value="selectSource" />
+      <div v-if="facetGroups.length" class="flex flex-wrap items-center gap-2" role="group" aria-label="图库筛选">
         <UiSelect v-for="group in facetGroups" :key="group.key" :model-value="selectedFacets[group.key] ?? '_all'"
                   :options="group.options" :label="group.label" appearance="filter" size="sm" lazy-options
                   portal-to=".studio-reference-picker" class="w-36 max-w-full sm:w-40"
@@ -153,7 +134,7 @@ function showPreview(item: ReferenceItem, image: ReferenceImage) {
         <UiButton type="button" size="sm" variant="ghost" @click="refreshFacets()">重试分类</UiButton>
       </div>
       <p v-if="loadingCards" class="sr-only" role="status">正在加载参考素材…</p>
-      <div :aria-busy="loadingCards">
+      <div :aria-busy="loadingCards" :class="{ 'flex-auto content-center': !loadingCards && (error || !cards.length) }">
         <div v-if="loadingCards" class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4" aria-hidden="true">
           <ShadcnSkeleton v-for="index in 8" :key="index" :animated="false" class="aspect-[4/5] rounded-xl" />
         </div>

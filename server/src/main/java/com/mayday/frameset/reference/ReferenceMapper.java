@@ -25,10 +25,12 @@ interface ReferenceMapper {
                                      @Param("limit") int limit);
 
     List<References.FacetCount> findFacetCounts(@Param("library") String library,
-                                                @Param("includeSensitive") boolean includeSensitive);
+                                                @Param("includeSensitive") boolean includeSensitive,
+                                                @Param("publicOnly") boolean publicOnly);
 
     List<References.SourceCount> findSourceCounts(@Param("library") String library,
-                                                  @Param("includeSensitive") boolean includeSensitive);
+                                                  @Param("includeSensitive") boolean includeSensitive,
+                                                  @Param("publicOnly") boolean publicOnly);
 
     List<References.LibraryCount> findLibraryCounts(@Param("includeSensitive") boolean includeSensitive);
 

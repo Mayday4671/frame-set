@@ -520,8 +520,7 @@ function exportCases(selected?: AdminCaseSummary[]) {
   box-shadow: none;
 }
 
-.case-panel :deep(.admin-empty) { flex: 1; align-content: center; }
-.case-panel :deep(.ui-pagination) { margin-top: var(--case-gap); padding: .95em 0 0; }
+.case-panel :deep(.ui-pagination) { margin-top: var(--case-gap); }
 .case-panel :deep(.ui-table-scroll) {
   border: 1px solid var(--border);
   border-radius: 12px;

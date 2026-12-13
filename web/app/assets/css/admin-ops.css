@@ -40,7 +40,6 @@
 }
 .ops-tabs button[aria-pressed="true"] > span:not([aria-hidden]) { background: color-mix(in srgb, var(--primary) 10%, transparent); }
 .ops-table { border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
-.ops-table > .admin-empty { flex: 1; align-content: center; }
 .ops-table .ui-data-table { min-width: 800px; }
 .ops-table .ui-data-table thead tr { height: var(--admin-thead-height); }
 .ops-table .ui-data-table thead th { z-index: 2; }

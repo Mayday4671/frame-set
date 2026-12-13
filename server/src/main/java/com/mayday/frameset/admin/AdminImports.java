@@ -181,7 +181,11 @@ class AdminImports {
      * 若当前数据库事务回滚，自动清理本次新落盘的文件避免产生孤儿文件。
      */
     void saveImages(long caseId, ImportFiles.Batch input, List<ImportManifest.Image> images) {
-        int position = 0;
+        appendImages(caseId, input, images, 0);
+    }
+
+    /** 从已有图片的末尾接续编号，保留原图片和独立提示词。 */
+    void appendImages(long caseId, ImportFiles.Batch input, List<ImportManifest.Image> images, int position) {
         for (var image : images) {
             var asset = image.file() == null ? null : input.assets().get(image.file());
             var prompt = image.prompt();

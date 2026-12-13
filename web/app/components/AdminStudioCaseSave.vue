@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 后台 AI 角色合成台成图「保存到案例库」弹窗。
- * 默认勾选保存后立即发布，并自动携带优化后的提示词、同步触发 Google 云盘上传队列。
+ * 默认勾选保存后立即发布，按当前成图带入可编辑的案例标题和提示词，保存后触发云盘同步。
  */
 import { Save } from '@lucide/vue'
 import { useObjectUrl } from '@vueuse/core'
@@ -45,7 +45,7 @@ function start() {
   publish.value = true
   target.value = props.entry
   casePrompt.value = props.entry.optimizedPrompt ?? props.entry.prompt
-  title.value = `AI 角色合成 · ${props.entry.createdAt}`
+  title.value = props.entry.caseTitle?.trim() || `AI 角色合成 · ${props.entry.createdAt}`
   setDefaultCategory()
   needsFile.value = false
   imageFile.value = undefined

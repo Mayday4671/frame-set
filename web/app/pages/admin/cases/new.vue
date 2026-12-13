@@ -262,7 +262,7 @@ async function save() {
         </button>
       </template>
       <template #image-actions>
-        <UiButton type="button" variant="outline" size="sm" :disabled="images.length >= 8 || busy" @click="addImage">
+        <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="addImage">
           <Plus aria-hidden="true" /> 添加图片
         </UiButton>
       </template>

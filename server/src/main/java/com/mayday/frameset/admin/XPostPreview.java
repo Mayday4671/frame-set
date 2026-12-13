@@ -80,7 +80,7 @@ class XPostPreview {
     }
 
     /**
-     * 将元数据 JSON 解析为规范化预填结果，仅保留 {@code https://pbs.twimg.com/media/...} 白名单配图（最多 8 张）。
+     * 按帖子原顺序保留全部符合 {@code https://pbs.twimg.com/media/...} 白名单的配图，重复地址只保留首次出现的位置。
      */
     static Preview parse(JsonNode post, String id) {
         String author = post.path("author").path("screen_name").asText();
@@ -100,7 +100,6 @@ class XPostPreview {
                     && image.getRawUserInfo() == null && image.getPort() == -1
                     && image.getRawPath().matches("/media/[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9]+)?")) {
                 images.add(url);
-                if (images.size() == 8) break;
             }
         }
         return new Preview(title, "@" + author, "https://x.com/" + author + "/status/" + id,

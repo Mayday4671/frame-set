@@ -243,16 +243,32 @@ small { font-size: var(--admin-small); }
 .caption { justify-content: space-between; margin-top: .46em; }
 .batches { padding-top: var(--admin-gap); border-top: 1px solid var(--border); justify-content: space-between; flex-wrap: wrap; }
 .batches div { white-space: nowrap; }
+.batches > span { flex: 1; text-align: center; }
 @container workspace (min-width: 1840px) {
   .previews { grid-template-columns: repeat(6, minmax(0,1fr)); }
   .previews > :nth-child(6) { display: grid; }
-  .preview-cover { height: clamp(178px, 19dvh, 305px); }
 }
 @media (max-height: 920px) {
   .workbench { gap: 14px; }
   .overview > section { padding-block: 14px; min-height: 340px; }
   .preview-cover { height: clamp(105px, 16dvh, 155px); }
   .batches { padding-top: 14px; }
+}
+/* 双栏时将剩余高度分给趋势图和案例封面，窄屏堆叠后按内容自然滚动。 */
+@container workspace (width > 930px) {
+  .workbench { display: flex; flex-direction: column; min-height: 100%; }
+  .overview { flex-grow: 1; }
+  .recent { display: flex; flex-direction: column; flex-grow: 1; }
+  .previews { flex-grow: 1; }
+  .previews > .copy { grid-template-rows: 1fr auto auto; }
+  .preview-cover { height: auto; min-height: clamp(100px, 16dvh, 280px); }
+  .batches { padding-top: var(--admin-padding-block); }
+  @media (max-height: 800px) {
+    .workbench { gap: 10px; }
+    .overview > section { padding-block: 10px; min-height: 320px; }
+    .previews { margin-top: .6em; }
+    .preview-cover { min-height: 96px; }
+  }
 }
 @container workspace (max-width: 1180px) {
   .previews { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -265,7 +281,7 @@ small { font-size: var(--admin-small); }
   .previews { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .previews > :nth-child(4) { display: none; }
   .batches { display: grid; grid-template-columns: 1fr auto; }
-  .batches div { grid-column: span 2; }
+  .batches div, .batches > span { grid-column: span 2; }
   .batches .more { grid-area: 1/2; }
 }
 @container workspace (max-width: 640px) {

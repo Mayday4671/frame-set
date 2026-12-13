@@ -4,9 +4,9 @@ import { Copy, ExternalLink, Pencil } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceItem } from '~/types/reference'
 
-const props = defineProps<{ item: ReferenceItem }>()
+const props = defineProps<{ item: ReferenceItem; initialImage?: number }>()
 const emit = defineEmits<{ edit: [ReferenceItem, number]; close: [] }>()
-const activeImage = ref(0)
+const activeImage = ref(props.initialImage ?? 0)
 const { add: notify } = useToastManager()
 const groups = computed(() => referenceFacetGroups[props.item.library].map(group => ({
   label: group.label,

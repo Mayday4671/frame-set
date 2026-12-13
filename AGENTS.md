@@ -73,7 +73,7 @@
 - **管理后台布局**：模块定位由侧栏与顶栏面包屑表达，内容区不重复大标题；详情、新增、编辑优先采用居中弹窗并保留列表筛选与分页上下文，长内容在弹窗内部滚动；列表画廊自适应 1080p / 1440p 视口，不写死卡片数量。
 - **错误与状态反馈**：操作提示统一走 Reka UI Toast（`useToastManager()`），避免在紧凑表单内插入大块行内报错撑出滚动条。
 - **鉴权与缓存**：后台写操作统一复用 `useAdminAuth().mutate`（自动处理 CSRF）；写入后注意刷新受影响的 `useAdminRead` 缓存与 `admin-shell-counts`。
-- **共享组件回归**：改动共享组件（如 `CharacterStudio.vue`、`StudioReferencePicker.vue`）时，须同时确认前台 `/references/studio` 与后台 `/admin/studio` 均无回归。
+- **共享组件验证**：只检查本次改动影响的入口和行为。若仅修改后台专用逻辑，只验证后台对应功能。若改动同时影响前后台，在两个入口分别验证该行为即可。
 
 ---
 
@@ -93,22 +93,27 @@
 
 ---
 
-## 六、提交前必检清单（每次改完功能执行）
+## 六、按改动范围验证
 
-在 Windows PowerShell 5.1 下执行（注意用 `;` 而非 `&&`）：
+**只验证本次修改或新增的功能。** 选择能覆盖预期行为的最小范围，验证通过即结束。提交或推送代码不扩大验证范围。
+
+- **后端**：优先指定相关测试方法，必要时运行对应测试类。没有现成用例时，针对本次改动补充用例或做最小复现。
+- **前端**：只检查受影响的页面、交互和状态。样式调整只核对相关布局和尺寸。
+- **纯文档**：只核对修改内容、格式和相关引用，不运行应用测试或构建。
+- **全量检查**：仅在用户明确要求时执行全量测试、全项目类型检查或完整构建。若局部验证仍有未覆盖的风险，说明具体影响，不自行扩大范围。
+
+在项目根目录使用 Windows PowerShell 5.1 指定测试方法，例如：
 
 ```powershell
-# 1. 后端编译与单元测试（全量通过）
-Set-Location server; .\mvnw.cmd -B -ntp test
-
-# 2. 前端类型检查与构建（确认未与 nuxt dev 并发冲突）
-Set-Location web; pnpm.cmd typecheck
-Set-Location web; pnpm.cmd build
+Push-Location server
+try {
+  .\mvnw.cmd -B -ntp "-Dtest=PromptOptimizeServiceTest#returnsCaseTitleAndStandalonePromptFromOneVisionRequest" test
+} finally {
+  Pop-Location
+}
 ```
 
-> 若当前终端未将 `pnpm.cmd` 加入 PATH，可使用 `.\node_modules\.bin\nuxt.cmd typecheck` / `build`。
-
-### 提交前人工/自检项
+### 提交前自检（仅核对本次改动涉及的项目）
 - [ ] 新增/修改的代码文件均为纯 `LF`（无混用 CRLF/LF）、无 Tab、无行尾空格、末尾有换行
 - [ ] 新增 Java 类/接口均有类级中文 Javadoc，无通配符 `import ...*;`，无英文业务注释
 - [ ] 新增 Vue/TS 核心文件均有顶部中文职责注释，无英文业务注释，无遗留 `console.log`

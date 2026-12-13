@@ -91,7 +91,7 @@
 }
 
 .admin-editor-preview-caption { margin-right: auto; color: var(--muted-foreground); }
-.admin-case-info .image-picker { --image-picker-size: clamp(44px, 3.5vw, 64px); margin-block: 0 1.1em; }
+.admin-case-info .image-picker { margin-block: 0 1.1em; }
 .admin-case-summary { font-size: var(--admin-small); font-variant-numeric: tabular-nums; }
 .admin-case-info { min-width: 0; overflow-wrap: anywhere; container: case-info / inline-size; }
 .admin-case-read { display: contents; }
@@ -172,8 +172,6 @@
 .admin-case-upload:hover { background: var(--selected); border-color: var(--primary); }
 .admin-case-upload:focus-visible { outline-offset: -3px; }
 
-.admin-case-image-tabbar,
-.admin-case-image-tabs,
 .admin-case-editor-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -181,11 +179,8 @@
   gap: .68em;
 }
 
-.admin-case-image-tabbar { margin-bottom: 1.25em; justify-content: flex-start; }
-.admin-case-image-tabbar .admin-case-image-tab {
-  width: clamp(56px, 4vw, 92px);
-  aspect-ratio: 4 / 3;
-}
+.admin-case-image-tabbar { display: flex; align-items: center; gap: .68em; margin-bottom: 1.25em; }
+.admin-case-image-tabbar .admin-case-image-tabs { flex: 1; justify-content: flex-start; }
 
 .admin-case-image-tab img { width: 100%; height: 100%; object-fit: cover; }
 .admin-case-editor-form .admin-case-editor-header {

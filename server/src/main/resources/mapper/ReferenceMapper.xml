@@ -103,7 +103,8 @@
         FROM tbl_ref_facet f
         LEFT JOIN tbl_ref_item_facet t ON t.facet_id = f.id
         LEFT JOIN tbl_ref_item r
-            ON r.id = t.item_id AND r.published AND (#{includeSensitive} OR NOT r.content_sensitive)
+            ON r.id = t.item_id AND (#{includeSensitive} OR NOT r.content_sensitive)
+            <if test="publicOnly">AND r.published</if>
         WHERE f.library = #{library}
             AND f.enabled
             AND f.group_key &lt;&gt; 'source'
@@ -116,7 +117,8 @@
         WITH live_sources AS (
             SELECT r.source_key, MAX(r.source_name) AS name, COUNT(*) AS item_count
             FROM tbl_ref_item r
-            WHERE r.library = #{library} AND r.published = TRUE AND (#{includeSensitive} OR NOT r.content_sensitive)
+            WHERE r.library = #{library} AND (#{includeSensitive} OR NOT r.content_sensitive)
+                <if test="publicOnly">AND r.published</if>
             GROUP BY r.source_key
         )
         SELECT f.value_key AS source_key, f.label AS name, COALESCE(s.item_count, 0) AS item_count, f.sort_order
@@ -129,6 +131,7 @@
         WHERE NOT EXISTS (
             SELECT 1 FROM tbl_ref_facet f
             WHERE f.library = #{library} AND f.group_key = 'source' AND f.value_key = s.source_key
+                <if test="!publicOnly">AND f.enabled</if>
         )
         ORDER BY sort_order, name
     </select>

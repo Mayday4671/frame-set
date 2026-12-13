@@ -58,6 +58,8 @@ const hasFilters = computed(() => Boolean(term.value || filters.value.length || 
   || view.value !== '_all' || popular.value || source.value !== '_all'))
 const sourceOptions = computed(() => referenceSourceOptions(facets.value?.sources))
 const primaryOptions = computed(() => primaryGroups.flatMap(group => optionsFor(group)))
+const photoFilter = computed(() => library === 'portrait' && portraitPhotoFilter(optionsFor('type')
+  .filter(option => !safe.value || !option.contentSensitive).map(option => option.valueKey)))
 const activePrimary = computed(() => filters.value.some(value => primaryGroups.some(group => value.startsWith(group + ':'))))
 const styleOptions = computed(() => optionsFor('style'))
 const actionOptions = computed(() => selectOptions(optionsFor('action'), '全部动作分类'))
@@ -233,6 +235,11 @@ async function loadMore() {
         <div class="reference-chips reference-primary-filters" role="group" aria-label="主分类">
           <UiButton type="button" size="sm" variant="ghost" class="reference-filter-choice" :aria-pressed="!activePrimary"
                     @click="setFacet(primaryGroups, '_all')">{{ allLabel }}</UiButton>
+          <UiButton v-if="photoFilter" type="button" size="sm" variant="ghost" class="reference-filter-choice"
+                    :aria-pressed="selected('type') === photoFilter.value"
+                    @click="setFacet(['type'], selected('type') === photoFilter.value ? '_all' : photoFilter.value)">
+            {{ photoFilter.label }}
+          </UiButton>
           <UiButton v-for="option in primaryOptions" :key="option.groupKey + ':' + option.valueKey" type="button" size="sm"
                     variant="ghost" class="reference-filter-choice" :disabled="safe && option.contentSensitive"
                     :aria-pressed="selected(option.groupKey) === option.groupKey + ':' + option.valueKey" @click="togglePrimary(option)">

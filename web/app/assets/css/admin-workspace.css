@@ -26,8 +26,8 @@
   --admin-rail: 216px;
   --admin-top: 60px;
   --admin-gutter: 30px;
-  --admin-padding-top: 12px;
-  --admin-padding-bottom: 22px;
+  --admin-padding-block: 12px;
+  --admin-list-inset: clamp(12px, 1.15 * var(--admin-label), 20px);
   --admin-base: 14px;
   --admin-label: 13px;
   --admin-small: 12px;
@@ -35,7 +35,7 @@
   --admin-control-height: 36px;
   --admin-row-height: calc(var(--admin-control-height) + 6px);
   --admin-thead-height: var(--admin-control-height);
-  --admin-body-height: calc(100dvh - var(--admin-top) - var(--admin-padding-top) - var(--admin-padding-bottom));
+  --admin-body-height: calc(100dvh - var(--admin-top) - 2 * var(--admin-padding-block));
   --admin-nav-size: clamp(35px, 4.35dvh, 54px);
 }
 
@@ -68,7 +68,6 @@
     --admin-rail: 248px;
     --admin-top: 68px;
     --admin-gutter: 40px;
-    --admin-padding-bottom: 28px;
     --admin-base: 15px;
     --admin-label: 14px;
     --admin-small: 13px;
@@ -81,7 +80,6 @@
     --admin-rail: 280px;
     --admin-top: 80px;
     --admin-gutter: 56px;
-    --admin-padding-bottom: 36px;
     --admin-base: 17px;
     --admin-label: 16px;
     --admin-small: 15px;
@@ -93,8 +91,7 @@
   :root[data-admin-theme] {
     --admin-rail: 192px;
     --admin-gutter: 20px;
-    --admin-padding-top: 8px;
-    --admin-padding-bottom: 16px;
+    --admin-padding-block: 8px;
     --admin-gap: 15px;
   }
 }
@@ -205,7 +202,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--admin-padding-top) var(--admin-gutter) var(--admin-padding-bottom);
+  padding: var(--admin-padding-block) var(--admin-gutter);
   container: workspace / inline-size;
 }
 .admin-content:focus { outline: none; }
@@ -370,7 +367,7 @@
 }
 .admin-media-card[data-selected=true], [data-selected=true] > .admin-media-card { background: var(--selected); }
 /* 缩略图的常驻轮廓画在图片上层，切换选中项时不改变尺寸和滚动位置。 */
-:root[data-admin-theme] :is(.media-thumbnail, .image-picker > button, .studio-history-thumb)::after {
+:root[data-admin-theme] :is(.media-thumbnail, .image-picker .thumbnail-page > button, .studio-history-thumb)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -396,7 +393,7 @@
 .admin-table-page > .admin-list-panel { flex: 1 1 auto; min-height: 160px; }
 .admin-table-page > :not(.admin-list-panel) { flex-shrink: 0; }
 .admin-workspace .ui-data-table { border-collapse: separate; border-spacing: 0; font-size: var(--admin-label); }
-.admin-workspace .ui-data-table :is(th, td) { min-width: 0; padding: .3em 1.15em; border-bottom: 1px solid var(--border); }
+.admin-workspace .ui-data-table :is(th, td) { min-width: 0; padding: .3em var(--admin-list-inset); border-bottom: 1px solid var(--border); }
 .admin-workspace .ui-data-table.table-fill { height: 100%; }
 .admin-workspace .ui-data-table.table-fill thead { height: var(--admin-thead-height); }
 .admin-workspace .ui-data-table th { position: sticky; top: 0; z-index: 1; background: var(--muted); color: var(--muted-foreground); font-size: var(--admin-small); font-weight: 500; height: var(--admin-thead-height); }
@@ -411,15 +408,19 @@
 
 :root[data-admin-theme] .ui-pagination { --pagination-height: calc(2.4 * var(--admin-label)); }
 .admin-workspace .ui-pagination {
+  --pagination-offset: 0px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   flex-wrap: wrap;
   gap: 8px 12px;
   min-height: calc(var(--admin-control-height) + var(--admin-gap));
-  padding: 8px 16px;
+  padding: calc(8px + var(--pagination-offset)) var(--admin-list-inset) calc(8px - var(--pagination-offset));
   border-top: 1px solid var(--border);
-  background: var(--card);
+}
+/* 无外框的分页与窗口底边之间还有页面留白，平分这段距离，保持列表可用高度不变。 */
+.admin-workspace :is(.case-panel, .reference-gallery-panel, .import-flow.previewing) > .ui-pagination {
+  --pagination-offset: calc(var(--admin-padding-block) / 2);
 }
 .admin-workspace .ui-pagination p { font-size: var(--admin-label); }
 .admin-workspace .ui-pagination-controls { margin-inline-start: auto; }

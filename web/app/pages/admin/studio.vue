@@ -16,9 +16,6 @@ onMounted(sync)
 </template>
 
 <style scoped>
-:global(.admin-content:has(.studio-workspace-admin)) {
-  padding-block-end: var(--admin-padding-top);
-}
 .studio-workspace-admin {
   --studio-gap: clamp(6px, 2.5dvh - 11px, 20px);
   --studio-slot-height: clamp(6rem, 33dvh - 8.5rem, 18rem);
@@ -28,7 +25,7 @@ onMounted(sync)
   height: 100%;
 }
 .studio-workspace-admin :deep(.studio-shell) {
-  --studio-layout-height: max(34rem, 100dvh - var(--admin-top) - 2 * var(--admin-padding-top));
+  --studio-layout-height: max(34rem, var(--admin-body-height));
   --studio-preview-height: calc(var(--studio-layout-height) - 50px - var(--studio-stage-border));
   --studio-preview-min: clamp(26rem, 23vw, 30rem);
   --studio-image-inset: 10px;

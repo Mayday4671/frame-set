@@ -468,7 +468,22 @@
     animation: gallery-loading-wave 1.25s linear infinite;
   }
   .gallery-loading > :last-child { display: none; }
-  .gallery-results { position: relative; isolation: isolate; }
+  .gallery-results { position: relative; isolation: isolate; container: gallery-overview / inline-size; }
+  /* 总览按侧栏以外的可用宽度分列，瀑布流定位与首屏排版共用同一列数。 */
+  .gallery-results .gallery-stream {
+    --gallery-columns: 2;
+    --gallery-gap: 10px;
+    @container gallery-overview (min-width: 620px) { --gallery-columns: 3; --gallery-gap: 14px; }
+    @container gallery-overview (min-width: 840px) { --gallery-columns: 4; }
+    @container gallery-overview (min-width: 1060px) { --gallery-columns: 5; }
+    @container gallery-overview (min-width: 1280px) { --gallery-columns: 6; }
+    @container gallery-overview (min-width: 1500px) { --gallery-columns: 7; }
+    @container gallery-overview (min-width: 1720px) { --gallery-columns: 8; }
+    @container gallery-overview (min-width: 1940px) { --gallery-columns: 9; }
+    @container gallery-overview (min-width: 2160px) { --gallery-columns: 10; }
+    @container gallery-overview (min-width: 2380px) { --gallery-columns: 11; }
+    @container gallery-overview (min-width: 2600px) { --gallery-columns: 12; }
+  }
   .gallery-result-enter-active, .gallery-result-leave-active { transition: opacity .18s ease-out; }
   .gallery-result-enter-from { opacity: .18; }
   .gallery-result-leave-active { position: absolute; inset: 0 0 auto; z-index: 1; pointer-events: none; }
@@ -545,7 +560,6 @@
     border: 0;
     padding: 4px 0 12px;
   }
-  .wide-dialog .image-picker { --image-picker-size: 48px; }
   .wide-dialog .detail-panel > * { flex-shrink: 0; }
   .wide-dialog .case-prompt { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; }
   .wide-dialog .case-prompt > :not(.prompt-text-frame) { flex: none; }
@@ -585,14 +599,7 @@
   }
   .detail-art a { display: block; width: min(100%, calc(var(--detail-image-height) * var(--detail-image-ratio))); }
   .detail-art img { width: 100%; height: auto; aspect-ratio: var(--detail-image-ratio); object-fit: contain; border-radius: 6px; }
-  .image-picker {
-    --image-picker-size: 56px;
-    display: grid;
-    grid-template-columns: repeat(var(--image-picker-count), minmax(0, 1fr));
-    width: min(100%, calc(var(--image-picker-count) * (var(--image-picker-size) + 8px) - 8px));
-    gap: 8px;
-    margin-top: 8px;
-  }
+  .image-picker { margin-top: 8px; }
   .image-picker img { width: 100%; height: 100%; object-fit: cover; border-radius: 3px; }
   .image-picker-check {
     position: absolute;
@@ -754,7 +761,7 @@
   .admin-card-header h2 { display: flex; align-items: center; gap: 8px; }
   .admin-card-header h2 svg { color: var(--primary); flex-shrink: 0; }
   .admin-card-footer { display: flex; justify-content: flex-start; padding: 11px 16px; border-top: 1px solid var(--border); }
-  .admin-empty { display: grid; justify-items: center; gap: 9px; padding: 22px 14px; text-align: center; }
+  .admin-empty { display: grid; flex: 1; align-content: center; justify-items: center; gap: 9px; padding: 22px 14px; text-align: center; }
   .admin-empty-icon { width: 42px; height: 42px; }
   .admin-records li + li { border-top: 1px solid var(--border); }
   .admin-record { display: flex; align-items: center; gap: 11px; min-height: 57px; padding: 9px 16px; }
@@ -791,7 +798,7 @@
   .admin-case-list { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
   .admin-case-list > :is(header, footer) { flex-shrink: 0; }
   .admin-case-list > .ui-table-scroll { min-height: 0; flex: 1; overflow: auto; }
-  .admin-case-list > .admin-empty { min-height: 0; flex: 1; align-content: center; overflow: auto; }
+  .admin-case-list > .admin-empty { min-height: 0; overflow: auto; }
   .admin-case-list .ui-data-table { border-collapse: separate; border-spacing: 0; }
   .admin-case-list-full .ui-data-table { height: 100%; }
   .admin-case-list .ui-data-table thead tr { height: 35px; }
@@ -991,7 +998,6 @@
     .demo-badge { inset: 8px auto auto 8px; }
     .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .detail-art { --detail-image-height: 36svh; padding: 8px; }
-    .image-picker { --image-picker-size: 44px; }
     .detail-panel { padding: 14px; }
     .detail-title { font-size: 21px; }
     .prompt-controls { margin-top: 13px; }

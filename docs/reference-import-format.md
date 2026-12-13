@@ -45,6 +45,8 @@
 | `costume` | `style`（写实、动漫）、`category`（季节和场景分类）、`garment`（单品）、`color`（颜色） |
 | `portrait` | `type`（正脸参考、造型氛围）、`hair-length`（发长）、`hairstyle`（发型） |
 
+人像清单也兼容 `group: "portrait"`，导入时统一归入 `type`。例如 `{"group":"portrait","key":"face","label":"人像"}` 会自动创建编码为 `face` 的「人像」类型，已有同编码类型时复用原项并保留管理员维护的名称。导出时使用标准组名 `type`。
+
 ## 导入方式
 
 登录后台，展开「参考图库」，进入任意子图库后点击「导入 JSON」。点击上传区域选择文件，或将一个 JSON 文件拖入该区域。后台页面接受最大 24 MiB 的文件，素材按文件中的 `library` 字段归入对应图库。也可调用带管理员会话和 CSRF 校验的 `POST /api/admin/references/import`，请求类型为 `application/json`。

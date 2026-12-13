@@ -150,7 +150,7 @@ class PromptOptimizeServiceTest {
 
         HttpResponse<String> goodText = mock(HttpResponse.class);
         when(goodText.statusCode()).thenReturn(200);
-        when(goodText.body()).thenReturn("{\"choices\":[{\"message\":{\"content\":\"纯文本降级优化结果\"}}]}");
+        when(goodText.body()).thenReturn("{\"choices\":[{\"message\":{\"content\":\"案例标题：暮色中的剪影\\n纯文本降级优化结果\"}}]}");
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(badVision)
@@ -159,7 +159,7 @@ class PromptOptimizeServiceTest {
         var service = new PromptOptimizeService(settings, objectMapper, httpClient);
         var result = service.optimize(new PromptOptimizeService.OptimizeRequest(
                 "原始草稿", "写实人像", "自然重绘",
-                List.of(new PromptOptimizeService.ReferenceInput("pose", "单膝跪", PNG, "左膝着地"))
+                List.of(new PromptOptimizeService.ReferenceInput("pose", "单膝跪", PNG, "左膝着地")), true
         ));
 
         var requests = ArgumentCaptor.forClass(HttpRequest.class);
@@ -169,6 +169,8 @@ class PromptOptimizeServiceTest {
         assertThat(text.asText()).contains("左膝着地", "仅有文字信息").doesNotContain("附有图片");
         assertThat(result.usedVision()).isFalse();
         assertThat(result.optimizedPrompt()).isEqualTo("纯文本降级优化结果");
+        assertThat(result.caseTitle()).isEqualTo("暮色中的剪影");
+        assertThat(readBody(requests.getAllValues().get(1)).at("/messages/0/content").asText()).contains("案例标题");
     }
 
     @Test
@@ -200,6 +202,7 @@ class PromptOptimizeServiceTest {
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         assertThat(result.usedVision()).isFalse();
         assertThat(result.optimizedPrompt()).isEqualTo("视觉空响应后降级文本优化结果");
+        assertThat(result.caseTitle()).isNull();
     }
 
     @Test
@@ -239,6 +242,39 @@ class PromptOptimizeServiceTest {
                     assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
                     assertThat(error.getReason()).contains("仍引用图片");
                 });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void returnsCaseTitleAndStandalonePromptFromOneVisionRequest() throws Exception {
+        var settings = mock(SystemSettings.class);
+        when(settings.promptOptimizeConfig()).thenReturn(
+                new SystemSettings.PromptOptimizeConfig(true, "openai", "openai_chat", "https://1.1.1.1/v1", "vision-model", "sk-test"));
+        var client = mock(HttpClient.class);
+        HttpResponse<String> upstream = mock(HttpResponse.class);
+        when(upstream.statusCode()).thenReturn(200);
+        String content = "案例标题：晨光里的红裙肖像\r\n\r\n提示词：窗边的红裙人物。\n晨光洒落。";
+        when(upstream.body()).thenReturn("{\"choices\":[{\"message\":{\"content\":" + objectMapper.writeValueAsString(content) + "}}]}");
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(upstream);
+        var service = new PromptOptimizeService(settings, objectMapper, client);
+        var result = service.optimize(new PromptOptimizeService.OptimizeRequest("窗边", "摄影", "自然",
+                List.of(new PromptOptimizeService.ReferenceInput("portrait", "人物", PNG, null)), true));
+        verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        assertThat(result.usedVision()).isTrue();
+        assertThat(result.caseTitle()).isEqualTo("晨光里的红裙肖像");
+        assertThat(result.optimizedPrompt()).isEqualTo("窗边的红裙人物。\n晨光洒落。");
+    }
+
+    @Test
+    void missingOrInvalidTitleNeverReplacesPromptBody() {
+        assertThat(PromptOptimizationFormat.instructions(false)).doesNotContain("案例标题");
+        for (String prefix : List.of("", "案例标题：\n", "标题: 参考图 1\n", "案例标题：" + "长".repeat(181) + "\n")) {
+            var result = PromptOptimizationFormat.parse(prefix + "第一段\n第二段", true, "openai", "test", false);
+            assertThat(result.caseTitle()).isNull();
+            assertThat(result.optimizedPrompt()).isEqualTo("第一段\n第二段");
+        }
+        assertThatThrownBy(() -> PromptOptimizationFormat.parse("案例标题：仅有标题", true, "openai", "test", false))
+                .isInstanceOf(ResponseStatusException.class);
     }
 
     private JsonNode readBody(HttpRequest request) throws Exception {

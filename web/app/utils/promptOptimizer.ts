@@ -11,6 +11,7 @@ export interface PromptOptimizeReference {
 
 export interface PromptOptimizeResponse {
   optimizedPrompt: string
+  caseTitle?: string | null
   provider: string
   model: string
   usedVision: boolean
@@ -55,6 +56,7 @@ async function compressReferenceToDataUrl(url: string, signal: AbortSignal): Pro
  */
 export async function optimizeStudioPrompt(params: {
   prompt: string
+  includeCaseTitle?: boolean
   styleLabel: string
   expressionLabel: string
   references: PromptOptimizeReference[]
@@ -75,6 +77,7 @@ export async function optimizeStudioPrompt(params: {
     retry: 0,
     body: {
       prompt: params.prompt,
+      includeCaseTitle: params.includeCaseTitle,
       styleLabel: params.styleLabel,
       expressionLabel: params.expressionLabel,
       references: preparedRefs,

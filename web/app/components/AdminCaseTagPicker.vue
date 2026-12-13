@@ -42,7 +42,7 @@ function select(values: unknown) {
         <span class="truncate">{{ tag.name }}</span>
       </ShadcnToggleGroupItem>
     </ShadcnToggleGroup>
-    <p v-else class="px-2 py-2 text-xs text-muted-foreground">没有匹配的标签</p>
+    <p v-else class="px-2 py-2 text-center text-xs text-muted-foreground">没有匹配的标签</p>
     <p v-if="selected.length >= 16" class="px-2 text-xs text-muted-foreground">最多选择 16 个标签</p>
   </div>
 </template>

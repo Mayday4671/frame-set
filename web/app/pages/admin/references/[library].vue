@@ -3,7 +3,7 @@
 import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
-import type { ReferenceDictionaryOption, ReferenceImportResult, ReferenceInput, ReferenceItem, ReferenceLibrary } from '~/types/reference'
+import type { ReferenceFacets, ReferenceImportResult, ReferenceInput, ReferenceItem, ReferenceLibrary } from '~/types/reference'
 
 definePageMeta({
   layout: 'admin',
@@ -16,15 +16,11 @@ const libraryName = getReferenceLibrary(library).navLabel
 useSeoMeta({ title: libraryName, robots: 'noindex' })
 const endpoint = '/api/admin/references'
 const publication = ref('_all')
-const facetKey = { pose: 'action', costume: 'style', portrait: 'hair-length' } as const
-const group = referenceFacetGroups[library].find(option => option.key === facetKey[library])!
-const facet = ref('_all')
-const { data: dictionary, error: dictionaryError, refresh: retryDictionary } =
-  useAdminRead<ReferenceDictionaryOption[]>(endpoint + '/dictionary/' + library + '/' + group.key)
-const facetOptions = computed(() => [
-  { value: '_all', label: '全部' + group.label },
-  ...(dictionary.value ?? []).map(item => ({ value: item.key, label: item.name })),
-])
+const { data: facets, error: facetError, refresh: refreshFacets } = useAdminRead<ReferenceFacets>(endpoint + '/facets', { library })
+const { selected: filterValues, groups: filterGroups, query: filterQuery, active, matchesImage } = useReferenceFilters(library, facets)
+function coverIndex(item: ReferenceItem) {
+  return Math.max(0, item.images.findIndex(matchesImage))
+}
 const search = ref('')
 const q = ref('')
 const page = ref(1)
@@ -37,10 +33,9 @@ const pageSize = computed(() => gallery.value ? manualGallerySize.value ?? fitte
 const detail = shallowRef<ReferenceItem>()
 const galleryList = useTemplateRef<HTMLElement>('gallery-list')
 const autoPageSize = ref(true)
-const hasFilters = computed(() => !!(search.value || q.value || publication.value !== '_all' || facet.value !== '_all'))
+const hasFilters = computed(() => !!(search.value || q.value || publication.value !== '_all' || active.value))
 const filters = computed(() => ({
-  q: q.value, library,
-  facet: facet.value === '_all' ? undefined : group.key + ':' + facet.value,
+  q: q.value, library, ...filterQuery.value,
   published: publication.value === '_all' ? undefined : publication.value,
 }))
 const { data, status, error: readError, refresh } = useAdminRead<AdminPage<ReferenceItem>>(endpoint, () => ({ ...filters.value, page, pageSize }))
@@ -84,7 +79,7 @@ function clearFilters() {
   search.value = ''
   q.value = ''
   publication.value = '_all'
-  facet.value = '_all'
+  filterValues.value = {}
   page.value = 1
 }
 
@@ -107,7 +102,7 @@ function confirmDelete(items: ReferenceItem[]) {
 
 /** 刷新参考素材列表，并在页码超出范围时对齐服务端返回的页码 */
 async function refreshList() {
-  await refresh()
+  await Promise.all([refresh(), refreshFacets()])
   if (data.value && data.value.page !== page.value) page.value = data.value.page
 }
 
@@ -129,7 +124,7 @@ function create() {
 }
 
 /** 深拷贝待编辑参考素材并打开编辑弹窗 */
-function edit(item: ReferenceItem, index = 0) {
+function edit(item: ReferenceItem, index = coverIndex(item)) {
   detail.value = undefined
   editingId.value = item.id
   editingImage.value = index
@@ -245,16 +240,18 @@ async function ingest() {
   <div class="admin-page-stack admin-table-page">
     <h1 class="sr-only">{{ libraryName }}</h1>
     <div class="admin-filterbar reference-filters">
-      <div class="reference-filter-controls flex min-w-0 flex-wrap items-center gap-3">
+      <div class="reference-filter-controls">
         <InspiraHaloSearch v-model="search" appearance="toolbar" class="admin-search-field" label="搜索参考素材"
                            :maxlength="120" placeholder="搜索标题、来源或编号" :has-applied-query="!!q"
                            @submit="q = search.trim()" @clear="q = ''" />
         <UiSelect v-model="publication" label="发布状态筛选" size="sm" class="min-w-32"
                   :options="[{ value: '_all', label: '全部发布状态' }, { value: 'true', label: '已发布' }, { value: 'false', label: '未发布' }]" />
-        <UiButton v-if="dictionaryError" type="button" size="sm" variant="outline" @click="retryDictionary()">
-          重新加载{{ group.label }}筛选
-        </UiButton>
-        <UiSelect v-else v-model="facet" :label="group.label + '筛选'" :options="facetOptions" size="sm" class="w-32" lazy-options />
+        <UiButton v-if="facetError" type="button" size="sm" variant="outline" @click="refreshFacets()">重新加载筛选</UiButton>
+        <div v-else-if="filterGroups.length" class="reference-facets" role="group" aria-label="图库筛选">
+          <UiSelect v-for="group in filterGroups" :key="group.key" :model-value="filterValues[group.key] ?? '_all'"
+                    :label="group.label + '筛选'" :options="group.options" size="sm" class="w-full" lazy-options
+                    @update:model-value="filterValues[group.key] = $event" />
+        </div>
         <UiButton type="button" variant="outline" size="sm" :disabled="!hasFilters" @click="clearFilters">
           <RotateCcw aria-hidden="true" /> 清空筛选
         </UiButton>
@@ -307,9 +304,9 @@ async function ingest() {
             <div class="reference-cover" :data-library="library" :data-source="item.source.key">
               <button type="button" class="block size-full" :aria-label="'查看 ' + item.title" @click="detail = item">
                 <!-- 姿势图需要保留头脚，用同一缩略图延伸底色，前景保持清晰。 -->
-                <ReferencePicture v-if="library === 'pose'" :image="item.images[0]" thumbnail alt="" aria-hidden="true"
+                <ReferencePicture v-if="library === 'pose'" :image="item.images[coverIndex(item)]" thumbnail alt="" aria-hidden="true"
                                   loading="lazy" class="pointer-events-none absolute inset-0 size-full scale-125 object-cover blur-xl" />
-                <ReferencePicture :image="item.images[0]" thumbnail :alt="item.images[0]?.alt || item.title"
+                <ReferencePicture :image="item.images[coverIndex(item)]" thumbnail :alt="item.images[coverIndex(item)]?.alt || item.title"
                                   :loading="index < fittedGallerySize ? 'eager' : 'lazy'" class="reference-thumbnail relative size-full">
                   暂无图片
                 </ReferencePicture>
@@ -357,7 +354,7 @@ async function ingest() {
             </ShadcnTableCell>
             <ShadcnTableCell>
               <button type="button" class="flex max-w-[24rem] items-center gap-2 text-left hover:text-primary" :disabled="listBusy" @click="detail = item">
-                <ReferencePicture :image="item.images[0]" thumbnail alt=""
+                <ReferencePicture :image="item.images[coverIndex(item)]" thumbnail alt=""
                                   class="size-9 shrink-0 rounded-md bg-muted object-cover" loading="lazy" />
                 <span class="min-w-0"><strong class="block truncate">{{ item.title }}</strong><small class="text-muted-foreground">{{ item.externalId }}</small></span>
               </button>
@@ -387,7 +384,7 @@ async function ingest() {
                       @page-size="autoPageSize = false; tableSize = $event" @auto-size="autoPageSize = true; tableSize = $event" />
       </template>
     </UiCard>
-    <AdminReferenceDetail v-if="detail" :item="detail" @edit="edit" @close="detail = undefined" />
+    <AdminReferenceDetail v-if="detail" :item="detail" :initial-image="coverIndex(detail)" @edit="edit" @close="detail = undefined" />
     <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy"
                           :initial-image="editingImage" @save="save" @close="draft = undefined" />
     <UiDialog :open="importOpen" title="导入参考素材" panel-class="max-w-xl"
@@ -424,10 +421,26 @@ async function ingest() {
 
 <style scoped>
 .reference-filters { border: 0; padding: 0; }
-.reference-filter-controls { flex: 1 1 40rem; }
+.reference-filter-controls { display: contents; }
 .reference-filter-controls .admin-search-field {
-  flex: 1 1 16rem;
+  flex: 1 1 14rem;
   max-width: clamp(20rem, 20vw, 26rem);
+}
+.reference-facets {
+  display: grid;
+  grid-template-columns: 1.35fr;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  flex: 1 1 37rem;
+  min-width: 0;
+  gap: 8px;
+}
+.reference-filters :deep([data-slot="select-value"]) { display: block; overflow: hidden; text-overflow: ellipsis; }
+@container workspace (max-width: 1510px) {
+  .reference-facets { order: 1; flex-basis: 100%; }
+}
+@container workspace (max-width: 650px) {
+  .reference-facets { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .reference-filters > .admin-actions { margin-inline-start: auto; gap: 12px; }
 .reference-filters :deep([data-slot="select-trigger"]),
@@ -438,8 +451,7 @@ async function ingest() {
 }
 .reference-filters .admin-segments { padding: 3px; gap: 3px; }
 .reference-filters .admin-segments button { height: 100%; padding-inline: .8em; }
-.reference-gallery-panel { border: 0; border-radius: 0; box-shadow: none; }
-.reference-gallery-panel :deep(.ui-pagination) { padding-inline: 0; }
+.reference-gallery-panel { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .admin-reference-grid {
   display: grid;
   /* 最多 12 列 × 4 行，符合素材接口每页 48 条的上限。 */

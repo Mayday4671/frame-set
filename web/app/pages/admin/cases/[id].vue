@@ -432,7 +432,7 @@ function closeDialog(open: boolean) {
             <p v-if="record.note">{{ record.note }}</p>
           </li>
         </ol>
-        <p v-else class="text-muted-foreground">暂无操作记录</p>
+        <p v-else class="text-center text-muted-foreground">暂无操作记录</p>
       </div>
       <template #footer>
         <UiButton type="button" variant="outline" :disabled="busy" @click="closeAction">

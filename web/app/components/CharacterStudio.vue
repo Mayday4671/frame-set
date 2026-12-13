@@ -308,7 +308,7 @@ const selectionKey = computed(() => JSON.stringify({
   }),
 }))
 const recipeKey = computed(() => JSON.stringify([selectionKey.value, style.value.value, expression.value.value]))
-const custom = ref<{ text: string; selection: string }>()
+const custom = ref<{ text: string; selection: string; caseTitle?: string; optimizedRecipeKey?: string }>()
 const customNeedsReview = computed(() => Boolean(custom.value && custom.value.selection !== selectionKey.value))
 watch(customNeedsReview, (needs, previous) => {
   if (needs && !previous) {
@@ -490,7 +490,8 @@ const hasUncachedSlot = computed(() => studioLibraries.some((library) => {
   return Boolean(slot && !slot.local && !itemCache.value[slot.id])
 }))
 const canCopyPrompt = computed(() => !!prompt.value.trim() && !(hasUncachedSlot.value && status.value === 'pending'))
-const generationBusy = computed(() => generating.value || (hasUncachedSlot.value && status.value === 'pending'))
+const generationBusy = computed(() => generating.value || (props.admin && optimizingPrompt.value)
+  || (hasUncachedSlot.value && status.value === 'pending'))
 
 /** 弹出统一格式的生图失败 Toast 提示 */
 function notifyGenerationError(description: string, title = '生成失败') {
@@ -587,13 +588,14 @@ async function optimizePrompt() {
     return
   }
   const optimizedSelection = selectionKey.value
+  const optimizedRecipeKey = recipeKey.value
   const styleLabel = style.value.label
   const expressionLabel = expression.value.label
   const ordered = orderStudioReferences(selected.value, baseImage.value, expression.value)
   const currentResult = props.admin ? generated.value : undefined
-  const targetResult = currentResult && (currentResult.recipeKey
-    ? currentResult.recipeKey === recipeKey.value
-    : (currentResult.optimizedPrompt ?? currentResult.prompt) === draft)
+  // 同一配方可能生成多张不同主题的图片，只更新本次优化开始时匹配的那张。
+  const targetResult = currentResult && (!currentResult.recipeKey || currentResult.recipeKey === optimizedRecipeKey)
+    && (currentResult.optimizedPrompt ?? currentResult.prompt).trim() === draft
     ? currentResult : undefined
   if (!publicSettings.value.promptOptimizeEnabled) {
     await refreshPublicSettings()
@@ -617,6 +619,7 @@ async function optimizePrompt() {
   try {
     const result = await optimizeStudioPrompt({
       prompt: draft,
+      includeCaseTitle: props.admin,
       styleLabel,
       expressionLabel,
       references: ordered.map(entry => ({
@@ -633,11 +636,14 @@ async function optimizePrompt() {
       signal,
     })
     if (signal.aborted) return
-    custom.value = { text: result.optimizedPrompt, selection: optimizedSelection }
-    promptOptimized.value = true
+    const caseTitle = result.caseTitle?.trim() || undefined
+    if (recipeKey.value === optimizedRecipeKey && prompt.value.trim() === draft) {
+      custom.value = { text: result.optimizedPrompt, selection: optimizedSelection, caseTitle, optimizedRecipeKey }
+      promptOptimized.value = true
+    }
     if (targetResult) {
       history.value = history.value.map(entry => entry.requestId === targetResult.requestId
-        ? { ...entry, optimizedPrompt: result.optimizedPrompt }
+        ? { ...entry, optimizedPrompt: result.optimizedPrompt, caseTitle }
         : entry)
     }
     notify({
@@ -757,6 +763,8 @@ async function generate() {
   const label = imageProviders[config.provider].label + (!props.admin && model ? ' · ' + model : '')
   const currentStyleLabel = style.value.label
   const generationRecipeKey = recipeKey.value
+  // 先优化再生图时，在发起请求前固定标题，切换历史成图时不再读取当前编辑区。
+  const caseTitle = custom.value?.optimizedRecipeKey === generationRecipeKey ? custom.value.caseTitle : undefined
   generationRequest = controller
   generating.value = true
   elapsedSeconds.value = 0
@@ -797,6 +805,7 @@ async function generate() {
         styleLabel: currentStyleLabel,
         model,
         prompt: requestPrompt,
+        caseTitle,
         recipeKey: generationRecipeKey,
         size: fitted ? requestedSize : undefined,
       }

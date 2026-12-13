@@ -134,6 +134,7 @@
             "category",
             "garment",
             "color",
+            "portrait",
             "type",
             "hair-length",
             "hairstyle"
@@ -298,6 +299,7 @@
                   "properties": {
                     "group": {
                       "enum": [
+                        "portrait",
                         "type",
                         "hair-length",
                         "hairstyle"
