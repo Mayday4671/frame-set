@@ -220,7 +220,7 @@ class References {
      * 批量导入参考素材清单：先全量校验并按自然主键排序防并发死锁，再逐条幂等 Upsert 并重建图片/标签关联。
      */
     @Transactional
-    ImportResult ingest(ReferenceManifest manifest) {
+    ImportResult ingest(ReferenceManifest manifest, boolean skipExisting) {
         var unique = new HashSet<Identity>();
         for (int i = 0; i < manifest.items().size(); i++) {
             var item = manifest.items().get(i);
@@ -234,14 +234,25 @@ class References {
         var items = manifest.items().stream().sorted(Comparator.comparing(ReferenceManifest.Item::library)
                 .thenComparing(item -> item.source().key()).thenComparing(item -> item.externalId().strip())).toList();
         boolean publish = Boolean.TRUE.equals(manifest.publish());
-        var ids = new ArrayList<Long>(items.size());
+        var pending = new LinkedHashMap<Long, ReferenceManifest.Item>();
         for (var item : items) {
             var entity = toEntity(item, publish);
-            referenceMapper.upsertItem(entity);
-            ids.add(Objects.requireNonNull(referenceMapper.lockItemId(entity.getLibrary(), entity.getSourceKey(), entity.getExternalId())));
+            if (skipExisting) {
+                // 从 X 重导只补新图，由唯一键处理并发重复，保留管理员维护的标签和发布状态。
+                try {
+                    itemMapper.insert(entity);
+                } catch (DuplicateKeyException duplicate) {
+                    continue;
+                }
+                pending.put(Objects.requireNonNull(entity.getId()), item);
+            } else {
+                referenceMapper.upsertItem(entity);
+                var id = referenceMapper.lockItemId(entity.getLibrary(), entity.getSourceKey(), entity.getExternalId());
+                pending.put(Objects.requireNonNull(id), item);
+            }
         }
-        for (int i = 0; i < items.size(); i++) replaceRelations(ids.get(i), items.get(i), List.of());
-        return new ImportResult(items.size(), publish ? items.size() : 0);
+        pending.forEach((id, item) -> replaceRelations(id, item, List.of()));
+        return new ImportResult(pending.size(), publish ? pending.size() : 0);
     }
 
     /** 更新单条参考素材的可见状态。 */

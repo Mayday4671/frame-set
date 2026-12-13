@@ -170,8 +170,9 @@ class AdminReferenceController {
      * 按 ReferenceManifest v1 格式批量导入或幂等更新参考素材。
      */
     @PostMapping("/import")
-    References.ImportResult ingest(@RequestBody JsonNode body) {
-        return references.ingest(read(body, ReferenceManifest.class));
+    References.ImportResult ingest(@RequestBody JsonNode body,
+                                   @RequestParam(defaultValue = "false") boolean skipExisting) {
+        return references.ingest(read(body, ReferenceManifest.class), skipExisting);
     }
 
     /**

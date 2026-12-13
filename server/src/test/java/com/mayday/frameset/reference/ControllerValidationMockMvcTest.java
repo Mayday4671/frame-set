@@ -2,6 +2,7 @@ package com.mayday.frameset.reference;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mayday.frameset.config.GlobalExceptionHandler;
+import com.mayday.frameset.entity.ReferenceItemEntity;
 import com.mayday.frameset.media.MediaStorage;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -9,12 +10,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -22,6 +25,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -177,6 +181,28 @@ class ControllerValidationMockMvcTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"pose,mannequin", "costume,reference"})
+    void xImportSkipsExistingImagesWithoutReplacingMetadata(String library, String variant) throws Exception {
+        var items = mock(ReferenceItemMapper.class);
+        var images = mock(ReferenceImageMapper.class);
+        var mapper = mock(ReferenceMapper.class);
+        when(items.insert(any(ReferenceItemEntity.class))).thenThrow(new DuplicateKeyException("已导入"));
+        var json = new ObjectMapper();
+        var service = new References(items, images, mock(ReferenceItemFacetMapper.class), mapper, json, mock(MediaStorage.class));
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminReferenceController(service, json, mock(Validator.class))).build();
+        String body = """
+                {"version":1,"publish":true,"items":[{"library":"%s","externalId":"author-123-01","title":"组图",
+                 "source":{"name":"X @author","key":"author","url":"https://x.com/author/status/123"},
+                 "images":[{"url":"https://pbs.twimg.com/media/example.jpg","variant":"%s"}]}]}
+                """.formatted(library, variant);
+        mvc.perform(post("/api/admin/references/import").param("skipExisting", "true")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.processed").value(0))
+                .andExpect(jsonPath("$.published").value(0));
+        verifyNoInteractions(mapper, images);
+    }
+
+    @ParameterizedTest
     @CsvSource({"1000, 200", "1001, 400"})
     void validatesReferenceImportBatchLimit(int itemCount, int expectedStatus) throws Exception {
         var json = new ObjectMapper();
@@ -189,7 +215,7 @@ class ControllerValidationMockMvcTest {
         }
 
         var references = mock(References.class);
-        when(references.ingest(any())).thenReturn(new References.ImportResult(itemCount, 0));
+        when(references.ingest(any(), eq(false))).thenReturn(new References.ImportResult(itemCount, 0));
         try (var validator = Validation.buildDefaultValidatorFactory()) {
             MockMvc mvc = MockMvcBuilders
                     .standaloneSetup(new AdminReferenceController(references, json, validator.getValidator()))

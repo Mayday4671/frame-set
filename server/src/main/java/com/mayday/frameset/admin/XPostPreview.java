@@ -103,7 +103,8 @@ class XPostPreview {
             }
         }
         return new Preview(title, "@" + author, "https://x.com/" + author + "/status/" + id,
-                prompt, language.matches(LANGUAGE) ? language : "und", promptMarked, List.copyOf(images));
+                prompt, language.matches(LANGUAGE) ? language : "und", promptMarked, List.copyOf(images),
+                post.path("possibly_sensitive").asBoolean(false));
     }
 
     private static URI parseUri(String text) {
@@ -129,5 +130,5 @@ class XPostPreview {
 
     /** 从公开帖子提取的作者、正文与媒体预览。 */
     record Preview(String title, String author, String sourceUrl, String prompt, String language,
-                   boolean promptMarked, List<String> images) {}
+                   boolean promptMarked, List<String> images, boolean sensitive) {}
 }

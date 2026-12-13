@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 维护参考图库的筛选、分页、素材编辑、导入及批量操作。 */
-import { Download, LayoutGrid, List, Minus, Pencil, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
+import { Download, LayoutGrid, Link2, List, Minus, Pencil, Plus, RotateCcw, Trash2, UploadCloud } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { AdminPage } from '~/types/admin'
 import type { ReferenceFacets, ReferenceImportResult, ReferenceInput, ReferenceItem, ReferenceLibrary } from '~/types/reference'
@@ -70,6 +70,7 @@ const listBusy = computed(() => busy.value || status.value === 'pending')
 const maxImportItems = 1000
 const maxImportMiB = 24
 const importOpen = ref(false)
+const xImportOpen = ref(false)
 const importFiles = shallowRef<File[]>([])
 const manifest = ref<{ version: number; publish?: boolean; items: unknown[] }>()
 const publishOnImport = ref(false)
@@ -269,6 +270,9 @@ async function ingest() {
           <Download aria-hidden="true" /> {{ exporting ? '正在导出…' : '导出筛选结果' }}
         </UiButton>
         <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="showImport"><UploadCloud aria-hidden="true" /> 导入 JSON</UiButton>
+        <UiButton v-if="library !== 'portrait'" type="button" variant="outline" size="sm" :disabled="busy" @click="xImportOpen = true">
+          <Link2 aria-hidden="true" /> 从 X 导入
+        </UiButton>
         <UiButton type="button" size="sm" :disabled="busy" @click="create"><Plus aria-hidden="true" /> 新增素材</UiButton>
       </div>
     </div>
@@ -387,6 +391,8 @@ async function ingest() {
     <AdminReferenceDetail v-if="detail" :item="detail" :initial-image="coverIndex(detail)" @edit="edit" @close="detail = undefined" />
     <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy"
                           :initial-image="editingImage" @save="save" @close="draft = undefined" />
+    <AdminReferenceXImport v-if="xImportOpen && library !== 'portrait'" v-model:open="xImportOpen"
+                           :library="library" @imported="refreshList" />
     <UiDialog :open="importOpen" title="导入参考素材" panel-class="max-w-xl"
               :description="`上传 v1 格式的 JSON，每批最多 ${maxImportItems} 条。素材按文件中的图库字段归类。导出的 ZIP 可解压后逐个上传。`"
               body-class="[scrollbar-width:none] overscroll-contain"

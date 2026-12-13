@@ -4,13 +4,14 @@
  */
 import type { AdminOption } from '~/types/admin'
 
-interface XPostPreview {
+export interface XPostPreview {
   title: string
   author: string
   sourceUrl: string
   prompt: string
   language: string
   images: string[]
+  sensitive: boolean
 }
 
 const defaultTagKeys = ['gpt-image2-5', 'gpt-image']
@@ -19,6 +20,11 @@ export function useAdminXPostImport() {
   const request = useRequestFetch()
   const { mutate } = useAdminAuth()
   const { read: readImage } = useAdminCaseImageSize()
+
+  /** 案例和参考图库共用后台的帖子地址验证、媒体白名单与去重结果。 */
+  function preview(url: string) {
+    return request<XPostPreview>('/api/admin/cases/x-post-preview', { query: { url }, retry: 0 })
+  }
 
   async function loadDefaults() {
     const [sources, tags] = await Promise.all([
@@ -32,7 +38,7 @@ export function useAdminXPostImport() {
 
   async function publish(url: string, defaults = loadDefaults()) {
     const [post, { source, tags }] = await Promise.all([
-      request<XPostPreview>('/api/admin/cases/x-post-preview', { query: { url }, retry: 0 }),
+      preview(url),
       defaults,
     ])
     if (!post.prompt.trim()) throw new Error('此帖子没有可用的提示词。')
@@ -68,7 +74,7 @@ export function useAdminXPostImport() {
     return { id, title: post.title, promptOnly }
   }
 
-  return { loadDefaults, publish }
+  return { preview, loadDefaults, publish }
 }
 
 export function xPostImportError(error: unknown) {
