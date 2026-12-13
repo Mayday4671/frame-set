@@ -1,5 +1,5 @@
 -- =============================================================================
--- FrameSet（帧集）建库建表最终脚本（全量 27 张表，开箱即用）
+-- FrameSet（帧集）建库建表最终脚本（全量 29 张表，等效 V1 ~ V5，开箱即用）
 -- 适用数据库：MariaDB 11.x（推荐 11.8+） / MySQL 8.0+
 -- 字符集：utf8mb4 / utf8mb4_unicode_ci
 --
@@ -11,11 +11,11 @@
 --     依次运行 scripts/01_schema.sql 与 scripts/02_default_data.sql 即可。
 --
 -- 与后端 Flyway 配合说明：
---   1. 若直接启动 Spring Boot 连接空库，Flyway 会自动执行 V1__init_schema.sql 与 V2__init_default_data.sql，无需手动跑本文件；
+--   1. 若直接启动 Spring Boot 连接空库，Flyway 会自动执行 V1 ~ V5 迁移脚本，无需手动跑本文件；
 --   2. 若已手工执行本目录脚本完成建库，请在启动后端时配置以下任一方式避免 Flyway 重复执行：
---        - 方式 A（推荐，便于后续 V3+ 增量迁移）：
+--        - 方式 A（推荐，便于后续 V6+ 增量迁移）：
 --          SPRING_FLYWAY_BASELINE_ON_MIGRATE=true
---          SPRING_FLYWAY_BASELINE_VERSION=2
+--          SPRING_FLYWAY_BASELINE_VERSION=5
 --        - 方式 B（完全关闭 Flyway 自动迁移）：
 --          SPRING_FLYWAY_ENABLED=false
 --   3. 初始管理员账号由后端环境变量 FRAMESET_ADMIN_USERNAME / FRAMESET_ADMIN_PASSWORD 启动时自动引导创建。
@@ -460,3 +460,35 @@ CREATE TABLE IF NOT EXISTS tbl_ai_niang_fanwork (
     KEY idx_ai_niang_fanwork_sort (published, sort_order, id),
     KEY idx_ai_niang_fanwork_collection (collection_name)
 ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = 'AI 娘化专题二创作品合集表';
+
+-- =============================================================================
+-- 八、后台合成台云盘同步域（tbl_studio_*）
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS tbl_studio_drive_upload (
+    case_id BIGINT NOT NULL COMMENT '关联案例 ID（tbl_case_item.id，主键）',
+    folder_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '目标 Google 云盘文件夹 ID',
+    storage_key VARCHAR(500) NOT NULL COMMENT '待上传图片的本地媒体存储键',
+    mime_type VARCHAR(50) NOT NULL COMMENT '待上传图片的 MIME 类型（image/png 或 image/jpeg）',
+    file_name VARCHAR(200) NOT NULL COMMENT '上传到 Google 云盘后的目标文件名',
+    drive_file_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '同步成功后 Google 云盘返回的文件 ID',
+    state VARCHAR(16) CHARACTER SET ascii NOT NULL DEFAULT 'pending' COMMENT '任务状态（pending 待上传 / synced 已同步 / failed 失败）',
+    attempts INT NOT NULL DEFAULT 0 COMMENT '已尝试上传次数',
+    try_after DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '下次允许拉取重试的时间（指数退避）',
+    lease_token CHAR(36) CHARACTER SET ascii NULL COMMENT '当前执行节点的租约令牌 UUID',
+    lease_until DATETIME(6) NULL COMMENT '当前上传租约的过期时间',
+    error_message VARCHAR(200) NULL COMMENT '最近一次上传失败的中文错误摘要',
+    PRIMARY KEY (case_id),
+    KEY idx_studio_drive_queue (folder_id, state, try_after, case_id),
+    CONSTRAINT fk_studio_drive_case FOREIGN KEY (case_id) REFERENCES tbl_case_item(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = '后台 AI 合成台生成壁纸同步至 Google 云盘的异步上传队列';
+
+CREATE TABLE IF NOT EXISTS tbl_studio_drive_authorization (
+    setup_id CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '授权会话唯一标识（对应 HttpOnly Cookie，主键）',
+    administrator VARCHAR(100) COLLATE utf8mb4_bin NOT NULL COMMENT '发起授权的管理员用户名',
+    phase VARCHAR(12) CHARACTER SET ascii NOT NULL COMMENT '授权阶段（authorize 待回调 / choose 待选文件夹）',
+    sealed_data TEXT NOT NULL COMMENT 'AES-GCM 加密封装的 PKCE 校验码或临时令牌数据',
+    expires_at DATETIME(6) NOT NULL COMMENT '临时授权记录过期时间',
+    PRIMARY KEY (setup_id),
+    KEY idx_studio_drive_authorization_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT = '后台 Google 云盘 OAuth 授权握手临时状态暂存表';

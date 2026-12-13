@@ -236,7 +236,7 @@ class AdminDictionaries {
 
     String registerSource(ImportManifest.Source source, boolean lockForUpdate) {
         if (lockForUpdate || source(source.key(), false).isEmpty()) {
-            // The upsert takes a write lock on the source row even when it already exists.
+            // 即使来源行已存在，upsert 也会对其加行级写锁以串行化并发操作。
             dictionaryMapper.insertSourceIgnore(source.key(), source.name());
         }
         var existing = source(source.key(), true).orElseThrow();

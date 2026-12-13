@@ -5,6 +5,7 @@ import { useToastManager } from 'reka-ui'
 import type { CatalogImage } from '~/types/catalog'
 import { presentPrompt } from '~/utils/promptText'
 
+/** 前台作品详情提示词展示与一键复制模块，支持中英文切换与超长正文折叠展开。 */
 const props = defineProps<{ prompt: CatalogImage['prompt']; heading: 'h2' | 'h3'; inDialog?: boolean; fullText?: boolean; scrollable?: boolean }>()
 const { add: notify } = useToastManager()
 const original = computed(() => props.prompt.original.trim())

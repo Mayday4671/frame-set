@@ -4,6 +4,7 @@ import { refDebounced, useEventListener } from '@vueuse/core'
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
 import type { AdminCaseSummary, AdminPage } from '~/types/admin'
 
+/** 后台全局快捷搜索与模块跳转命令面板（Ctrl+K / Cmd+K）。 */
 const props = defineProps<{ links: { to: string; label: string }[] }>()
 const route = useRoute()
 const open = ref(false)

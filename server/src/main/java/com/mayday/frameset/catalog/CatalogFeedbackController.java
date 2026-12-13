@@ -6,7 +6,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
@@ -22,6 +25,9 @@ class CatalogFeedbackController {
         this.settings = settings;
     }
 
+    /**
+     * 提交单件案例的问题或版权反馈（受全局反馈开关控制）。
+     */
     @PostMapping("/api/v1/feedback")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void submit(@RequestBody @Valid Feedback input) {

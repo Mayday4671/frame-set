@@ -37,7 +37,7 @@ function fitPage() {
   const table = area?.querySelector('table')
   const rows = table?.querySelectorAll('tbody > tr')
   if (!area || !rows?.length || !area.clientHeight) return
-  // Measure the intrinsic row heights before the table distributes its spare space.
+  // 先测算表格行固有高度，避免表格在分配剩余空间后影响每页自动行数的计算。
   const savedHeight = props.fillRows ? table?.style.height : undefined
   if (table && savedHeight !== undefined) table.style.height = 'auto'
   const available = area.clientHeight

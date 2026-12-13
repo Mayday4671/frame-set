@@ -38,6 +38,10 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 管理后台 AI 合成台生图中继服务。
+ * 严格校验目标路径与请求体类型，通过服务端托管的加密 API Key 调用上游生图接口，并对响应与错误信息执行脱敏与 SSRF 防护。
+ */
 @Service
 class AdminStudioImageRelay {
     private static final Logger log = LoggerFactory.getLogger(AdminStudioImageRelay.class);
@@ -99,7 +103,7 @@ class AdminStudioImageRelay {
                 if (bytes.length == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "生图请求缺少内容。");
                 request.setEntity(new ByteArrayEntity(bytes, contentType));
             }
-            // Only official hosts can use the system proxy. Custom hosts use validated DNS results directly.
+            // 仅允许官方域名走系统代理；自定义中转域名强制通过已做公网校验的直连 DNS 解析器。
             var client = OFFICIAL_HOSTS.contains(target.getHost()) && target.getPort() == -1 ? officialClient : directClient;
             return client.execute(request, response -> {
                 int status = response.getCode();
@@ -150,13 +154,13 @@ class AdminStudioImageRelay {
                 }
             }
         } catch (IOException ignored) {
-            // Preserve the provider's status when its error body is unreadable.
+            // 当上游错误响应体不可读时，保留上游 HTTP 状态码并回退至通用中文错误提示。
         }
         return GENERIC_ERROR;
     }
 
     static URI permittedTarget(String provider, String endpoint, String address, String method) {
-        // The relative suffix is the only caller-controlled part of the upstream URL.
+        // 上游 URL 中仅相对路径后缀可由调用方指定，根路径严格取自后台已保存配置。
         boolean post = "POST".equals(method);
         boolean get = "GET".equals(method);
         if (address == null || (!post && !get)) throw forbidden();
@@ -187,7 +191,7 @@ class AdminStudioImageRelay {
                         || (provider.equals("pixai") && target.getPath().endsWith("/v1/media/upload")
                             && Set.of("image/png", "image/jpeg", "image/webp").contains(mime))) return parsed;
             } catch (IllegalArgumentException ignored) {
-                // Return the same response for malformed and unsupported content types.
+                // 格式异常与不支持的 Content-Type 统一返回相同的 415 提示。
             }
         }
         throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "生图请求格式不受支持。");

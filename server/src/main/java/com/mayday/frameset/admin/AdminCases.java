@@ -165,7 +165,7 @@ class AdminCases {
         var source = input.manifest().source();
         if (!source.key().equals("x") && !source.key().equals("twitter")) throw invalid("请选择 X 来源");
         String postId = XPostPreview.postId(item.sourceUrl());
-        // Serialize saves for the same source before inserting the unique post slug.
+        // 先锁定同来源字典行以串行化并发写入，避免重复生成同帖子 slug。
         String sourceName = dictionaries.registerSource(source, true);
         var saved = saveNewCase(input, item, sourceName, "x-post-" + postId, "x-post:" + postId, null);
         if (!saved.status().equals("PUBLISHED")) {
@@ -195,7 +195,7 @@ class AdminCases {
                     sourceKey, externalId, item.author(), item.prompt().original(), item.prompt().language(),
                     item.prompt().chinese(), item.rights().license(), item.rights().evidenceUrl(), item.promptOnly());
         } catch (DuplicateKeyException duplicate) {
-            // MariaDB can report a no-op upsert as one affected row, just like an insert.
+            // MariaDB 对无实际变更的 upsert 也可能返回影响行数为 1，因此捕获主键冲突以准确区分非首次插入。
             inserted = false;
         }
         var created = adminCaseMapper.lockManualCase(slug, sourceKey, externalId, item.promptOnly());

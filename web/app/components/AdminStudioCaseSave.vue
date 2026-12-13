@@ -5,6 +5,10 @@ import { useToastManager } from 'reka-ui'
 import type { AdminOption } from '~/types/admin'
 import type { StudioGeneratedImage } from '~/types/studio'
 
+/**
+ * 后台 AI 角色合成台成图「保存到案例库」弹窗。
+ * 默认勾选保存后立即发布，并自动携带优化后的提示词、同步触发 Google 云盘上传队列。
+ */
 const props = defineProps<{ entry: StudioGeneratedImage; optimizingPrompt: boolean }>()
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()

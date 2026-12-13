@@ -4,6 +4,7 @@ import { useToastManager } from 'reka-ui'
 import { imageProviderDefault, imageProviders, isImageProvider } from '#shared/utils/imageProviders'
 import type { AdminStudioImageProfile } from '~/types/studio'
 
+/** 后台全局配置「AI 合成台生图服务商」密钥与模型加密托管配置卡片。 */
 const route = useRoute()
 const initial = route.query.provider
 const provider = ref(typeof initial === 'string' && isImageProvider(initial) && initial !== 'comfy' ? initial : 'openai')

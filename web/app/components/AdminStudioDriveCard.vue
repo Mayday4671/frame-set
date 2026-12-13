@@ -2,6 +2,10 @@
 import { Folder, FolderOpen, RefreshCw } from '@lucide/vue'
 import { until, useIntervalFn } from '@vueuse/core'
 
+/**
+ * 后台「Google 云盘同步」配置卡片。
+ * 负责 Google OAuth 授权发起、Picker 目标文件夹选择、断开连接以及壁纸异步上传队列进度与失败重试。
+ */
 type Upload = { caseId: number; fileName: string; state: 'pending' | 'synced' | 'failed'; folderId: string; driveFileId?: string; errorMessage?: string }
 type DriveStatus = { configured: boolean; choosingFolder: boolean; folderId?: string; folderName?: string; uploads: Upload[] }
 type PickerCredentials = { accessToken: string; apiKey: string; projectNumber: string }
@@ -44,7 +48,7 @@ const pickerFramePage = '/admin/google-drive-picker-frame'
 const route = useRoute()
 const router = useRouter()
 const { mutate } = useAdminAuth()
-// The authorization cookie is scoped to the API and is sent by the browser, not the settings page SSR request.
+// 授权 Cookie 作用域限定在 API 路径下，仅由浏览器发起的客户端请求携带，不会随设置页 SSR 请求发送。
 const { data, error, refresh } = useFetch<DriveStatus>(base, { server: false, cache: 'no-store', retry: 0 })
 const folderName = computed(() => data.value?.folderName ?? 'AI后台生成壁纸库')
 const busy = ref(false)
@@ -137,7 +141,7 @@ function authorize() {
 
 function selectFolder() {
   const documentUrl = window.performance.getEntriesByType('navigation')[0]?.name
-  // Client-side navigation keeps the original document's policy. Load the settings document before opening Picker.
+  // 客户端路由切换会沿用原文档的 CSP 策略，因此在打开 Google Picker 前先重新加载设置页文档。
   if (!documentUrl || new URL(documentUrl).pathname !== settingsPage) {
     const next = new URL(settingsPage, window.location.origin)
     if (typeof route.query.drive === 'string') next.searchParams.set('drive', route.query.drive)
@@ -166,7 +170,7 @@ function openPicker() {
     const host = await until(pickerDocument).not.toBeNull({ timeout: 12000 })
     if (!pickerOpen.value) return
     if (!host) throw new Error('无法打开 Google 文件夹选择器。')
-    // Run Google Picker in its host window so its selection and cancel callbacks reach this dialog.
+    // 在宿主窗口中运行 Google Picker，确保选中与取消回调能够准确回传到当前弹窗。
     const [credentials, picker] = await Promise.all([mutate<PickerCredentials>(`${base}/picker`, 'POST'), loadPicker(host)])
     if (!pickerOpen.value) return
     const layout = host.createElement('style')

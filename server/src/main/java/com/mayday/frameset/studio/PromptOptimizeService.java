@@ -753,10 +753,10 @@ public class PromptOptimizeService {
         if (bytes.length == 4) {
             int b0 = bytes[0] & 0xFF;
             int b1 = bytes[1] & 0xFF;
-            // 100.64.0.0/10 (CGNAT) & 0.0.0.0/8 & 169.254.0.0/16 & 192.0.2.0/24
+            // 拦截 100.64.0.0/10（运营商级 NAT）与 0.0.0.0/8 保留网段
             if (b0 == 0 || (b0 == 100 && b1 >= 64 && b1 <= 127)) return true;
         } else if (bytes.length == 16) {
-            // fc00::/7 (Unique Local Address)
+            // 拦截 IPv6 fc00::/7（唯一本地地址 ULA）
             int b0 = bytes[0] & 0xFF;
             if ((b0 & 0xFE) == 0xFC) return true;
         }

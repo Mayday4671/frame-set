@@ -15,7 +15,7 @@ onMounted(async () => {
       target = saved
     }
   } catch {
-    // Continue to the gallery if browser storage is unavailable.
+    // 浏览器本地存储不可用时仍正常跳转回图库页。
   }
   const error = typeof route.query.google === 'string' ? route.query.google : null
   await navigateTo(target, { replace: true })

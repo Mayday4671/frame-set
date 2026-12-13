@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useToastManager } from 'reka-ui'
 
+/** 后台单条 X（Twitter）帖子快速抓取并直接上架弹窗。 */
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ published: [] }>()
 const { publish: publishPost } = useAdminXPostImport()

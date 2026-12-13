@@ -31,6 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 管理后台 Google 云盘同步接口，负责 OAuth 授权发起与回调、目标文件夹绑定、断开连接与失败任务重试。
+ */
 @RestController
 @RequestMapping(AdminStudioDriveController.BASE)
 class AdminStudioDriveController {

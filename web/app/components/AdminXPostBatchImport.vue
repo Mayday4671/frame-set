@@ -3,6 +3,10 @@ import { FileJson, Link2, Pause } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 import { onBeforeRouteLeave } from 'vue-router'
 
+/**
+ * 后台 X（Twitter）帖子批量导入弹窗。
+ * 支持多链接去重解析、逐条抓取入库、暂停/继续、失败重试及离开页面保护。
+ */
 interface ImportItem {
   url: string
   state: 'pending' | 'running' | 'published' | 'failed' | 'invalid'

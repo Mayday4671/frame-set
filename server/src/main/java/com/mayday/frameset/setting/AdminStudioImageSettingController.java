@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 管理后台 AI 合成台生图服务商配置接口，提供脱敏配置查询与加密保存。
+ */
 @RestController
 @RequestMapping("/api/admin/settings/studio-images")
 class AdminStudioImageSettingController {

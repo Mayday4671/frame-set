@@ -175,7 +175,7 @@ function referenceDirection(
           : `让角色穿上${reference}中的整套搭配，逐件还原款式、颜色、面料、穿搭层次及配饰。`
       }
       const wardrobe = title.replace(/\s*[·・]\s*/g, '、')
-      // Imported outfit prompts often repeat the translated title as English keywords.
+      // 外部导入的穿搭提示词常以英文关键词重复标题含义，去重后再拼入配方。
       const extra = description || (prompt && (!/\p{Script=Han}/u.test(title) || /\p{Script=Han}|[.!?](?:\s|$)|\n/u.test(prompt)) ? prompt : '')
       const lead = hasBase
         ? `将人物穿搭替换为${reference}中的整套搭配，逐件还原款式、颜色、面料、穿搭层次及配饰，并自然贴合当前姿态与环境光影。`

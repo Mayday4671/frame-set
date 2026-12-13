@@ -5,7 +5,15 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 后台词典管理接口，统一管理分类（categories）、来源（sources）、模型（models）和标签（tags）四类字典。
@@ -27,6 +35,9 @@ class AdminDictionaryController {
         return dictionaries.list();
     }
 
+    /**
+     * 按分组分页查询词典项及当前页词条的引用计数。
+     */
     @GetMapping("/{section}")
     AdminDictionaries.Page page(@PathVariable String section,
                                 @RequestParam(defaultValue = "1") @Min(1) int page,

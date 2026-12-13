@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check } from '@lucide/vue'
 
+/** 后台多图切换缩略图按钮，带选中态勾选标识。 */
 defineProps<{ active: boolean }>()
 </script>
 

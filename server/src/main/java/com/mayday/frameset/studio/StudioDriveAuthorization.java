@@ -5,6 +5,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+/**
+ * Google 云盘 OAuth 授权临时状态存储服务（tbl_studio_drive_authorization），
+ * 负责 PKCE 校验码与待选文件夹阶段令牌的加密暂存、一次性消费与过期清理。
+ */
 @Service
 class StudioDriveAuthorization {
     static final int LIFETIME_SECONDS = 600;

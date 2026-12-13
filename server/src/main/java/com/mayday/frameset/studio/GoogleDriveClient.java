@@ -22,6 +22,9 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
 
+/**
+ * Google Drive 与 OAuth 2.0 HTTP 客户端，负责授权链接构造、令牌交换与刷新、文件夹校验及多部分文件上传。
+ */
 @Component
 class GoogleDriveClient {
     private static final String CALLBACK = "/api/admin/settings/studio-drive/callback";

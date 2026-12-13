@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** 后台工作台近 7/14/30 天内容增量折线面积图组件。 */
 const props = defineProps<{ days: { date: string; count: number }[] }>()
 const gradient = useId()
 const active = ref<number>()
@@ -20,7 +21,7 @@ const ticks = computed(() => {
   return Array.from({ length: count }, (_, i) =>
     points.value[Math.round(i * (points.value.length - 1) / Math.max(1, count - 1))]!)
 })
-// Keep both control points within each data interval so the curve never overshoots a real count.
+// 将两侧贝塞尔控制点限制在相邻数据区间内，避免平滑曲线出现超出真实数值的过冲。
 const line = computed(() => points.value.map(({ x, y }, i) => {
   const previous = points.value[i - 1]
   if (!previous) return `M${x},${y}`

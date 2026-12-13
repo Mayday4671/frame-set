@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
   if (response.status === 404) throw createError({ statusCode: 404 })
   if (response.status !== 307) return readImage(response, url)
 
-  // Only follow a published case's media redirect, and only to a known image host.
+  // 仅跟随已发布案例的媒体重定向，且目标域名必须位于已知可信图床白名单内。
   const location = response.headers.get('location')
   await response.body?.cancel().catch(() => {})
   let remote: URL

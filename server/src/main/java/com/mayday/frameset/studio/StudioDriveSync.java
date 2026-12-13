@@ -14,6 +14,10 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 后台生成壁纸异步同步至 Google 云盘的队列调度服务（tbl_studio_drive_upload）。
+ * 负责在案例保存事务内入队、定时租约拉取上传、指数退避重试及手动重跑失败任务。
+ */
 @Service
 public class StudioDriveSync {
     private final JdbcTemplate db;

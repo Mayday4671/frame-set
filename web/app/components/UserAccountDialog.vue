@@ -60,7 +60,7 @@ function rememberGoogleReturn() {
   try {
     sessionStorage.setItem('frameset:google-return', route.fullPath)
   } catch {
-    // The callback can reopen the account dialog from the gallery home.
+    // Google 登录回调返回图库首页时可重新打开账号弹窗展示结果。
   }
 }
 

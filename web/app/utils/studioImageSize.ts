@@ -41,7 +41,7 @@ export function closestStudioAspect(size: StudioImageSize, options: string[]) {
   return options.reduce((best, candidate) => distance(candidate) < distance(best) ? candidate : best, '1:1')
 }
 
-/** Scale an upstream request into its pixel budget while keeping the output aspect. */
+/** 在保持目标画幅比例的前提下，将请求分辨率等比缩放至上游模型的像素预算内。 */
 export function limitStudioPixels(size: StudioImageSize, min: number, max: number): StudioImageSize {
   const pixels = size.width * size.height
   if (pixels >= min && pixels <= max) return size
@@ -65,7 +65,7 @@ function historyThumbnail(image: HTMLImageElement | HTMLCanvasElement, width: nu
 export type StudioImageResult = (GeneratedRoleImage & { thumbnail?: string })
   | { src: Blob; download: string; thumbnail: string }
 
-/** Normalize the actual preview and downloadable file, preserving proportions with a centered crop. */
+/** 将预览与下载成图规范化为目标尺寸，按居中裁剪保持画面比例不拉伸。 */
 export async function fitStudioImage(result: GeneratedRoleImage, size: StudioImageSize, signal: AbortSignal, keepHistory = false): Promise<StudioImageResult> {
   signal.throwIfAborted()
   const image = new Image()

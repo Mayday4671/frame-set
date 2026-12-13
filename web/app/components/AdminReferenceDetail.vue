@@ -3,6 +3,7 @@ import { Copy, ExternalLink, Pencil } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceItem } from '~/types/reference'
 
+/** 后台参考图库单条素材详情弹窗内容，支持多图切换、提示词复制与跳转编辑。 */
 const props = defineProps<{ item: ReferenceItem }>()
 const emit = defineEmits<{ edit: [ReferenceItem, number]; close: [] }>()
 const activeImage = ref(0)

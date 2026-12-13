@@ -17,6 +17,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 后台 Google 云盘同步连接配置与 AES-GCM 密钥封装服务。
+ * 负责加密存储云盘刷新令牌与目标文件夹信息，以及授权握手期间临时状态的加解密。
+ */
 @Service
 public class StudioDriveSettings {
     private static final String KEY = "studio.drive.connection";

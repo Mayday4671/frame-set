@@ -22,6 +22,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 后台 AI 合成台生图服务商配置与 AES-GCM 密钥托管服务。
+ * 负责校验上游公网 HTTPS 接口地址并加密保存各服务商的 API Key、接口根路径与模型 ID。
+ */
 @Service
 public class StudioImageSettings {
     private static final List<String> PROVIDERS = List.of("openai", "gemini", "qwen", "doubao", "pixai");
@@ -103,7 +107,7 @@ public class StudioImageSettings {
                 return "https://" + uri.getHost().toLowerCase(Locale.ROOT) + port + uri.getRawPath().replaceFirst("/+$", "");
             }
         } catch (IllegalArgumentException ignored) {
-            // Keep endpoint input out of error responses and logs.
+            // 不将用户输入的接口地址写入错误响应或日志，避免泄漏敏感参数。
         }
         throw invalid("后台接口地址须使用公网 HTTPS 域名，并指向服务商的 API 根路径。");
     }

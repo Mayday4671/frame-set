@@ -29,7 +29,7 @@ export function useFavorites() {
         ))]
       }
     } catch {
-      // Keep the guest's in-memory list when browser storage is unavailable.
+      // 浏览器本地存储不可用时，保留访客内存中的收藏列表。
     }
     return guestSlugs.value
   }
@@ -40,7 +40,7 @@ export function useFavorites() {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next))
     } catch {
-      // Keep the guest's in-memory list when browser storage is unavailable.
+      // 浏览器本地存储不可用时，保留访客内存中的收藏列表。
     }
   }
 

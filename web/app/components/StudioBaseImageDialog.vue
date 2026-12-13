@@ -4,6 +4,10 @@ import { watchDebounced } from '@vueuse/core'
 import type { CatalogCard, CatalogDetail, CatalogPage, Cover } from '~/types/catalog'
 import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
 
+/**
+ * AI 角色合成台「从图库或收藏选择主图/底图」弹窗。
+ * 支持按关键词检索公开案例、多图案例逐图选图并转换为合成台底图输入。
+ */
 export type StudioBaseImageSource = 'gallery' | 'favorites'
 
 const open = defineModel<boolean>('open', { required: true })

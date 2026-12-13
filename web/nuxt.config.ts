@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 
+/** Nuxt 4 应用配置：Tailwind CSS 4、CSP 安全响应头、前后台路由扩展与接口上游配置。 */
 const isDev = process.env.NODE_ENV !== 'production'
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -26,7 +27,7 @@ export default defineNuxtConfig({
       const cases = pages.find(page => page.name === 'admin-cases')
       if (!cases) return
 
-      // Separate route records let users switch sections while sharing the list and editor components.
+      // 拆分独立路由记录，便于在案例与纯提示词模块间切换的同时复用列表与编辑器组件。
       pages.push({
         ...cases,
         name: 'admin-prompts',

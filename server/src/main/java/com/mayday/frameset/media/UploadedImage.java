@@ -11,6 +11,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 封装上传图片的校验结果与元信息（尺寸、SHA-256 哈希、归一化扩展名与 MIME 类型）。
+ */
 public record UploadedImage(MultipartFile file, int width, int height, String sha256, String extension, String type) {
     public String filename() {
         return sha256 + "." + extension;

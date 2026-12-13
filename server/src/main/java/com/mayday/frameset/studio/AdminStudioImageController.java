@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 管理后台 AI 合成台生图中继入口控制器，将前端二进制请求转发至服务端托管密钥的上游生图服务商。
+ */
 @RestController
 class AdminStudioImageController {
     private final AdminStudioImageRelay relay;

@@ -1,3 +1,7 @@
+/**
+ * 上游 AI 生图服务商错误响应中文化与脱敏翻译工具。
+ * 统一映射安全审核拦截分类、HTTP 状态码与常见英文报错，并剔除客服引导与内部追踪 ID。
+ */
 const moderationCategories = new Map([
   ['sexual', '性相关内容'],
   ['sexual_minors', '涉及未成年人的性内容'],

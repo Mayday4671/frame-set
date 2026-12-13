@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Layers3, PersonStanding, Shirt, UserRound } from '@lucide/vue'
 
+/** 参考图库底部悬浮角色配方栏，展示已选人像/服装/姿势槽位并支持跳转合成台。 */
 const { slots } = useReferenceRecipe()
 const route = useRoute()
 const adminStudio = computed(() => route.query.studio === 'admin')
