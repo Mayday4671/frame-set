@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
  * AI 角色合成台「从图库或收藏选择主图/底图」弹窗。
- * 支持按关键词检索公开案例、多图案例逐图选图并转换为合成台底图输入。
+ * 支持按关键词检索、滚动加载公开案例、多图案例逐图选图并转换为合成台底图输入。
  */
 import { useToastManager } from 'reka-ui'
 
 import { ArrowLeft } from '@lucide/vue'
-import { watchDebounced } from '@vueuse/core'
+import { useIntersectionObserver, watchDebounced } from '@vueuse/core'
 import type { CatalogCard, CatalogDetail, CatalogPage, Cover } from '~/types/catalog'
 import type { LocalReferenceUpload } from '~/utils/localReferenceImage'
 
@@ -73,6 +73,13 @@ const loading = computed(() => source.value === 'gallery' ? galleryStatus.value 
 const loadError = computed(() => source.value === 'gallery' ? Boolean(galleryError.value)
   : Boolean(problem.value || savedError.value))
 
+// 弹窗独立滚动，以内容区为观察范围，提前约一行加载。追加后重新观察，首屏未满时继续补齐。
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
+const scrollRoot = computed(() => sentinel.value?.closest<HTMLElement>('.studio-base-scroll'))
+const { isSupported: canObserve } = useIntersectionObserver(sentinel, ([entry]) => {
+  if (entry?.isIntersecting && entry.target === sentinel.value) void loadMore()
+}, { root: scrollRoot, rootMargin: '0px 0px 300px 0px' })
+
 function resetPages() {
   pageRequest?.abort()
   pageRequest = undefined
@@ -103,7 +110,8 @@ async function retryList() {
 
 async function loadMore() {
   const cursor = nextCursor.value
-  if (!cursor || loadingMore.value) return
+  if (!open.value || source.value !== 'gallery' || detail.value || galleryStatus.value !== 'success'
+    || !cursor || loadingMore.value) return
   const controller = new AbortController()
   pageRequest = controller
   loadingMore.value = true
@@ -112,7 +120,13 @@ async function loadMore() {
     const page = await $fetch<CatalogPage>('/api/v1/cases', {
       query: { q: keyword.value, cursor, limit: 16 }, signal: controller.signal,
     })
-    if (!controller.signal.aborted) extraPages.value = [...extraPages.value, page]
+    if (controller.signal.aborted) return
+    // 游标未推进时停止自动翻页，避免重复追加同一批作品。
+    if (page.nextCursor === cursor) {
+      loadMoreError.value = true
+      return
+    }
+    extraPages.value = [...extraPages.value, page]
   } catch {
     if (!controller.signal.aborted) loadMoreError.value = true
   } finally {
@@ -173,7 +187,7 @@ function chooseCard(card: CatalogCard) {
 </script>
 
 <template>
-  <UiDialog v-model:open="open" title="选择主图" panel-class="max-w-4xl">
+  <UiDialog v-model:open="open" title="选择主图" panel-class="max-w-4xl" body-class="studio-base-scroll">
     <div class="space-y-3 pt-2 pb-5" :aria-busy="loading || selecting">
       <div v-if="detail" class="flex flex-wrap items-center gap-2">
         <UiButton type="button" variant="ghost" size="sm" @click="resetSelection()">
@@ -226,11 +240,15 @@ function chooseCard(card: CatalogCard) {
             </button>
           </GalleryCardSurface>
         </div>
-        <div v-if="source === 'gallery' && nextCursor" class="flex justify-center">
-          <UiButton type="button" variant="outline" size="sm" :disabled="loadingMore" @click="loadMore()">
-            {{ loadingMore ? '正在加载…' : loadMoreError ? '重试加载更多' : '加载更多' }}
-          </UiButton>
-        </div>
+        <template v-if="source === 'gallery' && nextCursor">
+          <p v-if="loadingMore" class="text-center text-sm text-muted-foreground" role="status">正在加载更多作品…</p>
+          <div v-else-if="loadMoreError || !canObserve" class="flex justify-center">
+            <UiButton type="button" variant="outline" size="sm" @click="loadMore()">
+              {{ loadMoreError ? '重试加载更多' : '加载更多' }}
+            </UiButton>
+          </div>
+          <div v-else ref="sentinel" class="gallery-sentinel" aria-hidden="true" />
+        </template>
       </template>
     </div>
   </UiDialog>
