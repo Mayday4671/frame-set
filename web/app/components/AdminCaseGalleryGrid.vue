@@ -54,9 +54,10 @@ function handleAction(action: CaseListAction, item: AdminCaseSummary) {
         <AdminMediaGlow v-if="promptOnly" />
         <div v-else class="case-gallery-cover">
           <AdminMediaGlow />
-          <img v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" :src="coverUrl(item)"
-               @vue:mounted="$event.el?.complete && !$event.el.naturalWidth && emit('coverError', item.id)"
-               alt="" loading="lazy" @error="emit('coverError', item.id)">
+          <UiImageReveal v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" class="size-full">
+            <img :src="coverUrl(item)" @vue:mounted="$event.el?.complete && !$event.el.naturalWidth && emit('coverError', item.id)"
+                 alt="" loading="lazy" @error="emit('coverError', item.id)">
+          </UiImageReveal>
           <span v-else class="flex items-center gap-2 text-muted-foreground">
             <ImageOff :size="18" aria-hidden="true" /> {{ item.mediaPosition === null ? '暂无封面' : '封面加载失败' }}
           </span>

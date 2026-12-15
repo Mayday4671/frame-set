@@ -159,9 +159,11 @@ function casePath(item: AdminCaseSummary) {
                   @pointerenter="prefetch(`/api/admin/cases/${item.id}`)" @focus="prefetch(`/api/admin/cases/${item.id}`)">
           <div class="preview-cover">
             <AdminMediaGlow :radius="11" />
-            <img v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" class="absolute inset-0 size-full object-cover object-[center_30%]"
-                 @vue:mounted="$event.el?.complete && !$event.el.naturalWidth && failedCovers.add(item.id)"
-                 :src="coverUrl(item)" alt="" @error="failedCovers.add(item.id)">
+            <UiImageReveal v-if="item.mediaPosition !== null && !failedCovers.has(item.id)" class="size-full">
+              <img class="absolute inset-0 size-full object-cover object-[center_30%]"
+                   @vue:mounted="$event.el?.complete && !$event.el.naturalWidth && failedCovers.add(item.id)"
+                   :src="coverUrl(item)" alt="" @error="failedCovers.add(item.id)">
+            </UiImageReveal>
             <ImageOff v-else :aria-label="item.mediaPosition === null ? '暂无封面' : '封面加载失败'" />
           </div>
           <span class="caption"><b>{{ item.title }}</b><AdminCaseStatus :status="item.status" /></span>

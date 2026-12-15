@@ -32,8 +32,9 @@ function showImage(event: MouseEvent) {
             @click="showImage">
       <span class="import-photo">
         <AdminMediaGlow />
-        <img v-if="active && failed !== active" :key="active" :src="active" :alt="title" loading="lazy" referrerpolicy="no-referrer"
-             @error="failed = active">
+        <UiImageReveal v-if="active && failed !== active" class="size-full">
+          <img :key="active" :src="active" :alt="title" loading="lazy" referrerpolicy="no-referrer" @error="failed = active">
+        </UiImageReveal>
         <span v-else class="grid h-full content-center justify-items-center gap-2 text-muted-foreground">
           <ImageOff aria-hidden="true" /> 图片加载失败
         </span>

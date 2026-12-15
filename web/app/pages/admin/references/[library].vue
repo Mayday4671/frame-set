@@ -307,13 +307,15 @@ async function ingest() {
             <AdminMediaGlow />
             <div class="reference-cover" :data-library="library" :data-source="item.source.key">
               <button type="button" class="block size-full" :aria-label="'查看 ' + item.title" @click="detail = item">
-                <!-- 姿势图需要保留头脚，用同一缩略图延伸底色，前景保持清晰。 -->
-                <ReferencePicture v-if="library === 'pose'" :image="item.images[coverIndex(item)]" thumbnail alt="" aria-hidden="true"
-                                  loading="lazy" class="pointer-events-none absolute inset-0 size-full scale-125 object-cover blur-xl" />
-                <ReferencePicture :image="item.images[coverIndex(item)]" thumbnail :alt="item.images[coverIndex(item)]?.alt || item.title"
-                                  :loading="index < fittedGallerySize ? 'eager' : 'lazy'" class="reference-thumbnail relative size-full">
-                  暂无图片
-                </ReferencePicture>
+                <UiImageReveal class="size-full">
+                  <!-- 姿势图需要保留头脚，用同一缩略图延伸底色，前景保持清晰。 -->
+                  <ReferencePicture v-if="library === 'pose'" :image="item.images[coverIndex(item)]" thumbnail alt="" aria-hidden="true"
+                                    loading="lazy" class="pointer-events-none absolute inset-0 size-full scale-125 object-cover blur-xl" />
+                  <ReferencePicture :image="item.images[coverIndex(item)]" thumbnail :alt="item.images[coverIndex(item)]?.alt || item.title"
+                                    :loading="index < fittedGallerySize ? 'eager' : 'lazy'" class="reference-thumbnail relative size-full">
+                    暂无图片
+                  </ReferencePicture>
+                </UiImageReveal>
               </button>
               <ShadcnCheckbox class="reference-check" :model-value="checked.has(item.id)" :disabled="listBusy"
                               :aria-label="'选择 ' + item.title" @update:model-value="checkRow(item.id, $event)" />

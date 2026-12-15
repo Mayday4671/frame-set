@@ -343,11 +343,13 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
                       :aria-label="(isPicked(entry.item, entry.image.url) ? '已选用 ' : '选用 ') + entry.item.title"
                       @click="chooseReference(entry.item, entry.image.url)">
                 <div class="studio-fav-card-media" :data-kind="activeTab">
-                  <ReferencePicture :image="entry.image" thumbnail :alt="entry.item.title" loading="lazy"
-                                    :width="entry.image.width ?? undefined" :height="entry.image.height ?? undefined"
-                                    class="h-auto w-full text-xs">
-                    图片暂不可用
-                  </ReferencePicture>
+                  <UiImageReveal>
+                    <ReferencePicture :image="entry.image" thumbnail :alt="entry.item.title" loading="lazy"
+                                      :width="entry.image.width ?? undefined" :height="entry.image.height ?? undefined"
+                                      class="h-auto w-full text-xs">
+                      图片暂不可用
+                    </ReferencePicture>
+                  </UiImageReveal>
 
                   <span v-if="isPicked(entry.item, entry.image.url)" class="studio-fav-picked-pill">
                     <Check class="size-3" aria-hidden="true" /> 当前已选

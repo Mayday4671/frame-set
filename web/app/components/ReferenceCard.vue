@@ -49,11 +49,13 @@ const tags = computed(() => props.item.library === 'costume'
     <div class="reference-card-media">
       <button type="button" class="reference-card-image" :aria-label="(compact ? '选中 ' : '查看 ') + item.title"
               :aria-pressed="compact ? highlighted : undefined" @click="!compact && $emit('preview', current)">
-        <ReferencePicture :image="current" thumbnail :alt="current.alt || item.title"
-                          :width="current.width ?? undefined" :height="current.height ?? undefined"
-                          loading="lazy" decoding="async" class="text-xs">
-          图片暂不可用
-        </ReferencePicture>
+        <UiImageReveal>
+          <ReferencePicture :image="current" thumbnail :alt="current.alt || item.title"
+                            :width="current.width ?? undefined" :height="current.height ?? undefined"
+                            loading="lazy" decoding="async" class="text-xs">
+            图片暂不可用
+          </ReferencePicture>
+        </UiImageReveal>
       </button>
       <UiBadge v-if="leftBadge" class="reference-media-badge reference-badge-start rounded-full border-white/15 bg-zinc-900/78 px-1.5 font-semibold text-white backdrop-blur-xs">{{ leftBadge }}</UiBadge>
       <UiBadge v-if="rightBadge" class="reference-media-badge reference-badge-end rounded-full border-border bg-card/90 px-1.5 font-semibold text-foreground shadow-xs backdrop-blur-xs">{{ rightBadge }}</UiBadge>
