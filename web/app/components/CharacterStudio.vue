@@ -369,7 +369,7 @@ function handleApiConfigSaved(nextProvider: ImageProvider, nextModel: string) {
 }
 
 function libraryLink(library: ReferenceLibrary) {
-  return '/references/' + library
+  return library === 'costume' ? '/references/costume?latest=true' : '/references/' + library
 }
 
 function openReferenceLibrary(library: ReferenceLibrary) {

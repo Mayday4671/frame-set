@@ -63,9 +63,12 @@ interface AdminCaseMapper {
                                   @Param("status") String status, @Param("rightsLicense") String rightsLicense,
                                   @Param("rightsEvidenceUrl") String rightsEvidenceUrl, @Param("importBatchId") long importBatchId);
 
+    List<String> findExistingExternalIds(@Param("sourceKey") String sourceKey,
+                                         @Param("externalIds") List<String> externalIds);
+
     AdminImports.ImportedCase lockImportedCase(@Param("sourceKey") String sourceKey, @Param("externalId") String externalId);
 
-    void insertCaseTagIgnore(@Param("caseId") long caseId, @Param("tagSlug") String tagSlug);
+    void insertCaseTagsIgnore(@Param("caseId") long caseId, @Param("tagSlugs") List<String> tagSlugs);
 
     List<Long> lockIdsForDelete(@Param("ids") List<Long> ids);
 

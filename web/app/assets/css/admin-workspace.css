@@ -424,13 +424,14 @@
 }
 .admin-workspace .ui-pagination p { font-size: var(--admin-label); }
 .admin-workspace .ui-pagination-controls { margin-inline-start: auto; }
-:root[data-admin-theme] .ui-pagination-controls :is(button, [data-slot="pagination-ellipsis"]) {
-  width: var(--pagination-height);
+:root[data-admin-theme] .ui-pagination-controls :is(input, button, [data-slot="pagination-ellipsis"]) {
   min-width: var(--pagination-height);
   height: var(--pagination-height);
   font-size: var(--admin-label);
 }
-:root[data-admin-theme] .ui-pagination-controls button[data-slot="pagination-item"] { width: auto; }
+:root[data-admin-theme] .ui-pagination-controls :is([data-slot="pagination-previous"], [data-slot="pagination-next"], [data-slot="pagination-ellipsis"]) {
+  width: var(--pagination-height);
+}
 :root[data-admin-theme] .ui-pagination-sizes {
   padding: 0;
   gap: 0;

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** 根据当前页和总页数生成翻页控件及省略项。 */
+/** 统一处理列表翻页、指定页码跳转和每页条数选择。 */
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
+import { useToastManager } from 'reka-ui'
 
 const props = withDefaults(defineProps<{
   page: number; pageSize: number; total: number; busy?: boolean; pageSizes?: number[]
@@ -15,6 +16,25 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ page: [number]; pageSize: [number]; autoSize: [number] }>()
 const first = computed(() => (props.page - 1) * props.pageSize + 1)
 const last = computed(() => Math.min(props.page * props.pageSize, props.total))
+const pageCount = computed(() => Math.ceil(props.total / props.pageSize))
+const targetPage = ref('')
+const { add: notify } = useToastManager()
+
+watch(() => [props.page, props.pageSize, props.total], () => { targetPage.value = '' })
+
+function jumpToPage() {
+  if (props.busy || pageCount.value <= 1) return
+  const value = targetPage.value.trim()
+  const next = Number(value)
+  // 仅接受十进制整数，避免小数或科学计数法被当作页码提交。
+  if (!/^\d+$/.test(value) || next < 1 || next > pageCount.value) {
+    notify({ status: 'error', title: `请输入 1 到 ${pageCount.value} 之间的整数页码` })
+    return
+  }
+  targetPage.value = ''
+  if (next !== props.page) emit('page', next)
+}
+
 const footer = useTemplateRef<HTMLElement>('footer')
 const tableArea = shallowRef<HTMLElement>()
 const fittedSize = ref<number>()
@@ -55,7 +75,7 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
 </script>
 
 <template>
-  <footer ref="footer" class="ui-pagination">
+  <footer ref="footer" class="ui-pagination @container">
     <p class="text-sm tabular-nums text-muted-foreground" aria-live="polite">
       <template v-if="total">显示 {{ first }}–{{ last }} / </template>共 {{ total }} 条
     </p>
@@ -65,9 +85,10 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
       <UiButton unstyled v-for="size in visiblePageSizes" :key="size" type="button" :aria-pressed="!autoFit && size === pageSize" :disabled="busy"
               @click="(autoFit || size !== pageSize) && emit('pageSize', size)">{{ size }} 条/页</UiButton>
     </div>
-    <div class="ui-pagination-controls">
+    <!-- 窄屏让跳转框和统计并排，页码按钮另起一行。 -->
+    <div class="ui-pagination-controls @max-[520px]:contents">
       <ShadcnPagination :page="page" :items-per-page="pageSize" :total="total" :disabled="busy"
-                        :sibling-count="1" show-edges :aria-label="label" class="mx-0 w-auto justify-start"
+                        :sibling-count="1" show-edges :aria-label="label" class="mx-0 w-auto justify-start @max-[520px]:order-last"
                         @update:page="emit('page', $event)">
         <ShadcnPaginationContent v-slot="{ items }" class="flex-wrap">
           <ShadcnPaginationPrevious as-child>
@@ -91,6 +112,12 @@ watch(() => [props.busy, props.total, props.page, props.pageSize, props.fitPause
           </ShadcnPaginationNext>
         </ShadcnPaginationContent>
       </ShadcnPagination>
+      <form v-if="pageCount > 1" class="ui-pagination-jump flex items-center gap-1 @max-[520px]:ms-auto" @submit.prevent="jumpToPage">
+        <InspiraIInput v-model="targetPage" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off"
+                       aria-label="跳转页码" :title="`请输入 1 到 ${pageCount} 之间的页码`" placeholder="页码"
+                       :disabled="busy" container-class="p-0" class="h-8 w-16 px-1 py-0 text-center text-xs tabular-nums" />
+        <UiButton type="submit" variant="outline" size="sm" class="size-8 w-auto px-2" :disabled="busy || !targetPage.trim()">跳转</UiButton>
+      </form>
     </div>
   </footer>
 </template>

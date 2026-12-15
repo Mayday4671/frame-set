@@ -55,7 +55,6 @@ class ImportFiles {
                     .map(error -> error.getPropertyPath() + " " + error.getMessage())
                     .sorted().limit(5).toList();
             if (!errors.isEmpty()) throw invalid(String.join("、", errors));
-            if (manifest.cases().size() > 40) throw invalid("每批最多导入 40 条案例");
 
             var assets = new TreeMap<String, UploadedImage>();
             for (var file : files == null ? List.<MultipartFile>of() : files) {

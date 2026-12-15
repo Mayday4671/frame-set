@@ -31,7 +31,7 @@ const primaryLinks = [
   { label: '图库总览', to: '/', icon: LayoutGrid },
   { label: '纯提示词', to: '/prompts', icon: FileText },
   { ...referenceStudioLink, shortLabel: '合成台', icon: Sparkles },
-  { label: 'AI 娘化', shortLabel: 'AI 娘化', to: '/ai-niang', icon: Bot },
+  { label: 'AI娘', to: '/ai-niang', icon: Bot },
 ]
 const accountLinks = [
   { label: '我的收藏', to: '/favorites', icon: Bookmark },

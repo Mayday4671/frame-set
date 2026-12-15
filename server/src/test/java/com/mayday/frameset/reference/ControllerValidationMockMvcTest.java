@@ -33,6 +33,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class ControllerValidationMockMvcTest {
 
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,true"})
+    void studioCostumesUseNewestFirstWithoutChangingGalleryOrder(boolean latest, boolean mixed) throws Exception {
+        var references = mock(References.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new ReferenceController(references)).build();
+        var request = get("/api/v1/references").param("library", "costume").param("page", "2");
+        if (latest) request.param("latest", "true");
+
+        mvc.perform(request).andExpect(status().isOk());
+        verify(references).browse(new References.Browse("costume", "", "", "", "", false, true, true, null, mixed), 2, 24);
+    }
+
     @Test
     void invalidReferenceLibraryReturnsBadRequestInsteadOfServerError() throws Exception {
         MockMvc mvc = MockMvcBuilders

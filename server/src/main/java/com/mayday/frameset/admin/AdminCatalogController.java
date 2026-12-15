@@ -87,12 +87,13 @@ class AdminCatalogController {
     }
 
     /**
-     * 执行素材批量导入并按清单指纹保证幂等。
+     * 按清单指纹幂等入库，仅在管理员选择发布时上架本批新增案例。
      */
     @PostMapping(value = "/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     AdminImports.ImportResult importCases(@RequestPart("manifest") MultipartFile manifest,
-                                        @RequestPart(value = "images", required = false) List<MultipartFile> images, Principal user) {
-        return imports.save(files.read(manifest, images, false), user.getName());
+                                          @RequestPart(value = "images", required = false) List<MultipartFile> images,
+                                          @RequestParam(defaultValue = "false") boolean publish, Principal user) {
+        return imports.save(files.read(manifest, images, false), publish, user.getName());
     }
 
     /**

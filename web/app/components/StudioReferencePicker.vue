@@ -25,6 +25,7 @@ const { selected: selectedFacets, groups: facetGroups, query: filterQuery, activ
   useReferenceFilters(props.library, facets, () => props.safe)
 const query = computed(() => ({
   ...libraryQuery.value, ...filterQuery.value, q: term.value, page: page.value, pageSize,
+  latest: props.library === 'costume' || undefined,
 }))
 const { data, status, error, refresh } = useLazyFetch<AdminPage<ReferenceItem>>('/api/v1/references', { query, server: false })
 const loadingCards = computed(() => status.value === 'idle' || status.value === 'pending')

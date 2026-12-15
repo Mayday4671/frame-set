@@ -18,7 +18,8 @@ import jakarta.validation.constraints.Size;
 record ImportManifest(
         @Min(1) @Max(1) int version,
         @Valid @NotNull Source source,
-        @NotNull @Size(min = 1, max = 200) List<@Valid @NotNull Item> cases) {
+        @NotNull @Size(min = 1, max = 1000, message = "每批应包含 {min}–{max} 条案例")
+        List<@Valid @NotNull Item> cases) {
 
     /** 字典编码统一正则：小写字母数字与短横线分隔（slug 规范） */
     static final String KEY = "[a-z0-9]+(?:-[a-z0-9]+)*";

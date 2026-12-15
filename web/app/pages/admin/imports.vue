@@ -3,12 +3,13 @@
  * 后台素材批量导入页面。
  * 实现“上传清单与图片 → 服务端校验与重复预检 → 确认幂等入库”三步向导，并联动下方导入历史列表。
  */
-import { Check, FileCheck2, FileJson, ImageOff, ImagePlus, Link2 } from '@lucide/vue'
+import { Check, FileCheck2, FileJson, ImagePlus, Link2, Undo2 } from '@lucide/vue'
 import { StepperIndicator, StepperItem, StepperRoot, StepperTitle, useToastManager } from 'reka-ui'
-import { useMediaQuery } from '@vueuse/core'
-import type { AdminImportBatch, CaseStatus } from '~/types/admin'
+import type { AdminImportBatch } from '~/types/admin'
 
 type Batch = AdminImportBatch & { complete: boolean; previousImportedCases?: number }
+type ManifestImage = { file?: string; url?: string }
+type Manifest = { cases: { images: ManifestImage[] }[] }
 
 interface Preview {
   /** 本批导入清单声明的来源名称 */
@@ -27,14 +28,6 @@ interface Preview {
     evidenceUrl: string | null
     /** 提示词预览文本 */
     prompt: string
-    /** 本地上传图片中的封面文件名 */
-    cover: string | null
-    /** 远程封面图 URL */
-    coverUrl: string | null
-    /** 案例包含的图片数量 */
-    imageCount: number
-    /** 预计入库后的初始审核状态 */
-    status: CaseStatus
     /** 是否与库中既有记录重复（重复项将在入库时跳过） */
     duplicate: boolean
   }[]
@@ -44,13 +37,17 @@ definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useSeoMeta({ title: '素材导入', robots: 'noindex' })
 
 const steps = ['上传文件', '校验预览', '确认入库']
+const maxImportCases = 1000
+const maxManifestMiB = 3
 const { mutate } = useAdminAuth()
 const historyRef = ref<{ refreshFirstPage: () => Promise<void> }>()
 const manifests = shallowRef<File[]>([])
 const manifest = computed(() => manifests.value[0])
 const images = shallowRef<File[]>([])
 const previews = shallowRef<Record<string, string>>({})
-const result = shallowRef<Preview>()
+const result = shallowRef<Preview & { original: Manifest }>()
+const publish = ref(true)
+const removed = shallowRef<string[]>([])
 const completed = shallowRef<Batch>()
 const busy = ref(false)
 const xBatchOpen = ref(false)
@@ -58,36 +55,50 @@ const { add: notify } = useToastManager()
 const step = computed(() => completed.value ? 3 : result.value ? 2 : 1)
 const stepHeading = ref<HTMLElement>()
 const previewPage = ref(1)
-const twoRows = useMediaQuery('(min-width: 1400px) and (min-height: 1240px)')
-const previewSize = computed(() => twoRows.value ? 8 : 4)
-const failedCovers = reactive(new Set<string>())
-const coverOpen = ref(false)
-const coverPreview = shallowRef<{ src: string; title: string; ratio: number }>()
+const previewGrid = useTemplateRef<HTMLElement>('previewGrid')
+const fittedSize = ref(16)
+const manualSize = ref<number>()
+const previewSize = computed(() => manualSize.value ?? fittedSize.value)
+// 按网格实际宽高排整行，选择更多条目时保持卡片尺寸，仅在网格内滚动。
+const rowHeight = useAdminGalleryFit(previewGrid, {
+  paused: () => false,
+  minHeight: () => 236,
+  maxRows: 6,
+  onFit(size) {
+    fittedSize.value = size
+    if (manualSize.value && manualSize.value <= size) manualSize.value = undefined
+  },
+})
+const previewSizes = computed(() => [fittedSize.value, ...[24, 48, 96].filter(size => size > fittedSize.value)])
+// 预检按清单顺序返回，来源编号在批次内唯一。整组过滤，撤销后恢复原始位置和全部配图。
+const pending = computed(() => {
+  const batch = result.value
+  if (!batch) return []
+  const excluded = new Set(removed.value)
+  return batch.cases.map((item, index) => ({
+    ...item,
+    entry: batch.original.cases[index]!,
+  })).filter(item => !excluded.has(item.externalId))
+})
+const duplicateCount = computed(() => pending.value.filter(item => item.duplicate).length)
+const newCount = computed(() => pending.value.length - duplicateCount.value)
 const previewCases = computed(() => {
   const start = (previewPage.value - 1) * previewSize.value
-  return result.value?.cases.slice(start, start + previewSize.value).map(item => ({
+  return pending.value.slice(start, start + previewSize.value).map(item => ({
     ...item,
-    src: item.coverUrl || (item.cover ? previews.value[item.cover] : undefined),
-  })) ?? []
+    sources: item.entry.images.map(image => image.url || previews.value[image.file!] || ''),
+  }))
 })
-watch(previewCases, () => failedCovers.clear())
+watch(() => pending.value.length, count => {
+  previewPage.value = Math.min(previewPage.value, Math.max(1, Math.ceil(count / previewSize.value)))
+})
 watch(previewSize, (size, previous) => {
   previewPage.value = Math.floor((previewPage.value - 1) * previous / size) + 1
 })
-const duplicateCount = computed(() => result.value?.cases.filter(item => item.duplicate).length ?? 0)
-
-function showCover(event: MouseEvent, title: string) {
-  const image = (event.currentTarget as HTMLButtonElement).querySelector('img')
-  if (!image?.naturalHeight) return
-  const ratio = Math.min(2.4, Math.max(.4, image.naturalWidth / image.naturalHeight))
-  coverPreview.value = { src: image.src, title, ratio }
-  coverOpen.value = true
-}
+watch([previewPage, previewSize], () => previewGrid.value?.scrollTo(0, 0), { flush: 'post' })
 
 /** 释放本地图片预览产生的 Blob Object URL，避免内存泄漏 */
 function discardThumbnails() {
-  coverOpen.value = false
-  coverPreview.value = undefined
   for (const url of Object.values(previews.value)) URL.revokeObjectURL(url)
   previews.value = {}
 }
@@ -95,6 +106,8 @@ function discardThumbnails() {
 /** 返回第一步重新调整上传文件并清除上次预检/完成态 */
 function editFiles() {
   previewPage.value = 1
+  removed.value = []
+  publish.value = true
   discardThumbnails()
   result.value = undefined
   completed.value = undefined
@@ -122,26 +135,61 @@ watch(step, () => stepHeading.value?.focus(), { flush: 'post' })
 
 onBeforeUnmount(discardThumbnails)
 
-/** 提交 manifest 与本地图片到后端执行预检（commit=false）或正式入库（commit=true） */
-async function upload(commit: boolean) {
-  if (!manifest.value || busy.value || (commit && !result.value)) return
-  busy.value = true
-  const form = new FormData()
-  form.append('manifest', manifest.value)
-  for (const image of images.value) form.append('images', image)
+/** 上传附件前先按案例数检查清单，组图只计一条，完整字段校验交给后端。 */
+async function readManifest(file: File): Promise<Manifest | string> {
+  if (file.size > maxManifestMiB * 1024 * 1024) return `清单超过 ${maxManifestMiB} MiB，请拆分后重试。`
   try {
+    const data = JSON.parse(await file.text()) as Manifest
+    if (!Array.isArray(data?.cases)) return '请选择案例库清单，根节点需包含 cases 数组。'
+    if (!data.cases.length || data.cases.length > maxImportCases) {
+      return `当前清单有 ${data.cases.length} 条案例，每批应包含 1–${maxImportCases} 条。`
+    }
+    return data
+  } catch {
+    return '无法读取清单，请检查文件是否为有效的 UTF-8 JSON。'
+  }
+}
+
+/** 未编辑时保留原文件指纹。移除整组后只提交剩余案例及其引用的附件，共用文件仍需保留。 */
+function importForm(file: File, commit: boolean) {
+  const form = new FormData()
+  let attachments = images.value
+  if (commit && result.value && removed.value.length) {
+    const cases = pending.value.map(item => item.entry)
+    const used = new Set(cases.flatMap(entry => entry.images.map(image => image.file)))
+    attachments = attachments.filter(image => used.has(image.name))
+    const json = JSON.stringify({ ...result.value.original, cases })
+    file = new File([json], file.name, { type: 'application/json' })
+  }
+  form.append('manifest', file)
+  for (const image of attachments) form.append('images', image)
+  if (commit) form.append('publish', String(publish.value))
+  return form
+}
+
+/** 提交清单与本地图片到后端执行预检或正式入库。 */
+async function upload(commit: boolean) {
+  if (!manifest.value || busy.value || (commit && !newCount.value)) return
+  busy.value = true
+  try {
+    const form = importForm(manifest.value, commit)
     if (commit) {
       completed.value = await mutate<Batch>('/api/admin/imports', 'POST', form)
       result.value = undefined
+      removed.value = []
       notify({ status: 'success', title: '素材已入库' })
       discardThumbnails()
       await Promise.allSettled([refreshNuxtData('admin-shell-counts'), historyRef.value?.refreshFirstPage()])
     } else {
-      result.value = await mutate<Preview>('/api/admin/imports/preview', 'POST', form)
+      const original = await readManifest(manifest.value)
+      if (typeof original === 'string') {
+        notify({ status: 'error', title: '素材校验失败', description: original })
+        return
+      }
+      const preview = await mutate<Preview>('/api/admin/imports/preview', 'POST', form)
+      result.value = { ...preview, original }
       discardThumbnails()
-      const covers = new Set(result.value.cases.map(item => item.cover))
-      previews.value = Object.fromEntries(images.value.filter(file => covers.has(file.name))
-        .map(file => [file.name, URL.createObjectURL(file)]))
+      previews.value = Object.fromEntries(images.value.map(file => [file.name, URL.createObjectURL(file)]))
     }
   } catch (error) {
     notify({ status: 'error', title: commit ? '入库失败' : '素材校验失败', description: adminErrorMessage(error, '请检查文件后重试。') })
@@ -188,7 +236,7 @@ async function upload(commit: boolean) {
           <p v-if="completed.previousImportedCases != null" role="status">
             本次未重复导入。原批次 #{{ completed.id }} 新增 {{ completed.previousImportedCases }} 条案例，跳过 {{ completed.totalCases - completed.previousImportedCases }} 条重复记录。
           </p>
-          <p v-else role="status">已导入 {{ completed.importedCases }} 条案例，跳过 {{ completed.totalCases - completed.importedCases }} 条重复记录。</p>
+          <p v-else role="status">已{{ publish ? '发布' : '存为草稿' }} {{ completed.importedCases }} 条案例，跳过 {{ completed.totalCases - completed.importedCases }} 条重复记录。</p>
           <div class="admin-actions">
             <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="reset">继续导入</UiButton>
             <UiButton size="sm" to="/admin/cases">前往案例管理</UiButton>
@@ -202,50 +250,59 @@ async function upload(commit: boolean) {
           <div class="import-preview-summary">
             <h2 ref="stepHeading" tabindex="-1">{{ manifest?.name }} 校验通过</h2>
             <p>
-              {{ result.sourceName }} · 新增有效 {{ result.cases.length - duplicateCount }} 条 · 重复跳过 {{ duplicateCount }} 条
+              {{ result.sourceName }} · 待导入 {{ newCount }} 条 · 重复跳过 {{ duplicateCount }} 条
+              <span v-if="removed.length"> · 已移除 {{ removed.length }} 组</span>
             </p>
           </div>
           <div class="admin-actions">
+            <UiButton v-if="removed.length" type="button" variant="outline" size="sm" :disabled="busy"
+                      @click="removed = removed.slice(0, -1)">
+              <Undo2 aria-hidden="true" /> 撤销移除
+            </UiButton>
             <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="editFiles">调整文件</UiButton>
-            <UiButton type="button" size="sm" :disabled="busy" @click="upload(true)">
-              {{ busy ? '正在入库…' : '确认入库' }}
+            <label class="flex items-center gap-2 text-sm">
+              <ShadcnCheckbox v-model="publish" :disabled="busy || !newCount" />导入后立即发布
+            </label>
+            <UiButton type="button" size="sm" :disabled="busy || !newCount" @click="upload(true)">
+              {{ busy ? '正在入库…' : publish ? '确认入库并发布' : '确认存为草稿' }}
             </UiButton>
           </div>
         </header>
-        <ul class="import-preview-grid" tabindex="0" aria-label="预检案例">
+        <div v-if="!pending.length" class="grid place-items-center text-muted-foreground" role="status">
+          已移除全部案例，可撤销移除或调整文件。
+        </div>
+        <ul v-else ref="previewGrid" class="import-preview-grid" tabindex="0" aria-label="预检案例"
+            :style="{ '--preview-row': rowHeight ? rowHeight + 'px' : undefined }">
           <li v-for="item in previewCases" :key="item.externalId" class="import-preview-tile">
-            <button v-if="item.src && !failedCovers.has(item.externalId)" type="button" class="import-thumbnail"
-                    :disabled="busy" :aria-label="'查看完整封面 ' + item.title" aria-haspopup="dialog" title="查看完整封面"
-                    @click="showCover($event, item.title)">
-              <AdminMediaGlow />
-              <img :src="item.src" :alt="item.title" width="480" height="320" referrerpolicy="no-referrer"
-                   @error="failedCovers.add(item.externalId)">
-            </button>
-            <div v-else-if="item.imageCount" class="import-placeholder"><ImageOff class="size-8" aria-hidden="true" /> 封面加载失败</div>
-            <div v-else class="import-placeholder"><FileJson class="size-8" aria-hidden="true" /> 纯提示词</div>
-            <div class="import-preview-copy">
-              <h3>
-                <span class="truncate" :title="item.title">{{ item.title }}</span>
-                <UiBadge v-if="item.duplicate" variant="warning">重复</UiBadge>
-                <AdminCaseStatus v-else :status="item.status" />
-              </h3>
-              <p class="import-help">{{ item.imageCount }} 张图 · {{ item.license ?? '待补授权' }}</p>
-              <p class="import-prompt" tabindex="0">{{ item.prompt }}</p>
-              <div class="admin-actions">
-                <a :href="item.sourceUrl" target="_blank" rel="noopener noreferrer">原始来源</a>
-                <a v-if="item.evidenceUrl" :href="item.evidenceUrl" target="_blank" rel="noopener noreferrer">授权依据</a>
+            <AdminImportImages :sources="item.sources" :title="item.title" :busy="busy" :duplicate="item.duplicate"
+                               @remove="removed = [...removed, item.externalId]">
+              <dl class="reference-preview-facts">
+                <dt>来源</dt>
+                <dd><a :href="item.sourceUrl" target="_blank" rel="noopener noreferrer">查看原文 ↗</a></dd>
+                <dt>授权</dt>
+                <dd>
+                  <a v-if="item.evidenceUrl" :href="item.evidenceUrl" target="_blank" rel="noopener noreferrer">{{ item.license || '授权依据' }} ↗</a>
+                  <template v-else>{{ item.license || '待补授权' }}</template>
+                </dd>
+              </dl>
+              <div class="reference-preview-prompt">
+                <h4 class="mb-2 text-sm font-medium">提示词</h4>
+                <p>{{ item.prompt }}</p>
               </div>
-            </div>
+            </AdminImportImages>
           </li>
         </ul>
-        <UiPagination :page="previewPage" :page-size="previewSize" :total="result.cases.length" :page-sizes="[]" label="预检案例分页" :busy="busy" @page="previewPage = $event" />
+        <UiPagination v-if="pending.length" :page="previewPage" :page-size="previewSize" :total="pending.length"
+                      :page-sizes="previewSizes" label="预检案例分页" :busy="busy" @page="previewPage = $event"
+                      @page-size="manualSize = $event === fittedSize ? undefined : $event" />
       </template>
 
       <template v-else>
         <h2 ref="stepHeading" class="sr-only" tabindex="-1">上传新批次</h2>
         <div class="import-upload-grid">
           <InspiraFileUpload id="import-manifest" :model-value="manifests" :icon="FileJson" required
-                             title="选择或拖入 manifest.json 清单" description="UTF-8 JSON，最大 3 MiB"
+                             title="选择或拖入 manifest.json 清单"
+                             :description="`UTF-8 JSON，最大 ${maxManifestMiB} MiB，每批最多 ${maxImportCases} 条案例`"
                              accept=".json" :disabled="busy" @update:model-value="setManifest" @invalid="notify({ status: 'error', title: $event })" />
           <InspiraFileUpload id="import-images" :model-value="images" :icon="ImagePlus" multiple
                              title="选择或拖入本地图片" description="JPG / PNG，远程图片可跳过"
@@ -256,13 +313,6 @@ async function upload(commit: boolean) {
     </section>
 
     <AdminImportHistory v-show="!result" ref="historyRef" />
-    <UiDialog v-if="coverPreview" v-model:open="coverOpen" wide :title="coverPreview.title"
-              panel-class="reference-preview-dialog studio-lightbox-dialog"
-              :panel-style="{ '--studio-lightbox-ratio': String(coverPreview.ratio) }">
-      <div class="studio-lightbox-body">
-        <ReferenceImageViewer :src="coverPreview.src" :alt="coverPreview.title" fill />
-      </div>
-    </UiDialog>
     <AdminXPostBatchImport v-if="xBatchOpen" v-model:open="xBatchOpen" @published="refreshNuxtData('admin-shell-counts'); historyRef?.refreshFirstPage()" />
   </div>
 </template>
@@ -355,7 +405,7 @@ async function upload(commit: boolean) {
 }
 .import-preview-summary { flex: 1 1 20rem; min-width: 0; overflow-wrap: anywhere; }
 .import-preview-header h2, .import-completion h2 { font-size: 1.2em; font-weight: 600; }
-.import-preview-header p, .import-completion p, .import-help { color: var(--muted-foreground); font-size: .93em; }
+.import-preview-header p, .import-completion p { color: var(--muted-foreground); font-size: .93em; }
 .import-preview-summary p { margin-top: .4em; }
 .import-result-icon { color: var(--primary); }
 .import-completion {
@@ -388,23 +438,14 @@ async function upload(commit: boolean) {
   min-height: 0;
   overflow: auto;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: minmax(21rem, 1fr);
-  gap: var(--admin-gap, 1.25rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(178px, 9.5vw, 218px)), 1fr));
+  grid-auto-rows: clamp(236px, var(--preview-row, 280px), 340px);
+  align-content: start;
+  gap: 16px;
 }
-.import-preview-tile { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; gap: 1em; }
-.import-thumbnail, .import-placeholder { min-width: 0; min-height: 0; border-radius: .85rem; background: var(--muted); }
-.import-thumbnail { position: relative; overflow: hidden; cursor: zoom-in; border-radius: 12px; }
-.import-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
-.import-placeholder { display: grid; justify-items: center; align-content: center; gap: .75rem; color: var(--muted-foreground); }
-.import-preview-copy { display: grid; gap: .65em; min-width: 0; }
-.import-preview-copy h3 { display: flex; align-items: center; justify-content: space-between; gap: .6em; min-width: 0; font-weight: 600; }
-.import-preview-copy .admin-actions { justify-content: flex-start; gap: 1.5rem; font-size: .92em; color: var(--primary); }
-.import-preview-copy a:hover { text-decoration: underline; }
-.import-prompt { margin: 0; height: 3.3em; line-height: 1.65; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .93em; }
-@container (width < 960px) { .import-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.import-preview-tile { min-width: 0; min-height: 0; overflow: clip; }
 @container (width < 680px) {
-  .import-upload-grid, .import-preview-grid { grid-template-columns: minmax(0, 1fr); }
+  .import-upload-grid { grid-template-columns: minmax(0, 1fr); }
   .import-stepbar, .import-actions { gap: .65em; }
   .import-actions { width: 100%; }
   .import-actions > button { flex: 1 0 auto; }

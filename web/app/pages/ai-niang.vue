@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 「AI 娘化」专属专题页（/ai-niang）。
+ * 「AI娘」专属专题页（/ai-niang）。
  * 收录 18 位主流 AI 大模型拟人化角色档案（立绘、三视图、设定图、壁纸）及 29 篇 B 站/X 二创合集，
  * 并与人像颜值库及 AI 角色合成台打通，支持一键选图送入合成台进行换装与换姿二创。
  */
@@ -76,7 +76,7 @@ interface AiNiangCatalog {
 }
 
 useSeoMeta({
-  title: 'AI 娘化档案库',
+  title: 'AI娘档案库',
   description: '主流 AI 大模型拟人化角色立绘、三视图、设定图、壁纸与二创视频合集，支持一键送入 AI 角色合成台。',
 })
 
@@ -228,25 +228,25 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
 </script>
 
 <template>
-  <section class="mx-auto flex w-full max-w-[1440px] flex-col gap-4">
+  <section class="flex w-full flex-col gap-4">
     <!-- 顶部全家福全景横幅 + 筛选工具条 -->
     <UiCard class="overflow-hidden">
       <div class="group relative w-full overflow-hidden bg-[#1a1310]">
-        <!-- 紧凑全景高度裁掉多余天花板与地面，保留左右全部 18 位角色及上半身完整露脸 -->
+        <!-- 宽屏保持全景构图，窄屏预留标题和操作区高度。 -->
         <button type="button"
                 class="block w-full cursor-zoom-in text-left focus-visible:outline-none"
-                aria-label="放大查看 AI 娘化全家福大图"
+                aria-label="放大查看 AI娘全家福大图"
                 @click="bannerLightboxOpen = true">
           <img src="/images/ai-niang-family-banner.jpg"
-               alt="AI 娘化全家福"
-               class="block h-[195px] w-full object-cover object-[center_48%] transition-transform duration-500 group-hover:scale-[1.015] sm:h-[220px] lg:h-[240px]">
+               alt="AI娘全家福"
+               class="block aspect-[6/1] min-h-[195px] w-full object-cover object-[center_48%] transition-transform duration-500 group-hover:scale-[1.015] sm:min-h-[220px] lg:min-h-[240px]">
         </button>
 
         <!-- 顶部角标 + 放大按钮 -->
         <div class="pointer-events-none absolute inset-x-3 top-2.5 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-3">
           <span class="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm">
             <Bot class="size-3.5 text-amber-200" aria-hidden="true" />
-            AI 娘化全家福 · 特别专题
+            AI娘全家福 · 特别专题
           </span>
           <button type="button"
                   class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-sm transition-colors hover:bg-black/65 hover:text-white"
@@ -258,7 +258,7 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
         <!-- 底部单行紧凑标题、统计胶囊与快捷入口（紧贴桌布下沿，绝不遮挡人物） -->
         <div class="pointer-events-none absolute inset-x-3 bottom-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:inset-x-4 sm:bottom-3">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 class="rounded-lg bg-black/55 px-2.5 py-1 text-base font-bold tracking-tight text-white sm:text-xl">AI 娘化档案库</h1>
+            <h1 class="rounded-lg bg-black/55 px-2.5 py-1 text-base font-bold tracking-tight text-white sm:text-xl">AI娘档案库</h1>
             <span class="rounded-full border border-white/25 bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
               {{ catalog.characterCount }} 位角色 · {{ catalog.imageCount }} 张设定图
             </span>
@@ -361,20 +361,20 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
 
     <!-- 加载失败兜底 -->
     <UiCard v-if="error && !catalog.characterCount" class="flex flex-col items-center justify-center gap-3 p-10 text-center">
-      <p class="text-sm text-muted-foreground">AI 娘化专题数据加载失败，请稍后重试。</p>
+      <p class="text-sm text-muted-foreground">AI娘专题数据加载失败，请稍后重试。</p>
       <UiButton type="button" variant="outline" size="sm" @click="refresh()">重新加载</UiButton>
     </UiCard>
 
     <!-- 角色档案网格 -->
     <template v-else-if="activeTab === 'characters'">
       <UiCard v-if="status === 'pending' && !catalog.characters.length" class="p-10 text-center text-sm text-muted-foreground">
-        正在加载 AI 娘化角色档案…
+        正在加载 AI娘角色档案…
       </UiCard>
       <UiCard v-else-if="!filteredCharacters.length" class="flex flex-col items-center gap-2 p-10 text-center">
         <p class="text-sm text-muted-foreground">没有找到匹配的角色档案</p>
         <UiButton type="button" variant="outline" size="sm" @click="searchQuery = ''; variantFilter = 'all'">重置筛选</UiButton>
       </UiCard>
-      <div v-else class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      <div v-else class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(244px,1fr))]">
         <article v-for="ch in filteredCharacters" :key="ch.id"
                  class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-md">
           <button type="button"
@@ -431,7 +431,7 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
           重置筛选
         </UiButton>
       </UiCard>
-      <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
         <a v-for="work in filteredFanworks" :key="work.id"
            :href="work.url" target="_blank" rel="noopener noreferrer"
            class="group flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-sm">
@@ -561,10 +561,10 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
 
     <!-- 全家福高清大图预览弹窗 -->
     <UiDialog v-model:open="bannerLightboxOpen"
-              title="AI 娘化全家福"
-              description="全员 18 位 AI 娘化角色全景合照"
+              title="AI娘全家福"
+              description="全员 18 位 AI娘角色全景合照"
               panel-class="reference-preview-dialog ai-family-dialog" wide>
-      <ReferenceImageViewer src="/images/ai-niang-family-banner.jpg" alt="AI 娘化全家福高清大图" class="w-full flex-1" fill />
+      <ReferenceImageViewer src="/images/ai-niang-family-banner.jpg" alt="AI娘全家福高清大图" class="w-full flex-1" fill />
     </UiDialog>
   </section>
 </template>

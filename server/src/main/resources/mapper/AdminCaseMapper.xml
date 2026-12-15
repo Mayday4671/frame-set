@@ -155,6 +155,14 @@
         ON DUPLICATE KEY UPDATE id = id
     </insert>
 
+    <select id="findExistingExternalIds" resultType="string">
+        SELECT external_id
+        FROM tbl_case_item
+        WHERE source_key = #{sourceKey}
+            AND external_id IN
+            <foreach collection="externalIds" item="externalId" open="(" separator="," close=")">#{externalId}</foreach>
+    </select>
+
     <select id="lockImportedCase" resultType="com.mayday.frameset.admin.AdminImports$ImportedCase">
         SELECT id, import_batch_id
         FROM tbl_case_item
@@ -162,9 +170,13 @@
         FOR UPDATE
     </select>
 
-    <insert id="insertCaseTagIgnore">
+    <insert id="insertCaseTagsIgnore">
         INSERT INTO tbl_case_tag (case_id, tag_id)
-        SELECT #{caseId}, id FROM tbl_dict_tag WHERE slug = #{tagSlug}
+        SELECT #{caseId}, id
+        FROM tbl_dict_tag
+        WHERE slug IN
+        <foreach collection="tagSlugs" item="tagSlug" open="(" separator="," close=")">#{tagSlug}</foreach>
+        ORDER BY id
         ON DUPLICATE KEY UPDATE case_id = case_id
     </insert>
 

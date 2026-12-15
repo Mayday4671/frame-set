@@ -13,7 +13,8 @@ definePageMeta({
   key: route => route.path,
   validate: route => ['pose', 'costume', 'portrait'].includes(String(route.params.library)),
 })
-const library = useRoute().params.library as ReferenceLibrary
+const route = useRoute()
+const library = route.params.library as ReferenceLibrary
 const info = getReferenceLibrary(library)
 useSeoMeta({ title: info.navLabel, description: info.description })
 
@@ -36,6 +37,7 @@ const query = computed(() => ({
   library, safe: safe.value, q: term.value, source: source.value === '_all' ? '' : source.value,
   variant: variant.value === '_all' ? '' : variant.value, view: view.value === '_all' ? '' : view.value,
   popular: popular.value, facet: filters.value.join(','),
+  latest: (library === 'costume' && route.query.latest === 'true') || undefined,
 }))
 const { data: facets } = useLazyFetch<ReferenceFacets>('/api/v1/references/facets', { query: computed(() => ({ library, safe: safe.value })) })
 const { data: results, status, error, refresh } = useLazyFetch<AdminPage<ReferenceItem>>('/api/v1/references', { query })

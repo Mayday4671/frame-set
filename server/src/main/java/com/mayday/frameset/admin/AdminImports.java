@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -19,7 +20,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.mayday.frameset.entity.ImportBatchEntity;
 import com.mayday.frameset.entity.ModelDictEntity;
-import com.mayday.frameset.entity.PromptCaseEntity;
 import com.mayday.frameset.entity.PromptCaseTagEntity;
 import com.mayday.frameset.entity.PromptMediaEntity;
 import com.mayday.frameset.media.MediaStorage;
@@ -35,7 +35,6 @@ import static com.mayday.frameset.admin.ImportFiles.invalid;
 @Service
 class AdminImports {
     private final ImportBatchMapper importBatchMapper;
-    private final PromptCaseMapper promptCaseMapper;
     private final PromptMediaMapper promptMediaMapper;
     private final PromptCaseTagMapper promptCaseTagMapper;
     private final ModelDictMapper modelDictMapper;
@@ -44,12 +43,11 @@ class AdminImports {
     private final MediaStorage media;
     private final AdminDictionaries dictionaries;
 
-    AdminImports(ImportBatchMapper importBatchMapper, PromptCaseMapper promptCaseMapper,
+    AdminImports(ImportBatchMapper importBatchMapper,
                  PromptMediaMapper promptMediaMapper, PromptCaseTagMapper promptCaseTagMapper,
                  ModelDictMapper modelDictMapper, AdminDictionaryMapper dictionaryMapper,
                  AdminCaseMapper adminCaseMapper, MediaStorage media, AdminDictionaries dictionaries) {
         this.importBatchMapper = importBatchMapper;
-        this.promptCaseMapper = promptCaseMapper;
         this.promptMediaMapper = promptMediaMapper;
         this.promptCaseTagMapper = promptCaseTagMapper;
         this.modelDictMapper = modelDictMapper;
@@ -60,7 +58,7 @@ class AdminImports {
     }
 
     /**
-     * 预检上传清单与附件（不写库）：校验来源/分类启用状态，并逐条标记是否与库中已有来源编号重复。
+     * 预检上传清单与附件（不写库）：校验来源/分类启用状态，并通过单次批量查询标记库中已有来源编号。
      */
     Preview preview(ImportFiles.Batch input) {
         validate(input.manifest());
@@ -70,15 +68,12 @@ class AdminImports {
                 .eq(ImportBatchEntity::getComplete, true));
         String sourceName = dictionaries.previewSourceName(source, batchComplete);
         if (!batchComplete) categoryNames(input.manifest()).keySet().forEach(dictionaries::validateImportCategory);
-        var entries = input.manifest().cases().stream().map(item -> {
-            var cover = item.images().getFirst();
-            boolean duplicate = promptCaseMapper.exists(Wrappers.<PromptCaseEntity>lambdaQuery()
-                    .eq(PromptCaseEntity::getSourceKey, source.key())
-                    .eq(PromptCaseEntity::getExternalId, item.externalId()));
-            return new PreviewItem(item.externalId(), item.title(), item.sourceUrl(), item.rights().license(),
-                    item.rights().evidenceUrl(), item.prompt().original(), cover.file(), cover.url(),
-                    item.images().size(), status(item), duplicate);
-        }).toList();
+        var externalIds = input.manifest().cases().stream().map(ImportManifest.Item::externalId).toList();
+        var existing = new HashSet<>(adminCaseMapper.findExistingExternalIds(source.key(), externalIds));
+        var entries = input.manifest().cases().stream().map(item -> new PreviewItem(
+                item.externalId(), item.title(), item.sourceUrl(), item.rights().license(),
+                item.rights().evidenceUrl(), item.prompt().original(), existing.contains(item.externalId())
+        )).toList();
         return new Preview(sourceName, entries);
     }
 
@@ -86,7 +81,7 @@ class AdminImports {
      * 按清单指纹加排他锁。重复提交已完成的批次时，本次新增为零，保留原批次统计供超时重试时核对。
      */
     @Transactional
-    ImportResult save(ImportFiles.Batch input, String username) {
+    ImportResult save(ImportFiles.Batch input, boolean publish, String username) {
         var manifest = input.manifest();
         validate(manifest);
         var source = manifest.source();
@@ -101,12 +96,24 @@ class AdminImports {
         String sourceName = dictionaries.registerSource(source);
         var categoryIds = new HashMap<String, Long>();
         categoryNames(manifest).forEach((key, name) -> categoryIds.put(key, dictionaries.registerCategory(key, name)));
+        // 按编码升序一次性预注册本批去重后的模型与标签字典，避免 1000 条大批量导入产生重复写库与加锁争用。
+        var modelIds = new HashMap<String, Long>();
+        distinctModels(manifest).forEach((key, entry) -> modelIds.put(key, modelId(entry)));
+        distinctTags(manifest).forEach(dictionaryMapper::insertTagIgnore);
 
-        int imported = 0;
+        var added = new ArrayList<Long>();
         for (var item : manifest.cases().stream().sorted(Comparator.comparing(ImportManifest.Item::externalId)).toList()) {
-            if (saveCase(input, batch.id(), item, categoryIds.get(item.category()), sourceName)) imported++;
+            Long modelId = item.model() == null ? null : modelIds.get(item.model().key());
+            var id = saveCase(input, batch.id(), item, categoryIds.get(item.category()), modelId, sourceName);
+            if (id != null) added.add(id);
         }
 
+        // 清单已校验来源和图片。在同一事务内只上架实际新增项，避免预检后并发导入的重复项被改写。
+        if (publish && !added.isEmpty()) {
+            adminCaseMapper.updateReviewStatus(added, "PUBLISHED");
+            adminCaseMapper.insertReviewRecords(added, "publish", null, username);
+        }
+        int imported = added.size();
         importBatchMapper.update(null, Wrappers.<ImportBatchEntity>lambdaUpdate()
                 .set(ImportBatchEntity::getImportedCases, imported)
                 .set(ImportBatchEntity::getComplete, true)
@@ -157,23 +164,24 @@ class AdminImports {
     }
 
     /**
-     * 保存单条导入案例：通过 {@code (source_key, external_id)} 唯一键防重，若为新入库则继续写入标签与图片。
+     * 保存单条导入案例：通过 {@code (source_key, external_id)} 唯一键防重，若为新入库则批量关联标签并写入图片。
      */
-    private boolean saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId, String sourceName) {
+    private Long saveCase(ImportFiles.Batch input, long batch, ImportManifest.Item item, long categoryId,
+                          Long modelId, String sourceName) {
         var source = input.manifest().source();
-        Long model = item.model() == null ? null : modelId(item.model());
         var prefix = HexFormat.of().formatHex(UploadedImage.digest()
                 .digest(item.externalId().getBytes(StandardCharsets.UTF_8))).substring(0, 24);
-        adminCaseMapper.insertImportedCaseIgnore(source.key() + "-" + prefix, item.title(), categoryId, model,
+        adminCaseMapper.insertImportedCaseIgnore(source.key() + "-" + prefix, item.title(), categoryId, modelId,
                 sourceName, item.sourceUrl(), source.key(), item.externalId(), item.author(),
-                item.prompt().original(), item.prompt().language(), item.prompt().chinese(), status(item),
+                item.prompt().original(), item.prompt().language(), item.prompt().chinese(), "DRAFT",
                 item.rights().license(), item.rights().evidenceUrl(), batch);
         var row = adminCaseMapper.lockImportedCase(source.key(), item.externalId());
-        if (!Objects.equals(row.importBatchId(), batch)) return false;
+        if (!Objects.equals(row.importBatchId(), batch)) return null;
 
-        replaceTags(row.id(), item.tags());
+        var tagSlugs = item.tags().stream().map(ImportManifest.Entry::key).distinct().sorted().toList();
+        if (!tagSlugs.isEmpty()) adminCaseMapper.insertCaseTagsIgnore(row.id(), tagSlugs);
         saveImages(row.id(), input, item.images());
-        return true;
+        return row.id();
     }
 
     /**
@@ -211,6 +219,22 @@ class AdminImports {
         return names;
     }
 
+    private static Map<String, ImportManifest.Entry> distinctModels(ImportManifest manifest) {
+        var models = new TreeMap<String, ImportManifest.Entry>();
+        for (var item : manifest.cases()) {
+            if (item.model() != null) models.putIfAbsent(item.model().key(), item.model());
+        }
+        return models;
+    }
+
+    private static Map<String, String> distinctTags(ImportManifest manifest) {
+        var tags = new TreeMap<String, String>();
+        for (var item : manifest.cases()) {
+            for (var tag : item.tags()) tags.putIfAbsent(tag.key(), tag.name());
+        }
+        return tags;
+    }
+
     /**
      * 确保模型字典存在并返回主键 ID（不存在时自动补录）。
      */
@@ -222,15 +246,16 @@ class AdminImports {
     }
 
     /**
-     * 全量替换指定案例的关联标签：先清空旧关联，再按编码升序补录缺失标签并重建关联（降低并发加锁顺序冲突）。
+     * 全量替换指定案例的关联标签：先清空旧关联，再按编码升序补录缺失标签并批量重建关联（降低并发加锁顺序冲突）。
      */
     void replaceTags(long id, List<ImportManifest.Entry> tags) {
         promptCaseTagMapper.delete(Wrappers.<PromptCaseTagEntity>lambdaQuery()
                 .eq(PromptCaseTagEntity::getCaseId, id));
-        for (var tag : tags.stream().sorted(Comparator.comparing(ImportManifest.Entry::key)).toList()) {
-            dictionaryMapper.insertTagIgnore(tag.key(), tag.name());
-            adminCaseMapper.insertCaseTagIgnore(id, tag.key());
-        }
+        var sorted = new TreeMap<String, String>();
+        for (var tag : tags) sorted.putIfAbsent(tag.key(), tag.name());
+        if (sorted.isEmpty()) return;
+        sorted.forEach(dictionaryMapper::insertTagIgnore);
+        adminCaseMapper.insertCaseTagsIgnore(id, List.copyOf(sorted.keySet()));
     }
 
     private void validate(ImportManifest manifest) {
@@ -243,13 +268,6 @@ class AdminImports {
                 throw invalid("有本地图片的案例须填写展示授权：" + item.title());
             }
         }
-    }
-
-    /**
-     * 计算导入案例初始状态：统一进入草稿，由管理员按需上架。
-     */
-    private String status(ImportManifest.Item item) {
-        return "DRAFT";
     }
 
     /**
@@ -278,5 +296,5 @@ class AdminImports {
     record Preview(String sourceName, List<PreviewItem> cases) {}
     /** 单条待导入案例的来源及授权摘要。 */
     record PreviewItem(String externalId, String title, String sourceUrl, String license, String evidenceUrl,
-                       String prompt, String cover, String coverUrl, int imageCount, String status, boolean duplicate) {}
+                       String prompt, boolean duplicate) {}
 }

@@ -31,7 +31,7 @@ class ReferenceController {
     }
 
     /**
-     * 分页浏览已发布的参考素材；当服装库无任何筛选与排序条件时自动开启 {@code mixCostumes} 发现混排。
+     * 分页浏览已发布的参考素材。合成台按最新入库顺序选衣，普通服装库无筛选时保留发现混排。
      */
     @GetMapping
     AdminPage<References.Item> page(
@@ -41,11 +41,12 @@ class ReferenceController {
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.VARIANT) String variant,
             @RequestParam(defaultValue = "") @Pattern(regexp = "|" + ReferenceManifest.VIEW) String view,
             @RequestParam(defaultValue = "false") boolean popular,
+            @RequestParam(defaultValue = "false") boolean latest,
             @RequestParam(defaultValue = "true") boolean safe,
             @RequestParam(name = "facet", required = false) @Size(max = 24) List<@Size(max = 113) String> facets,
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "24") @Min(1) @Max(48) int pageSize) {
-        boolean mixCostumes = library.equals("costume") && q.isBlank() && source.isEmpty() && variant.isEmpty()
+        boolean mixCostumes = library.equals("costume") && !latest && q.isBlank() && source.isEmpty() && variant.isEmpty()
                 && view.isEmpty() && !popular && (facets == null || facets.isEmpty());
         return references.browse(new References.Browse(library, q, source, variant, view, popular, safe, true, facets, mixCostumes), page, pageSize);
     }
