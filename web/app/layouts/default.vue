@@ -25,8 +25,7 @@ onMounted(sync)
 const { add: notify } = useToastManager()
 const preferences = { maxAge: 31_536_000, sameSite: 'lax' } as const
 const sidebarCollapsed = useCookie<boolean>('frameset-site-sidebar', { ...preferences, default: () => false })
-const theme = useCookie<'light' | 'dark'>('frameset-site-theme', { ...preferences, default: () => 'light' })
-useHead(() => ({ htmlAttrs: { 'data-site-theme': theme.value } }))
+const theme = usePageTheme('site')
 const primaryLinks = [
   { label: '图库总览', to: '/', icon: LayoutGrid },
   { label: '纯提示词', to: '/prompts', icon: FileText },
@@ -129,7 +128,7 @@ async function pickRandom() {
         <span class="site-header-title" :title="currentPage">{{ currentPage }}</span>
         <div class="site-header-actions" role="group" aria-label="工作台操作">
           <UiButton v-if="referencePage" type="button" variant="outline" size="sm" class="max-[820px]:gap-1 max-[820px]:px-2"
-                    :class="{ 'border-destructive/30 bg-destructive/5 text-destructive dark:text-red-300': !safe }"
+                    :class="{ 'border-destructive/30 bg-destructive/5 text-destructive': !safe }"
                     :aria-pressed="safe" aria-label="安全模式"
                     :title="safe ? '安全模式' : '18+ 完整模式'" :disabled="generating" @click="setSafe(!safe)">
             <Shield v-if="safe" aria-hidden="true" /><ShieldOff v-else aria-hidden="true" />

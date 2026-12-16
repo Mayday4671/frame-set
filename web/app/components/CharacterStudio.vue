@@ -61,6 +61,7 @@ const {
   ready: favReady,
   busy: favBusy,
   problem: favProblem,
+  requireFavoriteAccess,
   isFavorited,
   itemsByLibrary,
   toggleReference,
@@ -185,6 +186,7 @@ function stopElapsedTimer() {
 
 function openBasePicker(source: StudioBaseImageSource) {
   if (generating.value) return
+  if (source === 'favorites' && !requireFavoriteAccess()) return
   basePickerSource.value = source
   basePickerOpen.value = true
 }
@@ -350,6 +352,7 @@ function defaultFavoritesTab(): StudioFavoritesTab {
 
 /** 打开「我的收藏」弹窗并切到指定标签页 */
 function openFavorites(tab?: StudioFavoritesTab) {
+  if (!requireFavoriteAccess()) return
   favoritesTab.value = tab ?? defaultFavoritesTab()
   favoritesOpen.value = true
 }
@@ -393,6 +396,7 @@ function defaultRecipeName() {
 
 /** 打开「保存当前组合」弹窗并预填建议名称 */
 function openSaveRecipe() {
+  if (!requireFavoriteAccess()) return
   if (!gallerySelected.value.length) {
     notify({
       status: 'default',
@@ -427,8 +431,8 @@ async function confirmSaveRecipe() {
   if (created) {
     saveRecipeOpen.value = false
     notify({ status: 'success', title: `已收藏组合「${created.name}」` })
-  } else {
-    notify({ status: 'error', title: '保存角色组合失败，请重试' })
+  } else if (favProblem.value) {
+    notify({ status: 'error', title: favProblem.value })
   }
 }
 
@@ -437,7 +441,7 @@ async function toggleSlotFavorite(item: ReferenceItem, imageUrl: string) {
   const result = await toggleReference(item, imageUrl)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
-  else notify({ status: 'error', title: favProblem.value || '收藏操作失败，请重试' })
+  else if (favProblem.value) notify({ status: 'error', title: favProblem.value })
 }
 
 /** 从收藏弹窗选中单条参考素材并填入对应槽位 */

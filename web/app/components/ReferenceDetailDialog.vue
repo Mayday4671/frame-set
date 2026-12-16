@@ -68,7 +68,7 @@ async function toggleFavorite() {
   const result = await toggleReference(props.item, current.value.url)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
-  else notify({ status: 'error', title: favProblem.value || '收藏操作失败，请重试' })
+  else if (favProblem.value) notify({ status: 'error', title: favProblem.value })
 }
 
 /** 切换到指定视角参考图 */

@@ -16,6 +16,16 @@ const route = useRoute()
 const router = useRouter()
 const { user, sessionKnown } = useUserAuth()
 const { show: showAccount } = useAccountDialog()
+// 直接打开收藏链接也要等会话确认，避免已登录用户刷新时闪出登录框。
+onMounted(() => {
+  if (sessionKnown.value) {
+    if (!user.value) showAccount()
+  } else {
+    watch(sessionKnown, () => {
+      if (!user.value) showAccount()
+    }, { once: true })
+  }
+})
 const { slugs, ready, busy, problem, sync, clear } = useFavorites()
 const {
   items: refFavItems,
@@ -136,7 +146,7 @@ const clearTitle = computed(() => {
 })
 
 const clearDescription = computed(() => {
-  const scope = user.value ? '此账号在所有设备上' : '当前浏览器'
+  const scope = '此账号在所有设备上'
   if (activeTab.value === 'cases') return `将移除${scope}保存的全部作品案例收藏。`
   if (activeTab.value === 'recipes') return `将移除${scope}保存的全部角色合成组合。`
   return `将移除${scope}收藏的全部${getReferenceLibrary(activeTab.value).short}素材。`
@@ -177,7 +187,7 @@ async function removeRecipe(recipe: SavedCharacterRecipe) {
   }
   resetDeleteConfirm()
   if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
-  else notify({ status: 'error', title: refProblem.value || '删除角色组合失败，请重试' })
+  else if (refProblem.value) notify({ status: 'error', title: refProblem.value })
 }
 
 /** 将单条收藏的参考素材加入合成台对应槽位 */
@@ -214,14 +224,11 @@ async function clearCurrent() {
 
 <template>
   <h1 class="sr-only">我的收藏</h1>
-  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div v-if="user" class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <div class="min-w-0 max-w-full overflow-x-auto">
       <UiSegmentedControl v-model="activeTab" :options="tabOptions" label="收藏分类" />
     </div>
-    <div v-if="sessionKnown && ((!user && ready) || currentHasItems)" class="flex shrink-0 flex-wrap items-center gap-2">
-      <UiButton v-if="!user && ready" type="button" variant="secondary" size="sm" aria-haspopup="dialog" @click="showAccount()">登录同步</UiButton>
-      <UiButton v-if="currentHasItems" type="button" variant="outline" size="sm" :disabled="busy || refBusy" @click="clearOpen = true">清空当前分类</UiButton>
-    </div>
+    <UiButton v-if="currentHasItems" type="button" variant="outline" size="sm" :disabled="busy || refBusy" @click="clearOpen = true">清空当前分类</UiButton>
   </div>
 
   <div v-if="(problem || refProblem) && !clearOpen" class="inline-status" role="alert">
@@ -229,13 +236,23 @@ async function clearCurrent() {
     <UiButton type="button" variant="outline" size="sm" :disabled="busy || refBusy" @click="sync()">刷新收藏</UiButton>
   </div>
 
-  <template v-if="activeTab === 'cases'">
+  <template v-if="!sessionKnown">
+    <GalleryLoading v-if="!problem" label="正在读取收藏" />
+  </template>
+  <UiEmptyState v-else-if="!user">
+    <Bookmark aria-hidden="true" />
+    <h2>登录后查看我的收藏</h2>
+    <UiButton type="button" aria-haspopup="dialog" @click="showAccount()">登录 / 注册</UiButton>
+  </UiEmptyState>
+  <template v-else-if="activeTab === 'cases'">
     <GalleryLoading v-if="(!ready && !problem) || (status === 'pending' && !visible.length)" label="正在读取收藏" />
     <UiEmptyState v-else-if="error" role="alert">
       <h2>收藏的作品暂时无法加载</h2>
       <UiButton type="button" @click="refresh()">重试</UiButton>
     </UiEmptyState>
-    <GalleryMasonry v-else-if="visible.length" :items="visible" />
+    <div v-else-if="visible.length" class="gallery-results">
+      <GalleryMasonry :items="visible" />
+    </div>
     <UiEmptyState v-else-if="sessionKnown">
       <Bookmark aria-hidden="true" />
       <h2>{{ slugs.length ? '收藏的作品目前不可访问' : '还没有收藏作品案例' }}</h2>
@@ -245,10 +262,10 @@ async function clearCurrent() {
 
   <template v-else-if="activeTab === 'recipes'">
     <div v-if="(!refReady && !refProblem) || (refStatus === 'pending' && recipes.length && !resolvedRefs.length)"
-         class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+         class="favorite-recipes">
       <ShadcnSkeleton v-for="idx in 3" :key="idx" class="h-64 rounded-xl" aria-hidden="true" />
     </div>
-    <div v-else-if="recipes.length" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-else-if="recipes.length" class="favorite-recipes">
       <UiCard v-for="recipe in recipes" :key="recipe.id" class="flex flex-col gap-3 p-3.5">
         <div class="grid grid-cols-3 gap-2">
           <div v-for="slot in [
@@ -297,7 +314,7 @@ async function clearCurrent() {
     </UiEmptyState>
   </template>
 
-  <template v-else>
+  <div v-else class="gallery-collection">
     <div v-if="(!refReady && !refProblem) || (refStatus === 'pending' && itemsByLibrary(activeTab).length && !currentRefCards.length)"
          class="reference-grid">
       <UiCard v-for="idx in 6" :key="idx" class="reference-card overflow-hidden">
@@ -322,14 +339,14 @@ async function clearCurrent() {
       <h2>{{ itemsByLibrary(activeTab).length ? `收藏的${getReferenceLibrary(activeTab).short}当前不可访问或受安全模式隐藏` : `还没有收藏${getReferenceLibrary(activeTab).short}` }}</h2>
       <UiButton :to="'/references/' + activeTab">浏览{{ getReferenceLibrary(activeTab).navLabel }}</UiButton>
     </UiEmptyState>
-  </template>
+  </div>
 
-  <ReferenceDetailDialog v-if="previewRef" :item="previewRef.item" :start="previewRef.start"
+  <ReferenceDetailDialog v-if="user && previewRef" :item="previewRef.item" :start="previewRef.start"
                          :can-previous="previewRefIndex > 0"
                          :can-next="previewRefIndex >= 0 && previewRefIndex < currentRefCards.length - 1"
                          @step="stepRefPreview" @close="previewRef = undefined" />
 
-  <UiDialog v-model:open="clearOpen" :title="clearTitle" :description="clearDescription">
+  <UiDialog v-if="user" v-model:open="clearOpen" :title="clearTitle" :description="clearDescription">
     <p v-if="problem || refProblem" class="mt-3 text-sm text-destructive" role="alert">{{ problem || refProblem }}</p>
     <template #footer>
       <UiButton type="button" variant="outline" :disabled="busy || refBusy" @click="clearOpen = false">取消</UiButton>
@@ -337,3 +354,12 @@ async function clearCurrent() {
     </template>
   </UiDialog>
 </template>
+
+<style scoped>
+/* 收藏较少时保留空列，避免单张组合卡片拉满整行。 */
+.favorite-recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 14px;
+}
+</style>

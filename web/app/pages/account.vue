@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** 展示当前用户的账号资料和编辑入口。 */
+/** 返回来源页并打开账号弹窗，跳转前沿用前台主题。 */
 definePageMeta({ layout: false })
+usePageTheme('site')
 useSeoMeta({ title: '账号', robots: 'noindex' })
 
 const route = useRoute()

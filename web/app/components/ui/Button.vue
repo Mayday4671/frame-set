@@ -12,8 +12,8 @@ const variants=cva('inline-flex shrink-0 items-center justify-center gap-2 white
      outline:'border border-input bg-background hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary',
      secondary:'bg-secondary text-secondary-foreground hover:bg-secondary/80',
      ghost:'hover:bg-muted hover:text-foreground',
-     'destructive-outline':'border border-destructive/25 bg-destructive/5 text-destructive hover:border-destructive/45 hover:bg-destructive/10 focus-visible:ring-destructive/40 dark:text-red-300',
-     destructive:'bg-destructive text-white hover:bg-destructive/90'
+     'destructive-outline':'border border-destructive/25 bg-destructive/5 text-destructive hover:border-destructive/45 hover:bg-destructive/10 focus-visible:ring-destructive/40',
+     destructive:'bg-destructive text-destructive-foreground hover:bg-destructive/90'
    },
    size:{default:'h-9 px-4 py-2',sm:'h-8 rounded-md px-3 text-xs',lg:'h-10 rounded-md px-5',icon:'size-9'}
  },

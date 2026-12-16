@@ -268,7 +268,7 @@ defineExpose({ reset, refresh: loadChallenge })
               :class="verified
                 ? 'border-emerald-500 bg-emerald-600 text-white'
                 : failed
-                  ? 'border-destructive bg-destructive text-white'
+                  ? 'border-destructive bg-destructive text-destructive-foreground'
                   : dragging
                     ? 'cursor-grabbing border-primary bg-primary text-primary-foreground'
                     : 'cursor-grab border-border bg-card text-foreground hover:border-primary/60'"

@@ -16,7 +16,13 @@ const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ initialSource: StudioBaseImageSource; admin?: boolean }>()
 const emit = defineEmits<{ pick: [image: LocalReferenceUpload] }>()
 const { slugs, ready, busy, problem, sync } = useFavorites()
+const { requireFavoriteAccess } = useFavoriteAccess()
 const source = ref<string>(props.initialSource)
+function selectSource(value: string) {
+  if (value === 'favorites' && !requireFavoriteAccess()) return
+  source.value = value
+}
+
 const sourceOptions = [
   { value: 'gallery', label: '图库' },
   { value: 'favorites', label: '收藏作品' },
@@ -196,7 +202,7 @@ function chooseCard(card: CatalogCard) {
         <p class="min-w-0 break-words text-sm font-medium">{{ detail.summary.title }}</p>
       </div>
       <div v-else class="flex flex-wrap items-center gap-3">
-        <UiSegmentedControl v-model="source" :options="sourceOptions" label="主图来源" />
+        <UiSegmentedControl :model-value="source" :options="sourceOptions" label="主图来源" @update:model-value="selectSource" />
         <InspiraHaloSearch v-model="search" appearance="toolbar" class="min-w-52 flex-1" label="搜索作品"
                            placeholder="搜索作品…" :maxlength="120" :has-applied-query="Boolean(keyword)"
                            @submit="applySearch" @clear="applySearch" />

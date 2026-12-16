@@ -159,7 +159,7 @@ const selectTab = (value: unknown) => {
           aria-hidden="true"
           :class="
             cn(
-              'pointer-events-none absolute inset-0 rounded-full bg-gray-200 dark:bg-zinc-800',
+              'pointer-events-none absolute inset-0 rounded-full bg-muted',
               activeTabClassName,
             )
           "

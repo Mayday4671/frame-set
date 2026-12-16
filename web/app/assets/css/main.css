@@ -20,7 +20,8 @@
   --color-border: var(--border);
   --color-input: var(--border);
   --color-ring: var(--primary);
-  --color-destructive: #b92331;
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
 }
 
 :root {
@@ -29,6 +30,8 @@
   --card: #fff;
   --primary: #5551b7;
   --primary-foreground: #fff;
+  --destructive: #b92331;
+  --destructive-foreground: #fff;
   --muted: #efeff4;
   --muted-foreground: #60626e;
   --border: #e1e2e9;
@@ -69,6 +72,8 @@
   --card: #1f2234;
   --primary: #b4aafa;
   --primary-foreground: #221a46;
+  --destructive: #ffa4ac;
+  --destructive-foreground: #430f1b;
   --muted: #292d44;
   --muted-foreground: #b0b7d3;
   --border: #353a53;
@@ -364,6 +369,15 @@
   .ui-segmented-item:not([data-state="on"]):hover { background: var(--card); }
   .ui-segmented-item[data-state="on"] { color: var(--primary-foreground); }
   .ui-segmented-item:focus-visible { outline-offset: -2px; z-index: 1; }
+  /* 选中底色由绝对定位的动画层绘制，焦点环需在它上方。 */
+  .ui-segmented-item[data-state="on"]:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    border: 2px solid currentColor;
+    border-radius: inherit;
+    pointer-events: none;
+  }
   .inline-status {
     display: flex;
     align-items: center;
@@ -373,20 +387,14 @@
     font-size: 13px;
   }
   .inline-status { margin-block: 8px; }
-  .gallery-grid {
-    --gallery-columns: 3;
-    --gallery-gap: 18px;
-    column-count: var(--gallery-columns);
-    column-gap: var(--gallery-gap);
-  }
-  /* 条目不足一行时从左向右排列，保持正常卡片宽度。 */
-  .gallery-grid:not(.gallery-stream-positioned):has(> .gallery-card:last-child:nth-child(-n + 4)) {
+  /* 瀑布流完成测量前也按正常列宽从左到右排，少量结果不拉伸。 */
+  .gallery-grid:not(.gallery-stream-positioned), .gallery-tiles {
     display: grid;
     grid-template-columns: repeat(var(--gallery-columns), minmax(0, 1fr));
-    align-items: start;
     gap: var(--gallery-gap);
   }
-  .gallery-grid:not(.gallery-stream-positioned):has(> .gallery-card:last-child:nth-child(-n + 4)) > .gallery-card { margin-bottom: 0; }
+  .gallery-grid:not(.gallery-stream-positioned) { align-items: start; }
+  .gallery-grid > .gallery-card { margin-bottom: 0; }
   .gallery-card {
     position: relative;
     display: inline-block;
@@ -430,15 +438,21 @@
   }
   .gallery-card-link:hover .card-title { color: var(--primary); }
   .gallery-card-link img { width: 100%; height: auto; background: var(--muted); }
-  .gallery-stream-positioned { position: relative; column-count: auto; }
+  .gallery-stream-positioned { position: relative; }
   .gallery-stream-positioned > .gallery-card {
     position: absolute;
     width: calc((100% - (var(--gallery-columns) - 1) * var(--gallery-gap)) / var(--gallery-columns));
-    margin-bottom: 0;
   }
   .gallery-stream-positioned > .gallery-card[data-positioned="false"] { visibility: hidden; }
   .gallery-stream .gallery-card-link img { aspect-ratio: var(--cover-ratio); object-fit: contain; }
   .gallery-card-cover .picture-unavailable { width: 100%; aspect-ratio: var(--cover-ratio, 4 / 5); background: var(--muted); }
+  /* 只限制前台列表封面，超长图完整缩放，不影响详情大图及多视角缩略图。 */
+  .gallery-grid .gallery-card-cover :is(img, .picture-unavailable),
+  .reference-grid .reference-card-image :is(img, .picture-unavailable),
+  :root[data-site-theme] .studio-fav-card-media :is(img, .picture-unavailable) {
+    max-height: clamp(240px, 33vh, 360px);
+    object-fit: contain;
+  }
   .gallery-card-compact .picture-unavailable { width: 52px; height: 48px; }
   .card-copy { display: block; padding: 10px 12px 12px; }
   .card-title { display: block; font-size: 14px; font-weight: 680; }
@@ -468,9 +482,10 @@
     animation: gallery-loading-wave 1.25s linear infinite;
   }
   .gallery-loading > :last-child { display: none; }
-  .gallery-results { position: relative; isolation: isolate; container: gallery-overview / inline-size; }
-  /* 总览按侧栏以外的可用宽度分列，瀑布流定位与首屏排版共用同一列数。 */
-  .gallery-results .gallery-stream {
+  .gallery-results { position: relative; isolation: isolate; }
+  .gallery-results, .gallery-collection, .related-section, .reference-library { container: gallery-overview / inline-size; }
+  /* 各图库按实际内容宽度分列，瀑布流定位与普通网格共用列数和间距。 */
+  .gallery-grid, .reference-grid, .gallery-tiles {
     --gallery-columns: 2;
     --gallery-gap: 10px;
     @container gallery-overview (min-width: 620px) { --gallery-columns: 3; --gallery-gap: 14px; }
@@ -946,12 +961,10 @@
   }
 
   @media (min-width: 1640px) {
-    .gallery-grid { --gallery-columns: 4; }
     .gallery-loading { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .gallery-loading > :last-child { display: block; }
   }
   @media (max-width: 1080px) {
-    .gallery-grid { --gallery-columns: 2; }
     .gallery-loading { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .gallery-loading > :nth-of-type(n + 3) { display: none; }
     .detail-grid { grid-template-columns: minmax(0, 1fr) minmax(295px, 45%); }
@@ -987,7 +1000,6 @@
     .wide-dialog .detail-panel { padding: 0 0 8px; }
     .wide-dialog .prompt-text-frame { padding: 8px 10px; }
     .detail-recommendations { margin-top: 10px; padding-top: 8px; }
-    .gallery-grid { --gallery-gap: 10px; }
     .gallery-card { margin-bottom: 10px; }
     .card-copy { padding: 9px; }
     .gallery-card-compact { margin-bottom: 0; }

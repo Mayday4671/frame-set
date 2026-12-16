@@ -30,7 +30,7 @@ const manualGallerySize = ref<number>()
 const gallerySizes = computed(() => [...new Set([fittedGallerySize.value, 24, 48])])
 const tableSize = ref(15)
 const pageSize = computed(() => gallery.value ? manualGallerySize.value ?? fittedGallerySize.value : tableSize.value)
-const detail = shallowRef<ReferenceItem>()
+const dialog = shallowRef<{ item?: ReferenceItem; startEditing?: boolean }>()
 const galleryList = useTemplateRef<HTMLElement>('gallery-list')
 const autoPageSize = ref(true)
 const hasFilters = computed(() => !!(search.value || q.value || publication.value !== '_all' || active.value))
@@ -60,9 +60,6 @@ watch([filters, page, pageSize], () => checked.clear())
 watch([page, pageSize, filters], () => galleryList.value?.scrollTo(0, 0))
 const { mutate } = useAdminAuth()
 const { add: notify } = useToastManager()
-const draft = ref<ReferenceInput>()
-const editingId = ref<number>()
-const editingImage = ref(0)
 const deleteTargets = ref<ReferenceItem[]>([])
 const busy = ref(false)
 const { download, exporting } = useAdminExport()
@@ -113,33 +110,14 @@ function exportReferences(items?: ReferenceItem[]) {
     { ...filters.value, ids: items?.map(item => item.id).join(',') })
 }
 
-/** 初始化新增参考素材草稿并打开编辑弹窗 */
-function create() {
-  editingId.value = undefined
-  editingImage.value = 0
-  draft.value = {
-    library,
-    externalId: '', title: '', source: { key: '', name: '', url: '' }, sensitive: false, facets: [],
-    images: [{ url: '', variant: library === 'pose' ? 'mannequin' : 'reference' }],
-  }
-}
-
-/** 深拷贝待编辑参考素材并打开编辑弹窗 */
-function edit(item: ReferenceItem, index = coverIndex(item)) {
-  detail.value = undefined
-  editingId.value = item.id
-  editingImage.value = index
-  const { id, published, ...input } = JSON.parse(JSON.stringify(item)) as ReferenceItem
-  draft.value = input
-}
-
 /** 提交新建或更新参考素材的请求 */
 async function save(body: ReferenceInput | FormData) {
-  if (!draft.value || busy.value) return
+  if (!dialog.value || busy.value) return
+  const item = dialog.value.item
   busy.value = true
   try {
-    await mutate(editingId.value ? endpoint + '/' + editingId.value : endpoint, editingId.value ? 'PUT' : 'POST', body)
-    draft.value = undefined
+    await mutate(item ? endpoint + '/' + item.id : endpoint, item ? 'PUT' : 'POST', body)
+    dialog.value = undefined
     notify({ status: 'success', title: '参考素材已保存' })
     await refreshList()
   } catch (error) {
@@ -273,7 +251,7 @@ async function ingest() {
         <UiButton v-if="library !== 'portrait'" type="button" variant="outline" size="sm" :disabled="busy" @click="xImportOpen = true">
           <Link2 aria-hidden="true" /> 从 X 导入
         </UiButton>
-        <UiButton type="button" size="sm" :disabled="busy" @click="create"><Plus aria-hidden="true" /> 新增素材</UiButton>
+        <UiButton type="button" size="sm" :disabled="busy" @click="dialog = {}"><Plus aria-hidden="true" /> 新增素材</UiButton>
       </div>
     </div>
     <UiCard :class="gallery ? 'admin-list-panel reference-gallery-panel' : 'admin-list-panel'" :aria-busy="status === 'pending'">
@@ -306,7 +284,7 @@ async function ingest() {
                   :data-selected="checked.has(item.id)">
             <AdminMediaGlow />
             <div class="reference-cover" :data-library="library" :data-source="item.source.key">
-              <button type="button" class="block size-full" :aria-label="'查看 ' + item.title" @click="detail = item">
+              <button type="button" class="block size-full" :aria-label="'查看 ' + item.title" @click="dialog = { item }">
                 <UiImageReveal class="size-full">
                   <!-- 姿势图需要保留头脚，用同一缩略图延伸底色，前景保持清晰。 -->
                   <ReferencePicture v-if="library === 'pose'" :image="item.images[coverIndex(item)]" thumbnail alt="" aria-hidden="true"
@@ -322,7 +300,7 @@ async function ingest() {
             </div>
             <div class="reference-heading">
               <button type="button" class="mr-auto truncate text-left font-semibold hover:text-primary" :title="item.title"
-                      @click="detail = item">{{ item.title }}</button>
+                      @click="dialog = { item }">{{ item.title }}</button>
               <UiBadge v-if="item.sensitive" variant="warning">敏感</UiBadge>
             </div>
             <div class="reference-caption">
@@ -332,8 +310,8 @@ async function ingest() {
             </div>
             <div class="reference-tile-footer">
               <span class="mr-auto truncate text-left text-muted-foreground" dir="rtl" :title="item.externalId"><bdi dir="ltr">{{ item.externalId }}</bdi></span>
-              <UiButton unstyled type="button" @click="detail = item">详情</UiButton>
-              <UiButton unstyled type="button" :disabled="listBusy" @click="edit(item)">编辑</UiButton>
+              <UiButton unstyled type="button" @click="dialog = { item }">详情</UiButton>
+              <UiButton unstyled type="button" :disabled="listBusy" @click="dialog = { item, startEditing: true }">编辑</UiButton>
             </div>
           </UiCard>
         </ul>
@@ -359,7 +337,7 @@ async function ingest() {
                               class="align-middle" @update:model-value="checkRow(item.id, $event)" />
             </ShadcnTableCell>
             <ShadcnTableCell>
-              <button type="button" class="flex max-w-[24rem] items-center gap-2 text-left hover:text-primary" :disabled="listBusy" @click="detail = item">
+              <button type="button" class="flex max-w-[24rem] items-center gap-2 text-left hover:text-primary" :disabled="listBusy" @click="dialog = { item }">
                 <ReferencePicture :image="item.images[coverIndex(item)]" thumbnail alt=""
                                   class="size-9 shrink-0 rounded-md bg-muted object-cover" loading="lazy" />
                 <span class="min-w-0"><strong class="block truncate">{{ item.title }}</strong><small class="text-muted-foreground">{{ item.externalId }}</small></span>
@@ -373,7 +351,7 @@ async function ingest() {
             </ShadcnTableCell>
             <ShadcnTableCell class="text-right">
               <div class="inline-flex items-center gap-1.5">
-                <UiButton type="button" size="sm" variant="outline" :disabled="listBusy" @click="edit(item)"><Pencil aria-hidden="true" /> 编辑</UiButton>
+                <UiButton type="button" size="sm" variant="outline" :disabled="listBusy" @click="dialog = { item, startEditing: true }"><Pencil aria-hidden="true" /> 编辑</UiButton>
                 <UiButton type="button" size="sm" :variant="item.published ? 'destructive-outline' : 'outline'" :disabled="listBusy"
                           @click="setPublication([item], !item.published)">{{ item.published ? '下架' : '发布' }}</UiButton>
                 <UiButton type="button" size="icon" variant="destructive-outline" class="size-8" :disabled="listBusy" :aria-label="'删除 ' + item.title"
@@ -390,9 +368,9 @@ async function ingest() {
                       @page-size="autoPageSize = false; tableSize = $event" @auto-size="autoPageSize = true; tableSize = $event" />
       </template>
     </UiCard>
-    <AdminReferenceDetail v-if="detail" :item="detail" :initial-image="coverIndex(detail)" @edit="edit" @close="detail = undefined" />
-    <AdminReferenceEditor v-if="draft" v-model="draft" :editing="Boolean(editingId)" :busy="busy"
-                          :initial-image="editingImage" @save="save" @close="draft = undefined" />
+    <AdminReferenceDialog v-if="dialog" :library="library" :item="dialog.item" :start-editing="dialog.startEditing"
+                          :initial-image="dialog.item ? coverIndex(dialog.item) : 0" :busy="busy"
+                          @save="save" @close="dialog = undefined" />
     <AdminReferenceXImport v-if="xImportOpen && library !== 'portrait'" v-model:open="xImportOpen"
                            :library="library" @imported="refreshList" />
     <UiDialog :open="importOpen" title="导入参考素材" panel-class="max-w-xl"

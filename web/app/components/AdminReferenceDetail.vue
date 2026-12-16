@@ -1,12 +1,10 @@
 <script setup lang="ts">
-/** 后台参考图库单条素材详情弹窗内容，支持多图切换、提示词复制与跳转编辑。 */
-import { Copy, ExternalLink, Pencil } from '@lucide/vue'
+/** 展示后台参考素材的只读资料、筛选标签和可复制的提示词。 */
+import { Copy, ExternalLink } from '@lucide/vue'
 import { useToastManager } from 'reka-ui'
 import type { ReferenceItem } from '~/types/reference'
 
-const props = defineProps<{ item: ReferenceItem; initialImage?: number }>()
-const emit = defineEmits<{ edit: [ReferenceItem, number]; close: [] }>()
-const activeImage = ref(props.initialImage ?? 0)
+const props = defineProps<{ item: ReferenceItem }>()
 const { add: notify } = useToastManager()
 const groups = computed(() => referenceFacetGroups[props.item.library].map(group => ({
   label: group.label,
@@ -30,17 +28,14 @@ async function copyPrompt() {
 </script>
 
 <template>
-  <AdminReferenceImages v-model="activeImage" :images="item.images" :title="item.title" dialog-title="素材详情" @close="emit('close')">
-    <template #heading>
-      <div class="reference-preview-badges">
-        <UiBadge variant="secondary">{{ getReferenceLibrary(item.library).navLabel }}</UiBadge>
-        <UiBadge :variant="item.published ? 'success' : 'outline'">{{ item.published ? '已发布' : '未发布' }}</UiBadge>
-        <UiBadge v-if="item.sensitive" variant="warning">敏感</UiBadge>
-        <UiBadge v-if="item.popularityRank" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
-      </div>
-      <h3 class="reference-preview-title">{{ item.title }}</h3>
-    </template>
-
+  <div class="grid content-start gap-3">
+    <div class="reference-preview-badges">
+      <UiBadge variant="secondary">{{ getReferenceLibrary(item.library).navLabel }}</UiBadge>
+      <UiBadge :variant="item.published ? 'success' : 'outline'">{{ item.published ? '已发布' : '未发布' }}</UiBadge>
+      <UiBadge v-if="item.sensitive" variant="warning">敏感</UiBadge>
+      <UiBadge v-if="item.popularityRank" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
+    </div>
+    <h3 class="reference-preview-title">{{ item.title }}</h3>
     <dl class="reference-preview-facts border-t border-border pt-3">
       <dt>原站编号</dt><dd>{{ item.externalId }}</dd>
       <dt>来源</dt>
@@ -63,11 +58,7 @@ async function copyPrompt() {
       </div>
       <p>{{ item.prompt }}</p>
     </div>
-    <template #footer>
-      <UiButton type="button" variant="outline" @click="emit('close')">关闭</UiButton>
-      <UiButton type="button" @click="emit('edit', item, activeImage)"><Pencil aria-hidden="true" /> 编辑素材</UiButton>
-    </template>
-  </AdminReferenceImages>
+  </div>
 </template>
 
 <style scoped>

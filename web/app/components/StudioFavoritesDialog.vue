@@ -202,7 +202,7 @@ function chooseRecipe(recipe: SavedCharacterRecipe) {
 async function removeFavorite(item: ReferenceItem) {
   const result = await toggleReference(item)
   if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
-  else if (!result) notify({ status: 'error', title: favProblem.value || '取消收藏失败，请重试' })
+  else if (!result && favProblem.value) notify({ status: 'error', title: favProblem.value })
 }
 
 /** 二次点击确认删除单条已保存的角色组合，防止误点直接删除 */
@@ -215,7 +215,7 @@ async function requestDeleteRecipe(recipe: SavedCharacterRecipe) {
   }
   resetDeleteConfirm()
   if (await deleteRecipe(recipe.id)) notify({ status: 'default', title: '已删除角色组合' })
-  else notify({ status: 'error', title: favProblem.value || '删除角色组合失败，请重试' })
+  else if (favProblem.value) notify({ status: 'error', title: favProblem.value })
 }
 </script>
 

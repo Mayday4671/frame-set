@@ -10,10 +10,24 @@ withDefaults(defineProps<{
 }>(), { closeOnOutside: true, closeOnEsc: true, showClose: true })
 const titleId = useId()
 const descriptionId = useId()
+
+// 登录框可能从作品详情或选图弹窗内打开。按打开顺序叠放，仅最上层响应外部点击和 Esc。
+const layers = useState<string[]>('ui-dialog-layers', () => [])
+const topmost = computed(() => layers.value.at(-1) === titleId)
+const zIndex = computed(() => 10000 + Math.max(0, layers.value.indexOf(titleId)))
+if (import.meta.client) {
+  watch(open, (visible, _, onCleanup) => {
+    if (!visible) return
+    layers.value.push(titleId)
+    onCleanup(() => {
+      layers.value = layers.value.filter(id => id !== titleId)
+    })
+  }, { immediate: true })
+}
 </script>
 
 <template>
-  <InspiraAnimatedModal v-model:open="open" :close-on-esc="closeOnEsc">
+  <InspiraAnimatedModal v-model:open="open" :close-on-esc="closeOnEsc && topmost">
     <InspiraAnimatedModalBody
         class="min-h-0 border-border bg-card shadow-xl outline-none dark:border-border dark:bg-card"
         :class="cn(wide
@@ -24,7 +38,8 @@ const descriptionId = useId()
         :show-close="showClose"
         close-label="关闭"
         :overlay-class="overlayClass"
-        :close-on-outside="closeOnOutside"
+        :z-index="zIndex"
+        :close-on-outside="closeOnOutside && topmost"
         :aria-labelledby="titleId"
         :aria-describedby="description ? descriptionId : undefined"
       >

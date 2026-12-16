@@ -7,16 +7,8 @@ import { Aperture, BookOpen, FileText, Images, LayoutDashboard, LogOut, MessageS
 const route = useRoute()
 const { identity, check, logout } = useAdminAuth()
 const isLogin = computed(() => route.path === '/admin/login')
-const themePreference = useCookie<'light' | 'dark'>('frameset-admin-theme', {
-  maxAge: 60 * 60 * 24 * 365,
-  sameSite: 'lax',
-})
+const theme = usePageTheme('admin')
 const collapsed = useCookie<boolean>('frameset-admin-sidebar', { default: () => false, maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
-const theme = computed({
-  get: () => themePreference.value === 'dark' || themePreference.value == null && isLogin.value ? 'dark' as const : 'light' as const,
-  set: value => { themePreference.value = value },
-})
-useHead(() => ({ htmlAttrs: { 'data-admin-theme': theme.value } }))
 const workspaceLink = { to: '/admin', label: '工作台', icon: LayoutDashboard }
 const referenceIcons = { pose: PersonStanding, costume: Shirt, portrait: UserRound }
 const groups = [

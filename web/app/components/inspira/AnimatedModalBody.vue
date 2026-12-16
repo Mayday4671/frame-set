@@ -3,7 +3,7 @@
 /** 为弹窗内容提供遮罩及进出场动画。 */
 import type { ComponentPublicInstance } from 'vue'
 import { cn } from '@inspira-ui/plugins'
-import { useEventListener, useScrollLock } from '@vueuse/core'
+import { useScrollLock } from '@vueuse/core'
 import { AnimatePresence, Motion } from 'motion-v'
 import { FocusScope } from 'reka-ui'
 import { inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -57,8 +57,9 @@ const focusPanel = async () => {
   getPanelEl()?.focus?.()
 }
 
+// 只在当前遮罩层内判断外部点击，避免同一次点击关闭登录框和下层预览。
 const closeIfOutside = (event: Event) => {
-  if (!props.closeOnOutside) return
+  if (!modal.open.value || !props.closeOnOutside) return
   const el = getPanelEl()
   if (!el) return
   const target = event.target as Node | null
@@ -93,17 +94,6 @@ watch(
   { immediate: true },
 )
 
-if (import.meta.client) {
-  useEventListener(document, 'mousedown', e => {
-    if (!modal.open.value) return
-    closeIfOutside(e)
-  })
-  useEventListener(document, 'touchstart', e => {
-    if (!modal.open.value) return
-    closeIfOutside(e)
-  })
-}
-
 onBeforeUnmount(restorePage)
 </script>
 
@@ -116,6 +106,8 @@ onBeforeUnmount(restorePage)
         as="div"
         :style="{ zIndex: props.zIndex }"
         class="fixed inset-0 z-50 flex h-full w-full items-center justify-center perspective-midrange transform-3d"
+        @mousedown="closeIfOutside"
+        @touchstart="closeIfOutside"
         :animate="{
           backdropFilter: 'blur(10px)',
         }"

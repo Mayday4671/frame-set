@@ -1,6 +1,6 @@
 /**
  * 前台收藏同步 Composable。
- * 未登录时读写 localStorage（兼容旧版 key），登录后自动按每批 100 条把本地收藏合并入账号并清理已入库的本地项。
+ * 前台只展示账号收藏，登录后按每批 100 条合并旧版本地收藏并清理已入库的本地项。
  * 通过 `resyncNeeded` 排队标记避免并发切号/登录时丢弃同步请求造成属主锁死。
  */
 const storageKey = 'frameset:favorites'
@@ -16,6 +16,8 @@ export function useFavorites() {
   const resyncNeeded = useState('favorites-resync-needed', () => false)
   const problem = useState('favorites-problem', () => '')
   const { user, sessionKnown, check, mutate } = useUserAuth()
+  const { canAccess, requireFavoriteAccess, favoriteError } = useFavoriteAccess()
+  const { sync: syncReferences } = useReferenceFavorites()
 
   /** 从 localStorage 读取访客本地作品收藏（兼容历史 key 并校验 slug 格式） */
   function readGuest() {
@@ -61,10 +63,10 @@ export function useFavorites() {
       const id = user.value?.id ?? null
       if (owner.value !== id) slugs.value = []
       owner.value = id
-      const local = readGuest()
       if (id === null) {
-        slugs.value = local
+        slugs.value = canAccess.value ? readGuest() : []
       } else {
+        const local = readGuest()
         const endpoint = `/api/account/${id}/favorites`
         for (let offset = 0; offset < local.length; offset += 100) {
           await mutate(`${endpoint}/merge`, 'POST', { slugs: local.slice(offset, offset + 100) })
@@ -77,10 +79,10 @@ export function useFavorites() {
           writeGuest(readGuest().filter(slug => !merged.has(slug)))
         }
       }
-      void useReferenceFavorites().sync(false)
+      void syncReferences(false)
     } catch {
       if (owner.value !== (user.value?.id ?? null)) slugs.value = []
-      if (user.value === null) slugs.value = readGuest()
+      if (user.value === null) slugs.value = canAccess.value ? readGuest() : []
       problem.value = '收藏暂时无法同步，请重试。'
     } finally {
       ready.value = sessionKnown.value
@@ -101,8 +103,8 @@ export function useFavorites() {
       await sync()
     }
     const id = user.value?.id ?? null
-    if (!ready.value || busy.value || id !== owner.value) return false
-    const current = id === null ? readGuest() : slugs.value
+    if (!requireFavoriteAccess() || !ready.value || busy.value || id !== owner.value) return false
+    const current = slugs.value
     const removing = slug === undefined || current.includes(slug)
     const next = slug === undefined ? [] : removing ? current.filter(item => item !== slug) : [slug, ...current]
     busy.value = true
@@ -117,8 +119,7 @@ export function useFavorites() {
       slugs.value = next
       return true
     } catch (error) {
-      const status = (error as { status?: number }).status
-      problem.value = status === 401 || status === 403 ? '登录状态已变化，请刷新收藏后重试。' : '收藏更新失败，请重试。'
+      problem.value = await favoriteError(error, '收藏更新失败，请重试。')
       return false
     } finally {
       busy.value = false
@@ -129,5 +130,6 @@ export function useFavorites() {
     }
   }
 
-  return { slugs, ready, busy, problem, sync, toggle: (slug: string) => update(slug), clear: () => update() }
+  const visibleSlugs = computed(() => canAccess.value && owner.value === (user.value?.id ?? null) ? slugs.value : [])
+  return { slugs: visibleSlugs, ready, busy, problem, sync, toggle: (slug: string) => update(slug), clear: () => update() }
 }

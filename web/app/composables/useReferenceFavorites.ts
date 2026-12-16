@@ -26,7 +26,7 @@ function sanitizeOptionalText(value: unknown, maxLength: number): string | null 
 
 /**
  * 参考图库（人像 / 服装 / 姿势）与角色合成组合收藏 Composable。
- * 未登录时读写 localStorage，登录后自动把访客本地收藏合并入账号并跨设备云端同步。
+ * 前台登录后合并旧版本地记录，后台合成台保留本地收藏能力。
  */
 export function useReferenceFavorites() {
   const items = useState<ReferenceFavorite[]>('reference-favorite-items', () => [])
@@ -40,6 +40,7 @@ export function useReferenceFavorites() {
   const resyncCheckSession = useState('reference-favorites-resync-check', () => false)
   const problem = useState('reference-favorites-problem', () => '')
   const { user, sessionKnown, check, mutate } = useUserAuth()
+  const { canAccess, requireFavoriteAccess, favoriteError } = useFavoriteAccess()
 
   /** 从 localStorage 读取并清洗访客本地收藏的参考素材列表（按 itemId 去重） */
   function readGuestItems(): ReferenceFavorite[] {
@@ -150,17 +151,21 @@ export function useReferenceFavorites() {
     void sync(shouldCheck)
   }
 
-  /** 写操作前确保已完成同步且属主一致，避免切号竞态造成长期静默失效 */
-  async function ensureOwnerSynced(): Promise<boolean> {
-    if (busy.value) return false
+  /** 同步后固定本次写入的属主，只有后台允许用 null 写本地，undefined 表示中止。 */
+  async function getWriteOwner() {
+    if (busy.value) return
     if (!ready.value || (user.value?.id ?? null) !== owner.value) {
       await sync(false)
     }
-    return ready.value && !busy.value && (user.value?.id ?? null) === owner.value
+    if (!requireFavoriteAccess()) {
+      problem.value = ''
+      return
+    }
+    if (ready.value && !busy.value && (user.value?.id ?? null) === owner.value) return owner.value
   }
 
   /**
-   * 同步参考收藏与角色组合：未登录读取本地存储；登录后分批合并本地记录至云端并拉取最新账号数据。
+   * 登录后分批合并本地记录至云端并拉取最新账号数据，前台游客不读取本地收藏。
    * 若同步进行中再次触发，会记录并在本轮结束后自动补跑，避免切号后属主错位锁死。
    * @param checkSession 是否在同步前先刷新一次登录态（默认 true）
    */
@@ -181,12 +186,12 @@ export function useReferenceFavorites() {
         recipes.value = []
       }
       owner.value = id
-      const localItems = readGuestItems()
-      const localRecipes = readGuestRecipes()
       if (id === null) {
-        items.value = localItems
-        recipes.value = localRecipes
+        items.value = canAccess.value ? readGuestItems() : []
+        recipes.value = canAccess.value ? readGuestRecipes() : []
       } else {
+        const localItems = readGuestItems()
+        const localRecipes = readGuestRecipes()
         const refEndpoint = `/api/account/${id}/reference-favorites`
         for (let offset = 0; offset < localItems.length; offset += 100) {
           await mutate(`${refEndpoint}/merge`, 'POST', {
@@ -232,8 +237,8 @@ export function useReferenceFavorites() {
         recipes.value = []
       }
       if (user.value === null) {
-        items.value = readGuestItems()
-        recipes.value = readGuestRecipes()
+        items.value = canAccess.value ? readGuestItems() : []
+        recipes.value = canAccess.value ? readGuestRecipes() : []
       }
       problem.value = '参考收藏暂时无法同步，请重试。'
     } finally {
@@ -243,7 +248,10 @@ export function useReferenceFavorites() {
     }
   }
 
-  const itemMap = computed(() => new Map(items.value.map(item => [item.itemId, item])))
+  const visible = computed(() => canAccess.value && owner.value === (user.value?.id ?? null))
+  const visibleItems = computed(() => visible.value ? items.value : [])
+  const visibleRecipes = computed(() => visible.value ? recipes.value : [])
+  const itemMap = computed(() => new Map(visibleItems.value.map(item => [item.itemId, item])))
 
   /** 判断指定参考素材 ID 是否已被收藏 */
   function isFavorited(itemId: number) {
@@ -257,16 +265,16 @@ export function useReferenceFavorites() {
 
   /** 按图库类型筛选已收藏的参考素材列表 */
   function itemsByLibrary(library: ReferenceLibrary) {
-    return items.value.filter(item => item.library === library)
+    return visibleItems.value.filter(item => item.library === library)
   }
 
   /**
    * 收藏或取消收藏单条参考素材（支持记录当前预览的视角图 URL）。
-   * @returns `'added'` 表示新增收藏，`'removed'` 表示取消收藏，`false` 表示当前忙或请求失败
+   * @returns `'added'` 表示新增收藏，`'removed'` 表示取消收藏，`false` 表示未登录、当前忙或请求失败
    */
   async function toggleReference(item: Pick<ReferenceItem, 'id' | 'library'>, imageUrl?: string | null): Promise<'added' | 'removed' | false> {
-    if (!await ensureOwnerSynced()) return false
-    const id = user.value?.id ?? null
+    const id = await getWriteOwner()
+    if (id === undefined) return false
     const current = id === null ? readGuestItems() : items.value
     const removing = current.some(entry => entry.itemId === item.id)
     const entry: ReferenceFavorite = {
@@ -291,8 +299,7 @@ export function useReferenceFavorites() {
       items.value = next
       return removing ? 'removed' : 'added'
     } catch (error) {
-      const status = (error as { status?: number }).status
-      problem.value = status === 401 || status === 403 ? '登录状态已变化，请刷新后重试。' : '参考收藏更新失败，请重试。'
+      problem.value = await favoriteError(error, '参考收藏更新失败，请重试。')
       return false
     } finally {
       busy.value = false
@@ -302,8 +309,8 @@ export function useReferenceFavorites() {
 
   /** 清空指定参考图库（或不传参数清空全部）的参考素材收藏 */
   async function clearReferences(library?: ReferenceLibrary) {
-    if (!await ensureOwnerSynced()) return false
-    const id = user.value?.id ?? null
+    const id = await getWriteOwner()
+    if (id === undefined) return false
     const current = id === null ? readGuestItems() : items.value
     const next = library ? current.filter(item => item.library !== library) : []
     busy.value = true
@@ -317,8 +324,8 @@ export function useReferenceFavorites() {
       }
       items.value = next
       return true
-    } catch {
-      problem.value = '清空参考收藏失败，请重试。'
+    } catch (error) {
+      problem.value = await favoriteError(error, '清空参考收藏失败，请重试。')
       return false
     } finally {
       busy.value = false
@@ -328,8 +335,8 @@ export function useReferenceFavorites() {
 
   /** 保存当前角色合成组合（至少需包含 1 个参考槽位，上限保留最近 100 条） */
   async function saveRecipe(input: SaveCharacterRecipeInput): Promise<SavedCharacterRecipe | null> {
-    if (!await ensureOwnerSynced()) return null
-    const id = user.value?.id ?? null
+    const id = await getWriteOwner()
+    if (id === undefined) return null
     const name = input.name.trim().slice(0, 120)
     if (!name || (!input.portraitItemId && !input.costumeItemId && !input.poseItemId)) return null
     const payload = {
@@ -361,8 +368,7 @@ export function useReferenceFavorites() {
       }
       return created
     } catch (error) {
-      const status = (error as { status?: number }).status
-      problem.value = status === 401 || status === 403 ? '登录状态已变化，请刷新后重试。' : '保存角色组合失败，请重试。'
+      problem.value = await favoriteError(error, '保存角色组合失败，请重试。')
       return null
     } finally {
       busy.value = false
@@ -372,8 +378,8 @@ export function useReferenceFavorites() {
 
   /** 删除单条已保存的角色合成组合 */
   async function deleteRecipe(recipeId: number) {
-    if (!await ensureOwnerSynced()) return false
-    const id = user.value?.id ?? null
+    const id = await getWriteOwner()
+    if (id === undefined) return false
     const next = (id === null ? readGuestRecipes() : recipes.value).filter(entry => entry.id !== recipeId)
     busy.value = true
     problem.value = ''
@@ -385,8 +391,8 @@ export function useReferenceFavorites() {
       }
       recipes.value = next
       return true
-    } catch {
-      problem.value = '删除角色组合失败，请重试。'
+    } catch (error) {
+      problem.value = await favoriteError(error, '删除角色组合失败，请重试。')
       return false
     } finally {
       busy.value = false
@@ -396,8 +402,8 @@ export function useReferenceFavorites() {
 
   /** 清空全部已保存的角色合成组合 */
   async function clearRecipes() {
-    if (!await ensureOwnerSynced()) return false
-    const id = user.value?.id ?? null
+    const id = await getWriteOwner()
+    if (id === undefined) return false
     busy.value = true
     problem.value = ''
     try {
@@ -408,8 +414,8 @@ export function useReferenceFavorites() {
       }
       recipes.value = []
       return true
-    } catch {
-      problem.value = '清空角色组合失败，请重试。'
+    } catch (error) {
+      problem.value = await favoriteError(error, '清空角色组合失败，请重试。')
       return false
     } finally {
       busy.value = false
@@ -418,8 +424,9 @@ export function useReferenceFavorites() {
   }
 
   return {
-    items,
-    recipes,
+    items: visibleItems,
+    recipes: visibleRecipes,
+    requireFavoriteAccess,
     ready,
     busy,
     problem,

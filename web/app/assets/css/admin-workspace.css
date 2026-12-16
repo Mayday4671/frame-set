@@ -247,7 +247,8 @@
     border-color: var(--admin-control-edge);
     box-shadow: 0 0 0 2px var(--admin-control-glow);
   }
-  :root[data-admin-theme] :is([data-ui-button="ghost"], [data-ui-button="secondary"]):not(:disabled, [aria-disabled="true"]):hover {
+  /* 图片上的操作按钮自带实色衬底，普通的半透明悬停色会让白字融入浅色图片。 */
+  :root[data-admin-theme] :is([data-ui-button="ghost"], [data-ui-button="secondary"]):not(:disabled, [aria-disabled="true"], .reference-card-actions *, .studio-fav-bookmark-btn):hover {
     background-color: var(--admin-control-glow);
   }
   :root[data-admin-theme] [data-slot="checkbox"]:not(:disabled, [data-disabled], :focus-visible):hover {
@@ -346,10 +347,6 @@
 .admin-search-field.halo-search-toolbar :is(.search-field, .halo-search-submit) {
   height: calc(var(--admin-control-height) - 8px);
   min-height: 0;
-}
-:root[data-admin-theme="dark"] .admin-search-field .halo-search-submit {
-  background: var(--foreground);
-  color: var(--card);
 }
 
 .admin-media-card {

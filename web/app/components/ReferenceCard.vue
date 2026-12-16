@@ -19,7 +19,7 @@ async function toggleFavorite() {
   const result = await toggleReference(props.item, current.value.url)
   if (result === 'added') notify({ status: 'success', title: '已加入收藏' })
   else if (result === 'removed') notify({ status: 'default', title: '已取消收藏' })
-  else notify({ status: 'error', title: favProblem.value || '收藏操作失败，请重试' })
+  else if (favProblem.value) notify({ status: 'error', title: favProblem.value })
 }
 const facet = (group: string) => props.item.facets.find(value => value.group === group)?.label
 const leftBadge = computed(() => {
@@ -62,13 +62,13 @@ const tags = computed(() => props.item.library === 'costume'
       <UiBadge v-if="item.popularityRank" class="reference-media-badge reference-rank bg-card/92 backdrop-blur-xs" variant="outline">热门 #{{ item.popularityRank }}</UiBadge>
       <div class="reference-card-actions" @click.stop @dblclick.stop>
         <UiButton type="button" variant="ghost" size="sm"
-                  class="h-6 gap-1 rounded-full border border-white/15 bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
+                  class="h-6 gap-1 rounded-full border border-white/15 bg-zinc-900/80 px-2.5 text-[11px] text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground [&_svg]:size-3"
                   :aria-pressed="picked"
                   :aria-label="(picked ? '已加入配方 ' : '加入配方 ') + item.title" @click="$emit('pick', current)">
           <Check v-if="picked" aria-hidden="true" /><Plus v-else aria-hidden="true" /> {{ picked ? '已加入' : '加入配方' }}
         </UiButton>
         <UiButton type="button" variant="ghost" size="icon"
-                  class="size-6 rounded-full border border-white/15 bg-zinc-900/80 text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 [&_svg]:size-3"
+                  class="size-6 rounded-full border border-white/15 bg-zinc-900/80 text-white shadow-sm backdrop-blur-xs hover:bg-zinc-900 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground [&_svg]:size-3"
                   :disabled="!favReady || favBusy" :aria-pressed="favorited"
                   :aria-label="(favorited ? '取消收藏 ' : '收藏 ') + item.title"
                   :title="favorited ? '取消收藏' : '收藏'" @click="toggleFavorite">

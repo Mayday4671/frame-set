@@ -30,7 +30,7 @@ defineExpose({ focus: () => field.value?.focus() })
                      @clear="$emit('clear')" />
       <slot name="shortcut" />
       <UiButton type="submit" size="sm" class="halo-search-submit focus-visible:ring-0"
-                :class="appearance === 'toolbar' ? 'rounded-md bg-[#202329] px-4 text-white hover:bg-[#333842]' : undefined">
+                :class="appearance === 'toolbar' ? 'rounded-md bg-[#202329] px-4 text-white hover:bg-[#333842] dark:bg-foreground dark:text-card dark:hover:bg-foreground/90' : undefined">
         <Search v-if="appearance !== 'toolbar'" aria-hidden="true" /> 搜索
       </UiButton>
     </div>

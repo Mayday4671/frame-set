@@ -111,7 +111,7 @@ async function submit() {
   }
 }
 
-/** 退出当前登录会话并回切本地访客收藏视图 */
+/** 退出当前登录会话并清空前台展示的账号收藏 */
 async function signOut() {
   if (submitting.value || syncing.value) return
   submitting.value = true
@@ -156,7 +156,7 @@ async function signOut() {
       <template v-else>
         <UiButton :to="googleEnabled && !submitting ? googlePath : undefined" type="button" external variant="outline"
                   :disabled="!googleEnabled || submitting" @click="rememberGoogleReturn"
-                  class="h-12 w-full gap-2.5 rounded-[10px] border-[#747775] bg-white text-[#1f1f1f] hover:border-[#747775] hover:bg-[#f4f4f4] disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100">
+                  class="h-12 w-full gap-2.5 rounded-[10px] border-[#747775] bg-white text-[#1f1f1f] hover:border-[#747775] hover:bg-[#f4f4f4] dark:bg-background dark:text-foreground dark:hover:bg-muted disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100">
           <img :src="googleMark" width="18" height="18" alt="">
           <span>{{ googleEnabled ? '使用 Google 登录' : 'Google 登录暂不可用' }}</span>
         </UiButton>

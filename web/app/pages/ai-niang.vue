@@ -228,13 +228,13 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
 </script>
 
 <template>
-  <section class="flex w-full flex-col gap-4">
+  <section class="gallery-collection flex w-full flex-col gap-4">
     <!-- 顶部全家福全景横幅 + 筛选工具条 -->
     <UiCard class="overflow-hidden">
       <div class="group relative w-full overflow-hidden bg-[#1a1310]">
         <!-- 宽屏保持全景构图，窄屏预留标题和操作区高度。 -->
         <button type="button"
-                class="block w-full cursor-zoom-in text-left focus-visible:outline-none"
+                class="block w-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary"
                 aria-label="放大查看 AI娘全家福大图"
                 @click="bannerLightboxOpen = true">
           <img src="/images/ai-niang-family-banner.jpg"
@@ -244,12 +244,12 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
 
         <!-- 顶部角标 + 放大按钮 -->
         <div class="pointer-events-none absolute inset-x-3 top-2.5 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-3">
-          <span class="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-sm">
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
             <Bot class="size-3.5 text-amber-200" aria-hidden="true" />
             AI娘全家福 · 特别专题
           </span>
           <button type="button"
-                  class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/45 px-2.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-sm transition-colors hover:bg-black/65 hover:text-white"
+                  class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm transition-colors hover:bg-black/75"
                   @click="bannerLightboxOpen = true">
             <Maximize2 class="size-3" aria-hidden="true" /> 放大欣赏
           </button>
@@ -262,14 +262,14 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
             <span class="rounded-full border border-white/25 bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
               {{ catalog.characterCount }} 位角色 · {{ catalog.imageCount }} 张设定图
             </span>
-            <span class="hidden rounded-full border border-white/20 bg-black/35 px-2 py-0.5 text-[11px] text-white/90 backdrop-blur-sm sm:inline-flex">
+            <span class="hidden rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[11px] text-white backdrop-blur-sm sm:inline-flex">
               {{ catalog.fanworkCount }} 篇二创合集
             </span>
           </div>
 
           <div class="pointer-events-auto flex shrink-0 flex-wrap items-center gap-2">
             <UiButton to="/references/portrait" variant="outline" size="sm"
-                      class="h-7 gap-1 border-white/30 bg-black/40 px-2.5 text-xs text-white backdrop-blur-sm hover:bg-white/20 hover:text-white">
+                      class="h-7 gap-1 border-white/30 bg-black/60 px-2.5 text-xs text-white backdrop-blur-sm hover:bg-black/75 hover:text-white">
               <UserRound class="size-3.5" aria-hidden="true" /> 逛人像颜值库
             </UiButton>
             <UiButton to="/references/studio" size="sm" class="h-7 gap-1 px-2.5 text-xs shadow-sm">
@@ -374,7 +374,7 @@ async function sendToStudio(ch: AiNiangCharacter, image?: AiNiangImage | null) {
         <p class="text-sm text-muted-foreground">没有找到匹配的角色档案</p>
         <UiButton type="button" variant="outline" size="sm" @click="searchQuery = ''; variantFilter = 'all'">重置筛选</UiButton>
       </UiCard>
-      <div v-else class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fill,minmax(244px,1fr))]">
+      <div v-else class="gallery-tiles">
         <article v-for="ch in filteredCharacters" :key="ch.id"
                  class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-md">
           <button type="button"
